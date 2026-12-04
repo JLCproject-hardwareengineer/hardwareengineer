@@ -1,4 +1,4 @@
-<<<<<<< HEAD
+
 # hw-audit
 
 **Bilingual (中文 / English) AI hardware-design agent and local IDE for EasyEDA Pro design-intent audits.**
