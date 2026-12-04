@@ -377,7 +377,4 @@ tests/       合成夹具、解析/审计、修复、动作、IDE、CLI、语言
 
 ## License
 
-Apache-2.0.
-=======
-# hardwareengineer
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
+MIT
