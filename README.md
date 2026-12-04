@@ -1,4 +1,4 @@
-# hw-audit 1.0
+# hw-audit 2.0
 
 **CLI-first bilingual AI hardware engineer for 嘉立创 EDA 专业版 / EasyEDA Pro.**
 Audit design intent, generate a real LED circuit project, configure the agent model framework, check every task,
