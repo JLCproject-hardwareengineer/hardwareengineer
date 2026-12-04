@@ -18,10 +18,7 @@ BOM_COMPARE_FIELDS = ("value", "footprint", "mpn", "lcsc")
 
 
 def layer_result(layer_id: str, status: str, checked: int, key: str, **params: Any) -> dict[str, Any]:
-<<<<<<< HEAD
     params.setdefault("checked", checked)
-=======
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
     return {"id": layer_id, "status": status, "checked": checked, "message": tr(key, **params)}
 
 
@@ -123,11 +120,7 @@ def pin_connectivity(snap: Snapshot) -> tuple[list[Finding], dict[str, Any]]:
                                                              "source": {"pcb": _source_of(snap, "pcb")}}, net=net))
     status = "verified" if checked and not missing_pins else ("partial" if checked else "not_verified")
     return findings, layer_result("pin_connectivity", status, checked, "layer.pin_connectivity.result",
-<<<<<<< HEAD
                                   missing=missing_pins)
-=======
-                                  checked=checked, missing=missing_pins)
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
 
 
 def _bom_value_mismatch(sch_value: str | None, bom_value: str | None) -> bool:
@@ -146,6 +139,7 @@ def bom_attributes(snap: Snapshot) -> tuple[list[Finding], dict[str, Any]]:
         return findings, layer_result("bom_attributes", "not_verified", 0, "layer.bom_attributes.missing")
     artifacts = _artifacts(snap)
     index = bom.designator_index()
+    present_fields = {field for row in bom.rows for field in row.fields}
     refs_seen: dict[str, int] = {}
     for row in bom.rows:
         for ref in row.designators:
@@ -176,6 +170,9 @@ def bom_attributes(snap: Snapshot) -> tuple[list[Finding], dict[str, Any]]:
         checked += 1
         schematic_values = {"value": comp.value, "footprint": comp.footprint, "mpn": comp.mpn, "lcsc": comp.lcsc}
         for field in BOM_COMPARE_FIELDS:
+            # Only compare a field the BOM actually provides. A missing optional column is not a per-part defect.
+            if field not in present_fields:
+                continue
             sch_value = schematic_values[field]
             bom_value = row.fields.get(field, "") or None
             if sch_value is None:
@@ -199,12 +196,21 @@ def bom_attributes(snap: Snapshot) -> tuple[list[Finding], dict[str, Any]]:
                     "component_id_schematic": comp.component_id, "artifacts": artifacts,
                     "source": {"schematic": _source_of(snap, "schematic"), "bom": bom.source}},
                     designator=designator, field=field))
+        # Many EasyEDA exports put the MPN in "Comment" and have no explicit Value/MPN column. Accept a comment
+        # that matches either the schematic value or MPN; only flag it when it matches neither.
+        if "comment" in present_fields and "value" not in present_fields:
+            comment = row.fields.get("comment") or None
+            if comment and comp.value:
+                mpn_match = bool(comp.mpn) and norm_code(comp.mpn) == norm_code(comment)
+                if not mpn_match and _bom_value_mismatch(comp.value, comment):
+                    findings.append(make_finding("BOM_FIELD_MISMATCH", {
+                        "designator": designator, "field": "comment", "schematic_value": comp.value,
+                        "bom_value": comment, "schematic_mpn": comp.mpn, "bom_row": row.line,
+                        "component_id_schematic": comp.component_id, "artifacts": artifacts,
+                        "source": {"schematic": _source_of(snap, "schematic"), "bom": bom.source}},
+                        designator=designator, field="comment"))
     status = "verified" if checked else "not_verified"
-<<<<<<< HEAD
     return findings, layer_result("bom_attributes", status, checked, "layer.bom_attributes.result")
-=======
-    return findings, layer_result("bom_attributes", status, checked, "layer.bom_attributes.result", checked=checked)
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
 
 
 def variant_propagation(snap: Snapshot) -> tuple[list[Finding], dict[str, Any]]:
@@ -250,11 +256,7 @@ def variant_propagation(snap: Snapshot) -> tuple[list[Finding], dict[str, Any]]:
     else:
         status = "verified" if checked else "not_verified"
     return findings, layer_result("variant_propagation", status, checked, "layer.variant_propagation.result",
-<<<<<<< HEAD
                                   unverified=unverified)
-=======
-                                  checked=checked, unverified=unverified)
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
 
 
 def crosscheck(snap: Snapshot) -> tuple[list[Finding], list[dict[str, Any]], list[dict[str, Any]]]:

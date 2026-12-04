@@ -11,7 +11,8 @@ from .crosscheck import layer_result
 from .findings import make_finding
 from .normalize import natural_key
 
-BOM_REQUIRED_FIELDS = ("value", "footprint", "mpn", "lcsc")
+BOM_REQUIRED_FIELDS = ("footprint", "mpn", "lcsc")
+BOM_VALUE_FIELDS = ("value", "comment")
 LAYER_ID_RANGE = (1, 64)
 
 
@@ -72,12 +73,7 @@ def scan(snap: Snapshot) -> tuple[list[Finding], list[dict[str, Any]], list[dict
                         "designator": comp.designator, "pin": pin.number, "component_id_schematic": comp.component_id,
                         "sheet": comp.sheet, "artifacts": artifacts, "source": {"schematic": "file"}},
                         designator=comp.designator, pin=pin.number))
-<<<<<<< HEAD
         layers.append(layer_result("structure", "verified", len(sch.components), "layer.structure.result"))
-=======
-        layers.append(layer_result("structure", "verified", len(sch.components), "layer.structure.result",
-                                   checked=len(sch.components)))
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
     else:
         layers.append(layer_result("structure", "not_verified", 0, "layer.structure.missing"))
 
@@ -91,8 +87,13 @@ def scan(snap: Snapshot) -> tuple[list[Finding], list[dict[str, Any]], list[dict
                         "source": {"variants": "file"}}, variant=variant.name, component_id=comp_id))
 
     if bom is not None:
+        present = {field for row in bom.rows for field in row.fields}
+        required = [field for field in BOM_REQUIRED_FIELDS if field in present]
+        has_value = any(field in present for field in BOM_VALUE_FIELDS)
         for row in bom.rows:
-            missing = [f for f in BOM_REQUIRED_FIELDS if not row.fields.get(f)]
+            missing = [field for field in required if not row.fields.get(field)]
+            if has_value and not any(row.fields.get(field) for field in BOM_VALUE_FIELDS):
+                missing.append("value")
             for field in missing:
                 if not row.designators:
                     break
@@ -100,12 +101,7 @@ def scan(snap: Snapshot) -> tuple[list[Finding], list[dict[str, Any]], list[dict
                     "designator": row.designators[0], "field": field, "schematic_value": None, "bom_value": None,
                     "bom_row": row.line, "artifacts": artifacts, "source": {"bom": bom.source}},
                     designator=row.designators[0], field=field))
-<<<<<<< HEAD
         layers.append(layer_result("bom_structure", "verified", len(bom.rows), "layer.bom_structure.result"))
-=======
-        layers.append(layer_result("bom_structure", "verified", len(bom.rows), "layer.bom_structure.result",
-                                   checked=len(bom.rows)))
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
 
     if not snap.rules and snap.project.get("rules_files"):
         findings.append(make_finding("RULES_EMPTY", {"file": ", ".join(snap.project["rules_files"]),
@@ -113,11 +109,7 @@ def scan(snap: Snapshot) -> tuple[list[Finding], list[dict[str, Any]], list[dict
                                      file=", ".join(snap.project["rules_files"])))
     findings.extend(_rule_findings(snap))
     layers.append(layer_result("rules", "verified" if snap.rules else "not_verified", len(snap.rules),
-<<<<<<< HEAD
                                "layer.rules.result"))
-=======
-                               "layer.rules.result", checked=len(snap.rules)))
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
     findings.extend(_issue_findings(snap))
     warnings: list[dict[str, Any]] = []
     if pcb is None:

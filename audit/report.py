@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
+import os
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from .. import __version__
@@ -12,6 +15,41 @@ from .findings import SEVERITY_RANK, sorted_findings
 
 REPORT_SCHEMA = "hw-audit.report/v1"
 FAIL_LEVELS = ("error", "warning", "info", "none")
+
+
+def report_dir_for(project_path: str | Path | None, base: str | Path | None = None) -> Path:
+    """Default report directory: ``<project>/.hw-audit/reports`` (or the workspace when no project is known)."""
+    root = Path(project_path) if project_path not in (None, "") else Path(base or Path.cwd())
+    if root.is_file():
+        root = root.parent
+    return root / ".hw-audit" / "reports"
+
+
+def persist_report(report: dict[str, Any], directory: str | Path) -> dict[str, str]:
+    """Write a timestamped JSON report plus ``latest.json`` and return both paths.
+
+    The timestamp appears only in the filename and in the report's ``generated_at`` metadata, never in finding IDs
+    or ordering, so repeated audits remain comparable after stripping that metadata.
+    """
+    root = Path(directory).expanduser()
+    root.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    target = root / f"{stamp}.json"
+    counter = 1
+    while target.exists():
+        target = root / f"{stamp}-{counter}.json"
+        counter += 1
+    _atomic_text(target, text)
+    latest = root / "latest.json"
+    _atomic_text(latest, text)
+    return {"report": str(target), "latest": str(latest)}
+
+
+def _atomic_text(path: Path, text: str) -> None:
+    tmp = path.with_name(path.name + ".tmp-hwaudit")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def dedupe(findings: list[Finding]) -> list[Finding]:

@@ -123,6 +123,57 @@ def chat(message: str, ctx: ToolContext, *, history: list[dict[str, str]] | None
         return {"reply": reply, "steps": steps, "pending": pending, "llm": _llm_mode(ctx),
                 "provider": None, "offline": True}
 
+    if re.search(r"排查|故障|不工作|troubleshoot|debug|bring.?up|为什么.*(?:不|失败)", lower):
+        args = {"project": ctx.project, "bom": ctx.bom, "source": ctx.source, "limit": 12}
+        result = run_tool("troubleshoot.run", args, ctx)
+        steps.append(_step("troubleshoot.run", args, result, "agent.step.troubleshoot"))
+        data = result.get("result") or {}
+        summary = data.get("summary") or {}
+        findings = data.get("findings") or []
+        titles = "; ".join(localize((item.get("finding") or {}).get("title"), "zh") for item in findings[:3]) or "-"
+        reply = _reply(
+            f"排查完成：{summary.get('errors', 0)} 个错误，{summary.get('warnings', 0)} 个警告。"
+            f"优先项：{titles}。引用 {data.get('knowledge', {}).get('citations', 0)} 条知识。",
+            f"Troubleshooting complete: {summary.get('errors', 0)} error(s), {summary.get('warnings', 0)} "
+            f"warning(s). Top items: {titles}. Cited {data.get('knowledge', {}).get('citations', 0)} source(s).")
+        return {"reply": reply, "steps": steps, "pending": pending, "llm": _llm_mode(ctx),
+                "provider": None, "offline": True, "citations": _citations_from(data)}
+
+    if re.search(r"设计|design|做一个|生成.*(?:板|硬件|原理图|方案)|one.?sentence", lower):
+        result = run_tool("design.plan", {"text": text}, ctx)
+        steps.append(_step("design.plan", {"text": text}, result, "agent.step.design"))
+        plan = result.get("result") or {}
+        summary = plan.get("summary") or {}
+        top = plan.get("bomCandidates") or []
+        listing = ", ".join(f"{item.get('designator')}={item.get('mpn') or item.get('lcsc') or '-'}"
+                            for item in top[:4]) or "-"
+        reply = _reply(
+            f"已生成块级方案：{summary.get('blocks', 0)} 个块，{summary.get('bomCandidates', 0)} 个候选，"
+            f"{summary.get('unresolved', 0)} 项待补。前几个候选：{listing}。"
+            f"这是设计意图，不是完成原理图，请核对数据手册后运行 draw/ERC/DRC。",
+            f"Generated a block-level plan: {summary.get('blocks', 0)} block(s), "
+            f"{summary.get('bomCandidates', 0)} candidate(s), {summary.get('unresolved', 0)} unresolved. "
+            f"Top candidates: {listing}. This is design intent, not a finished schematic; verify datasheets "
+            f"before draw/ERC/DRC.")
+        return {"reply": reply, "steps": steps, "pending": pending, "llm": _llm_mode(ctx),
+                "provider": None, "offline": True, "citations": _citations_from(plan)}
+
+    if re.search(r"知识|资料|手册|原理|knowledge|datasheet|去耦|decoupling|电容选型|布线", lower):
+        args = {"query": text, "kind": "all", "limit": 6}
+        result = run_tool("knowledge.search", args, ctx)
+        steps.append(_step("knowledge.search", args, result, "agent.step.knowledge"))
+        data = result.get("result") or {}
+        knowledge = data.get("knowledge") or []
+        components = data.get("components") or []
+        snippets = " | ".join(f"{item.get('title')}/{item.get('heading')}" for item in knowledge[:3]) or "-"
+        parts = ", ".join(f"{item.get('lcsc') or '-'} {item.get('mpn') or '-'}" for item in components[:3]) or "-"
+        reply = _reply(
+            f"找到 {len(knowledge)} 条知识、{len(components)} 个元件候选。知识：{snippets}。元件：{parts}。",
+            f"Found {len(knowledge)} knowledge chunk(s) and {len(components)} component candidate(s). "
+            f"Knowledge: {snippets}. Components: {parts}.")
+        return {"reply": reply, "steps": steps, "pending": pending, "llm": _llm_mode(ctx),
+                "provider": None, "offline": True, "citations": knowledge[:4]}
+
     if re.search(r"审计|检查|audit|scan|crosscheck|一致性|drc", lower):
         args = {"project": ctx.project, "bom": ctx.bom}
         result = run_tool("audit.crosscheck", args, ctx)
@@ -158,6 +209,16 @@ def chat(message: str, ctx: ToolContext, *, history: list[dict[str, str]] | None
         "Write actions (repair, copy a device, run EDA code) always appear as approval cards first.")
     return {"reply": reply, "steps": steps, "pending": pending, "llm": _llm_mode(ctx),
             "provider": None, "offline": True}
+
+
+def _citations_from(data: dict[str, Any]) -> list[dict[str, Any]]:
+    if isinstance(data.get("citations"), list):
+        return list(data["citations"])[:4]
+    items: list[dict[str, Any]] = []
+    for finding in data.get("findings") or []:
+        if isinstance(finding, dict):
+            items.extend(finding.get("citations") or [])
+    return items[:4]
 
 
 def _digest(result: dict[str, Any]) -> str:

@@ -14,11 +14,7 @@ from typing import Any
 
 from ..audit.live import probe_capabilities
 from ..bridge.gateway import BridgeClient, BridgeEndpoint
-<<<<<<< HEAD
 from ..errors import ActionError, HwAuditError
-=======
-from ..errors import ActionError
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
 from ..i18n import tr
 
 SCHEMATIC_STATE_CODE = """
@@ -50,12 +46,9 @@ return { nets: Array.isArray(names) ? names : [] };
 def probe(client: BridgeClient, endpoint: BridgeEndpoint | None = None) -> dict[str, Any]:
     try:
         return probe_capabilities(client, endpoint)
-<<<<<<< HEAD
     except HwAuditError:
         # Bridge/protocol failures keep their own exit code (3) instead of becoming a generic action error.
         raise
-=======
->>>>>>> 3f82c693b31da4d018d37ead8ef333749e0d608f
     except Exception as exc:  # noqa: BLE001
         raise ActionError("action.capability_failed", reason=str(exc)[:200]) from exc
 
