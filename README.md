@@ -291,9 +291,7 @@ CLI/MCP 工具。
 - [OpenCode 集成](docs/OPENCODE.md)
 - [LED 生成器](docs/LED.md)
 
-## License
 
-Apache-2.0. 引用的 EasyEDA 格式工具链为 MIT；详见 `hw_audit/data/easyeda/README.md`。
 
 
 
