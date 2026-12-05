@@ -1,17 +1,21 @@
-# HardwareEngineer 1.1.7
+﻿# HardwareEngineer 1.1.7
 
-**HardwareEngineer 多 Agent 硬件自主智能体 · 石头图标 · OpenCode 框架/输入框 · 嘉立创 EDA/LCSC 全链路**
+**HardwareEngineer 多 Agent 硬件自主智能体 · 石头图标 · 本地 Agent runtime · 嘉立创 EDA/LCSC 全链路**
 
 输入一句话或上传规格文件 → 自动研究文档 → 选择电路引擎 → 生成 `.eprj3` 原理图/PCB → 在真实嘉立创 EDA 中
 导入、自动布线、DRC → 导出 BOM / Gerber / STEP / OBJ / 3D 预览 → 打开元件购买页。审计、修复、知识库、文档检索和
 离线文件检查仍然可用。
+
+## 1.1.7 TUI / 启动 / 多 Agent
+
+- **默认 TUI**：双击或运行 `hardwareengineer` 打开单一输入框；`hardwareengineer start` 打开纯终端控制台；`hardwareengineer chat "..."` 后台一次性推理。旧外部界面命令已删除。
 
 ## 1.1.7 启动与多 Agent
 
 - **快速启动**：`dist/hardwareengineer/` 为 onedir 版，主 EXE 17 MB，冷启动约 2 秒（旧 onefile 约 6 秒）。
 - **后台服务嵌入**：`LocalService` 在本进程内启动 `127.0.0.1` 本地 HTTP 服务；无独立 daemon EXE、无 GUI。
 - **DSH 启发**：任务板 `decompose`、并行 `dispatch`、失败换策略的 `loop`；DeepSeek 为默认首选模型。
-- **60 个 MCP 工具 / 12 个 Agent**。
+- **60 个 MCP 工具 / 51 个命令 / 12 个 Agent**。
 - 版本线固定为 `1.X.X`，当前 `1.1.7`。
 
 <img src="packaging/icon-preview.png" width="96" alt="HardwareEngineer stone icon">
@@ -21,18 +25,18 @@
 | 能力 | 入口 |
 | --- | --- |
 | **12 个 multi-agent 模式**：orchestrator/code/pcb/mechanical/manufacture/supply/verify/research/simulation/emc/thermal/open，各自独立 Agent、代码引擎与工具策略 | `hardwareengineer modes` |
-| **单 EXE + 模式**：一个 `hardwareengineer.exe` 通过 `--mode` 进入不同 Agent，不再生成多个大 EXE | `hardwareengineer opencode --mode code` |
+| **单 EXE + 模式**：一个 `hardwareengineer.exe` 通过 `--mode` 进入不同 Agent，不再生成多个大 EXE | `hardwareengineer start --mode code` |
 | **石头图标**：应用/EXE/窗口图标改为一块带电路纹路的石头 | 资源管理器查看 `hardwareengineer.exe` |
 | **许愿式一条龙**：一句话/文件 → 研究 → 引擎 → 工程 → 分析 → 真实 JLC 导入/布线/DRC → 3D/BOM/购买 URL | `hardwareengineer wish "..."` |
 | **嘉立创元件库建工程**：裸编辑器创建真实工程，搜索/放置 LCSC 器件，自动连线、导入 PCB、板框、布局、DRC，留下可视编辑器 | `hardwareengineer jlc library-project` |
 | **文件上传生成电路**：PDF / DOCX / MD / TXT / JSON / CSV / TSV 规格或 BOM | `hardwareengineer wish --file spec.pdf` |
 | **12 个大模型厂商直连：DeepSeek/Kimi/GLM/MiniMax/MiMo/豆包/千问/Mistral/xAI/OpenAI/Gemini/Cohere | `hardwareengineer model setup --provider <id> --api-key <key>` |
-| **无免费模型**：不使用 OpenCode 云服务或免费模型；所有模型使用用户自己的 API Key | `model setup` |
+| **无免费模型**：不使用任何云服务或免费模型；所有模型使用用户自己的 API Key | `model setup` |
 | **7 种工作流模式 + 20 项设置**：wish/fast/balanced/deep/manufacture/offline/debug | `hardwareengineer settings modes` |
 | **自动上网/文档研究**：本地 JLC 文档 + Stack Exchange + GitHub；失败降级，不编造 | `hardwareengineer research "..."` |
 | **更全 JLC MCP 工具**：构建、3D、购买、LCSC 库建工程、任意 CLI/API、文档搜索、wish、发布包 | `hardwareengineer mcp` |
-| **HardwareEngineer 单一输入框**：EXE 直接打开定制 OpenCode TUI | 双击 `hardwareengineer.exe` |
-| **OpenCode 源码融合/无 npm**：源码编译的 runtime 嵌入 EXE | `opencode-dev/opencode-dev` |
+| **HardwareEngineer 单一输入框**：EXE 直接打开定制 本地控制台 | 双击 `hardwareengineer.exe` |
+| **本地 Agent runtime/无 npm**：源码编译的 runtime 嵌入 EXE | `本地 runtime` |
 | **8 个电路引擎**：5 个真实 JLC DRC 通过 + 3 个复杂实验引擎 | `hardwareengineer engine list` |
 | **嘉立创 EDA CLI 全量集成**：真实安装的 `lceda-pro` / `easyeda-pro`，会话、`invoke`、`doc`、`format validate`、MCP | `hardwareengineer jlc ...` |
 | **真实工程流水线**：打开工程 → `importChanges` → 自动布线 → 原理图/PCB DRC → BOM/网表/Gerber/PnP/STEP/OBJ/3D 预览 | `hardwareengineer jlc build <project>` |
@@ -41,7 +45,7 @@
 | **全部嘉立创 API 文档**：728 个 API 类型 + 199 个格式类型；可按类按方法查询 | `hardwareengineer jlc docs sync\|search\|show` |
 | **任意嘉立创 API / CLI**：`jlc api`、`jlc cli`、`jlc mcp` | 任意透传 |
 | **开源发布包**：schematic/BOM/Gerber/3D/license/decision log + OSHWHub 人工审批上传 | `hardwareengineer publish <project> --confirm --open` |
-| **多语言**：中文、英文、日文、韩文及其他语言由模型理解；硬件 Agent 强制用用户语言回答 | OpenCode + mode agents |
+| **多语言**：中文、英文、日文、韩文及其他语言由模型理解；硬件 Agent 强制用用户语言回答 | 本地 agent runtime + mode agents |
 | **MCP 工具服务器**：审计、修复、引擎、JLC、LCSC、发布全部暴露给 Agent | `hardwareengineer mcp` |
 
 ## 12 个 Agent 模式
@@ -61,7 +65,7 @@
 | `thermal` | `hardwareengineerthermal` | 功耗/热阻/风道初筛；热仿真仅外部 MCP |
 | `open` | `hardwareengineeropen` | 开源发布包、审批、OSHWHub 上传页 |
 
-模式通过 `hardwareengineer opencode --mode code`（或 `--mode pcb`、`--mode mechanical` 等）选择；发布只保留一个
+模式通过 `hardwareengineer start --mode code`（或 `--mode pcb`、`--mode mechanical` 等）选择；发布只保留一个
 `hardwareengineer.exe`，不再生成多个模式 EXE。
 
 旧的 Web IDE 入口已移除；Web 代码只保留用于旧 API 测试。
@@ -113,23 +117,23 @@ hardwareengineer ecosystem --permissions
 hardwareengineer mcp-bridge list --server cad
 
 # 双击 EXE 或运行此命令，直接进入 HardwareEngineer 输入框（无需 npm）
-hardwareengineer opencode
+hardwareengineer start
 ```
 
-打包版 EXE 内嵌了 MIT 许可的 OpenCode Windows runtime，直接双击 `hardwareengineer.exe` 或运行 `hardwareengineer opencode` 就会进入 OpenCode 输入框，**不需要安装 npm 包**。源码运行时也不会自动下载或调用 npx；只使用内嵌/本地 runtime，更新与订阅已强制关闭。没有模型密钥时仍可使用 `hardwareengineer studio` / `hardwareengineer shell` / 文件审计。运行时许可证见 `packaging/vendor/OPENCODE-LICENSE.txt`。
+打包版 EXE 内嵌了 MIT 许可的 本地 agent runtime Windows runtime，直接双击 `hardwareengineer.exe` 或运行 `hardwareengineer start` 就会进入 HardwareEngineer 控制台，**不需要安装 npm 包**。源码运行时也不会自动下载或调用 npx；只使用内嵌/本地 runtime，更新与订阅已强制关闭。没有模型密钥时仍可使用 `hardwareengineer studio` / `hardwareengineer shell` / 文件审计。运行时许可证见 `packaging/vendor/THIRD_PARTY_NOTICES.txt`。
 
-## OpenCode 主界面
+## HardwareEngineer 控制台
 
 ```powershell
-hardwareengineer opencode                 # 打开真实 OpenCode TUI（输入框）
-hardwareengineer opencode --config        # 只写配置并显示路径
-hardwareengineer opencode --mcp-list      # 让 OpenCode 报告两个 MCP 服务器的连接状态
-hardwareengineer opencode --run "用 5V 生成一个 LED 电路并检查"
+hardwareengineer start                 # 打开真实 本地控制台（输入框）
+hardwareengineer start --config        # 只写配置并显示路径
+hardwareengineer start --mcp-list      # 让 本地 agent runtime 报告两个 MCP 服务器的连接状态
+hardwareengineer start --run "用 5V 生成一个 LED 电路并检查"
 ```
 
-`hardwareengineer opencode` 会写入：
+`hardwareengineer start` 会写入：
 
-- `.opencode/opencode.json`：MCP 服务器 `hardwareengineer` + `jlc`；从 `hardwareengineer model` 生成 provider；
+- `.agent runtime/agent runtime.json`：MCP 服务器 `hardwareengineer` + `jlc`；从 `hardwareengineer model` 生成 provider；
 - `AGENTS.md`：硬件工程师系统提示，要求调用 `circuit_*` / `jlc_*` / `hw_audit_*` 工具、用用户语言回答、
   写操作必须 `confirm=true`、不得伪造 DRC/3D/库存结果。
 
@@ -140,11 +144,11 @@ MCP 服务器：
 | `hardwareengineer` | `hardwareengineer mcp --workspace <dir>` | 电路引擎、审计、修复、LED、图、知识库、JLC 构建 |
 | `jlc` | `lceda-pro --mcp stdio` | 嘉立创官方 CLI 的全部命令/API/MCP 工具 |
 
-实测（OpenCode 1.19.6）：`mcp list` 显示两个服务器均 `connected`；OpenCode agent 成功调用
+实测（本地 agent runtime 1.19.6）：`mcp list` 显示两个服务器均 `connected`；本地 agent 成功调用
 `circuit_engines` MCP 工具并返回引擎列表。
 
-模型配置使用 `{env:HW_AUDIT_<PROVIDER>_API_KEY}` 占位符，密钥不写进 `opencode.json`；启动器会把
-`.hardwareengineer/secrets.json` 中的密钥注入子进程环境。Provider 使用 OpenAI-compatible 接口，已实测 OpenCode 能列出
+模型配置使用 `{env:HW_AUDIT_<PROVIDER>_API_KEY}` 占位符，密钥不写进 `agent runtime.json`；启动器会把
+`.hardwareengineer/secrets.json` 中的密钥注入子进程环境。Provider 使用 OpenAI-compatible 接口，已实测 本地 agent runtime 能列出
 `deepseek/deepseek-chat`。
 
 ## 电路引擎
@@ -279,7 +283,7 @@ Make a 3.3 V LDO from 5 V and export the 3D model.
 5V 빨간 LED 회로를 만들고 3D로 확인해 줘
 ```
 
-CLI 内置界面仍提供中文/英文文案；OpenCode TUI 的菜单语言由 OpenCode 自身决定。
+CLI 内置界面仍提供中文/英文文案；本地控制台 的菜单语言由 本地 agent runtime 自身决定。
 
 ## 验证结果（本机）
 
@@ -292,7 +296,7 @@ CLI 内置界面仍提供中文/英文文案；OpenCode TUI 的菜单语言由 O
 - 真实 JLCEDA 4.1.123：
   - LED：BOM/网表/原理图 PNG/Gerber/PnP/STEP/OBJ/3D PNG/下单 URL 全部生成，DRC `passed`；
   - LDO：`importChanges` + 自动布线 3/3 + DRC `passed`，3D/STEP/OBJ/下单 URL 全部生成；
-- 定制 OpenCode runtime `2.4.4-hardware.2`：
+- 定制 本地 runtime `2.4.4-hardware.2`：
   - `mcp list` 显示 `hardwareengineer` 和 `jlc` 均 `connected`；
   - `debug agents` 加载 `hardware-engineer` primary agent；
   - 内嵌 runtime 启动、无 npm 依赖已验证；
@@ -326,8 +330,8 @@ pip install -e .
 # 配置模型
 hardwareengineer model setup
 
-# OpenCode 主界面（输入框）
-hardwareengineer opencode
+# HardwareEngineer 控制台（输入框）
+hardwareengineer start
 
 # 生成 + 真实嘉立创构建 + 3D + 购买页
 hardwareengineer engine generate "5V 红色 LED 10mA" --build --purchase
@@ -344,15 +348,18 @@ CLI/MCP 工具。
 - [许愿式工作流](docs/WISH.md)
 - [设置与模式](docs/SETTINGS.md)
 - [CLI 参考](docs/CLI.md)
-- [模型框架](docs/MODELS.md)
+- [模型配置](docs/MODELS.md)
 - [JLCEDA 集成](docs/JLC.md)
 - [电路引擎与分类](docs/ENGINES.md)
-- [OpenCode 集成](docs/OPENCODE.md)
+- [本地 runtime](docs/HARNESS.md)
 - [LED 生成器](docs/LED.md)
 
 ## License
 
 Apache-2.0. 引用的 EasyEDA 格式工具链为 MIT；详见 `hw_audit/data/easyeda/README.md`。
+
+
+
 
 
 
