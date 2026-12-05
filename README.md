@@ -1,4 +1,4 @@
-﻿# HardwareEngineer 1.1.7
+﻿# HardwareEngineer 1.2.0
 
 **HardwareEngineer 多 Agent 硬件自主智能体 · 石头图标 · 本地 Agent runtime · 嘉立创 EDA/LCSC 全链路**
 
@@ -6,21 +6,26 @@
 导入、自动布线、DRC → 导出 BOM / Gerber / STEP / OBJ / 3D 预览 → 打开元件购买页。审计、修复、知识库、文档检索和
 离线文件检查仍然可用。
 
-## 1.1.7 TUI / 启动 / 多 Agent
+## 1.2.0 TUI / 启动 / 多 Agent
 
 - **默认 TUI**：双击或运行 `hardwareengineer` 打开单一输入框；`hardwareengineer start` 打开纯终端控制台；`hardwareengineer chat "..."` 后台一次性推理。旧外部界面命令已删除。
+- **设置栏**：`hardwareengineer settings panel`；29 项设置，可导入聊天记录。
+- **Agent 绑定**：`hardwareengineer agents bind piagent --command "pi --acp" --color "#FF9F43"`，支持 `opencode / piagent / freebuff`。
+- **聊天历史**：`hardwareengineer history import chat.json --agent opencode`、`history list/show`。
+- **12 个模式各有颜色**：orchestrator 绿、code 青、pcb 蓝、mechanical 橙、manufacture 紫、supply 金、verify 红、research 青绿、simulation 粉、emc 品红、thermal 琥珀、open 白绿。
+- **单一可见 EXE**：`hardwareengineer.exe`；runtime 隐藏在 `_internal/agent-runtime.exe`。
 
-## 1.1.7 启动与多 Agent
+## 1.2.0 启动与多 Agent
 
 - **快速启动**：`dist/hardwareengineer/` 为 onedir 版，主 EXE 17 MB，冷启动约 2 秒（旧 onefile 约 6 秒）。
 - **后台服务嵌入**：`LocalService` 在本进程内启动 `127.0.0.1` 本地 HTTP 服务；无独立 daemon EXE、无 GUI。
 - **DSH 启发**：任务板 `decompose`、并行 `dispatch`、失败换策略的 `loop`；DeepSeek 为默认首选模型。
-- **60 个 MCP 工具 / 51 个命令 / 12 个 Agent**。
+- **60 个 MCP 工具 / 53 个命令 / 12 个 Agent**。
 - 版本线固定为 `1.X.X`，当前 `1.1.7`。
 
 <img src="packaging/icon-preview.png" width="96" alt="HardwareEngineer stone icon">
 
-## 4.0 新增
+## 1.2.0 新增
 
 | 能力 | 入口 |
 | --- | --- |
@@ -354,9 +359,7 @@ CLI/MCP 工具。
 - [本地 runtime](docs/HARNESS.md)
 - [LED 生成器](docs/LED.md)
 
-## License
 
-Apache-2.0. 引用的 EasyEDA 格式工具链为 MIT；详见 `hw_audit/data/easyeda/README.md`。
 
 
 
