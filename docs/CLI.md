@@ -1,6 +1,71 @@
-# CLI reference (hw-audit 1.0)
+﻿# CLI reference (HardwareEngineer 3.1)
 
 All commands accept `--json`, `--lang zh|en|auto` and `--no-color`. Writes default to dry-run.
+
+## Wish workflow (the main one-sentence entry)
+
+```bash
+hw-audit wish "5 V to 3.3 V LDO for a sensor board, 300 mA" --build
+hw-audit wish --file spec.pdf --mode wish
+hw-audit wish "NE555 1 Hz blinker" --mode deep --purchase
+hw-audit settings modes
+hw-audit settings set auto_build true
+hw-audit research "EasyEDA PCB_Drc checkDetailed"
+```
+
+`wish` runs engine selection, optional research, deterministic generation, analytic checks and optionally the real
+JLCEDA import/route/DRC/3D/order-URL flow. PDF/DOCX/MD/TXT/JSON/CSV/TSV uploads are supported; images need OCR and are
+rejected.
+
+## OpenCode UI (main input box)
+
+```bash
+hw-audit opencode                 # real OpenCode TUI
+hw-audit opencode --config        # write .opencode/opencode.json + AGENTS.md
+hw-audit opencode --mcp-list      # verify both MCP servers connect
+hw-audit opencode --run "make a 5V LED" --model provider/model
+```
+
+## Circuit engines
+
+```bash
+hw-audit taxonomy [--query LDO]
+hw-audit engine list
+hw-audit engine generate "5V RC low-pass filter" --build
+hw-audit engine generate "LM393 comparator" --engine mixed.comparator --build --purchase
+```
+
+Implemented ready: `analog.led`, `analog.rc_lowpass`, `analog.ldo`, `digital.and`, `mixed.comparator`.
+Experimental: `analog.opamp_noninv`, `analog.ne555_astable`, `digital.shift_register`.
+
+## JLCEDA / EasyEDA Pro
+
+```bash
+hw-audit jlc doctor
+hw-audit jlc sessions
+hw-audit jlc open <project> [--visible] [--close]
+hw-audit jlc build <project> [--visible] [--keep] [--no-route] [--purchase]
+hw-audit jlc 3d <project> [--open]
+hw-audit jlc purchase <project> [--no-open]
+hw-audit jlc library-search --lcsc C2286
+hw-audit jlc library-project [--headless] [--no-route]
+hw-audit jlc docs sync [--full] [--limit N]
+hw-audit jlc docs search <query>
+hw-audit jlc docs show <Type> [--kind api|format]
+hw-audit jlc api --session <sid> --class-name DMT_Project --method getCurrentProjectInfo --confirm
+hw-audit jlc cli -- <raw CLI args>
+hw-audit jlc mcp
+hw-audit jlc sources
+hw-audit jlc github <query> [--sort updated|stars|forks]
+```
+
+## MCP
+
+```bash
+hw-audit mcp --workspace .
+```
+
+Exposes `circuit_*`, `jlc_*` and the guarded hw-audit tool registry over stdio MCP.
 
 ## Terminal
 
@@ -31,9 +96,9 @@ Output: `<out>/<NAME>/` with `<NAME>.eprj3`, `sch/Schematic1/P1.esch2`, `sch/Sch
 ## Model framework
 
 ```bash
-hw-audit model list
-hw-audit model setup --provider deepseek --model deepseek-chat
-hw-audit model use deepseek
+hardwareengineer model status
+hardwareengineer model setup --provider deepseek --api-key sk-...
+hardwareengineer model status
 hw-audit model test [provider]
 hw-audit model env --shell powershell [--show-secret]
 hw-audit model remove deepseek
@@ -80,3 +145,4 @@ hw-audit route --nets VCC,GND --confirm   # irreversible
 ```
 
 See README for exit codes and the read-only/action-plane split.
+

@@ -1,4 +1,4 @@
-# AI model framework
+﻿# AI model framework
 
 hw-audit is fully usable offline. A model is optional and is only used to explain findings, rank repairs, extract
 LED/design parameters, and choose among registered read-only agent tools. It never emits free-form JavaScript that is
@@ -15,6 +15,14 @@ executed, and it never receives or returns EDA write code.
 | `mimo` | 小米 MiMo | `HW_AUDIT_MIMO_` | `https://api.xiaomimimo.com/v1` | `json_object` |
 | `doubao` | 豆包（火山方舟） | `HW_AUDIT_DOUBAO_` | `https://ark.cn-beijing.volces.com/api/v3` | `json_object` |
 | `qwen` | 通义千问（百炼） | `HW_AUDIT_QWEN_` | `https://dashscope.aliyuncs.com/compatible-mode/v1` | `json_schema` |
+| `mistral` | Mistral | `HW_AUDIT_MISTRAL_` | `https://api.mistral.ai/v1` | `json_object` |
+| `xai` | xAI Grok | `HW_AUDIT_XAI_` | `https://api.x.ai/v1` | `json_object` |
+| `openai` | OpenAI | `HW_AUDIT_OPENAI_` | `https://api.openai.com/v1` | `json_schema` |
+| `gemini` | Google Gemini | `HW_AUDIT_GEMINI_` | `https://generativelanguage.googleapis.com/v1beta/openai` | `json_object` |
+| `cohere` | Cohere | `HW_AUDIT_COHERE_` | `https://api.cohere.ai/compatibility/v1` | `json_object` |
+
+HardwareEngineer does **not** use OpenCode cloud services or free models. Every model must be configured with the
+user's own API key. There is no model picker: `model setup --provider <id> --api-key <key>` selects the provider default automatically.
 
 Per provider: `<PREFIX>API_KEY`, `<PREFIX>MODEL`, optional `<PREFIX>BASE_URL`, `<PREFIX>STRUCTURED_MODE`
 (`json_object` or `json_schema`), `<PREFIX>TIMEOUT_SECONDS` (clamped 3–120 s).
@@ -42,7 +50,7 @@ with `model setup --provider <id> --model <exact-model-id>` when your account ex
 3. `<workspace>/.hw-audit/models.json` supplies model/base URL/structured mode/timeout/active provider/routes.
 4. `model setup --no-save-key` keeps the key out of disk storage; set the env var instead.
 
-`model list` exposes only `keyConfigured` and a masked hint (`sk-…abcd`). `model env` prints redacted environment
+`model status` exposes only `keyConfigured` and a masked hint (`sk-…abcd`). `model env` prints redacted environment
 exports unless `--show-secret` is passed. Reports never contain keys.
 
 ## Failure behaviour
@@ -57,3 +65,4 @@ performs one tiny schema-validated completion and reports latency and attempt er
 `led --ai` asks for a JSON object with `supplyV`, `color`, `currentMA`, `count`, `topology`, `package`, `title` and
 `assumptions`. The result is validated against a closed schema and clamped; electrical calculation and file generation
 remain deterministic. The guarded agent kernel only executes registered tools; write tools become pending approvals.
+
