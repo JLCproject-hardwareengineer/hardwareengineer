@@ -1,366 +1,300 @@
-# hw-audit 2.0
+# hw-audit 3.1
 
-**CLI-first bilingual AI hardware engineer for 嘉立创 EDA 专业版 / EasyEDA Pro.**
-Audit design intent, generate a real LED circuit project, configure the agent model framework, check every task,
-repair safely, and package the whole thing as a Windows EXE — no browser IDE required.
+**HardwareEngineer 许愿式 AI 硬件 Agent · 石头图标 · 基于 OpenCode 开源框架/输入框 · 嘉立创 EDA 全链路**
 
-<img src="packaging/icon-preview.png" width="96" alt="hw-audit application icon">
+输入一句话或上传规格文件 → 自动研究文档 → 选择电路引擎 → 生成 `.eprj3` 原理图/PCB → 在真实嘉立创 EDA 中
+导入、自动布线、DRC → 导出 BOM / Gerber / STEP / OBJ / 3D 预览 → 打开元件购买页。审计、修复、知识库、文档检索和
+离线文件检查仍然可用。
 
-```text
-  ██╗  ██╗██╗    ██╗    ▄▄▄  ██╗   ██╗██████╗ ██╗████████╗
-  ██║  ██║██║    ██║   ██▀▀█ ██║   ██║██╔══██╗██║╚══██╔══╝
-  ███████║██║ █╗ ██║  ██▀▀▀█ ██║   ██║██║  ██║██║   ██║
-  ██╔══██║██║███╗██║  ██▄▄▄█ ██║   ██║██║  ██║██║   ██║
-  ██║  ██║╚███╔███╔╝  ╚════╝ ╚██████╔╝██████╔╝██║   ██║
-```
+<img src="packaging/icon-preview.png" width="96" alt="HardwareEngineer stone icon">
 
-## What is in 1.0
+## 3.1 新增
 
-Detailed references: [CLI reference](docs/CLI.md) · [model framework](docs/MODELS.md) · [LED generator](docs/LED.md).
-
-| Capability | Where |
+| 能力 | 入口 |
 | --- | --- |
-| Terminal workbench and interactive shell (files, editor, audit, findings, repair, graph, design, knowledge, chat) | `hw-audit`, `hw-audit studio`, `hw-audit shell` |
-| One-sentence **LED circuit** → real `.eprj3` folder with schematic, PCB, tracks and BOM | `hw-audit led "5V 红色 LED 10mA"` |
-| AI **model framework** wizard for the seven documented providers, persisted profile + environment merge | `hw-audit model setup/list/test/use/env` |
-| Drag a project file/folder into the EXE or terminal | drop it, or `hw-audit inspect <path>` |
-| Check **everything** in one pass | `hw-audit check` |
-| **Find errors and repair** with dry-run, confirmation, read-back, rollback and revalidation | `hw-audit fix --all` / `fix --confirm` |
-| Read-only design-intent audit, stable finding IDs, evidence chains, CI exit codes | `scan`, `crosscheck` |
-| Live Run API Gateway bridge, DRC, route/catalog actions | `bridge`, `drc`, `route`, `catalog` |
-| EXE with application icon and Windows version resource | `dist/hw-audit.exe` |
+| **石头图标**：应用/EXE/窗口图标改为一块带电路纹路的石头 | 资源管理器查看 `hw-audit.exe` |
+| **许愿式一条龙**：一句话/文件 → 研究 → 引擎 → 工程 → 分析 → 真实 JLC 导入/布线/DRC → 3D/BOM/购买 URL | `hw-audit wish "..."` |
+| **文件上传生成电路**：PDF / DOCX / MD / TXT / JSON / CSV / TSV 规格或 BOM | `hw-audit wish --file spec.pdf` |
+| **14 个 API-key 模型供应商**：OpenRouter/Groq/Mistral/SiliconFlow/Together/xAI/OpenAI + 原有 7 个 | `hw-audit model catalog --free` |
+| **免费模型预设**：OpenRouter/Groq/Mistral 免费层，仍使用你自己的 API key | `model catalog --free` |
+| **7 种模式 + 20 项设置**：wish/fast/balanced/deep/manufacture/offline/debug | `hw-audit settings modes` |
+| **自动上网/文档研究**：本地 JLC 文档 + Stack Exchange + GitHub；失败降级，不编造 | `hw-audit research "..."` |
+| **更全 JLC MCP 工具**：构建、3D、购买、任意 CLI/API、文档搜索、wish | `hw-audit mcp` |
+| **HardwareEngineer 单一输入框**：EXE 直接打开定制 OpenCode TUI | 双击 `hw-audit.exe` |
+| **OpenCode 源码融合/无 npm**：源码编译的 runtime 嵌入 EXE | `opencode-dev/opencode-dev` |
+| **8 个电路引擎**：5 个真实 JLC DRC 通过 + 3 个复杂实验引擎 | `hw-audit engine list` |
+| **嘉立创 EDA CLI 全量集成**：真实安装的 `lceda-pro` / `easyeda-pro`，会话、`invoke`、`doc`、`format validate`、MCP | `hw-audit jlc ...` |
+| **真实工程流水线**：打开工程 → `importChanges` → 自动布线 → 原理图/PCB DRC → BOM/网表/Gerber/PnP/STEP/OBJ/3D 预览 | `hw-audit jlc build <project>` |
+| **元件购买**：从嘉立创 BOM 下单服务取得 URL 并打开 | `hw-audit jlc purchase <project>` |
+| **电路/芯片分类体系**：信号、功能、集成度、工艺、应用场景、芯片门类 | `hw-audit taxonomy` |
+| **全部嘉立创 API 文档**：从已安装客户端同步 728 个 API 类型 + 199 个格式类型；可按类按方法查询 | `hw-audit jlc docs sync\|search\|show` |
+| **任意嘉立创 API / CLI**：`jlc api`、`jlc cli`、`jlc mcp` | 任意透传 |
+| **全网开源项目检索**：GitHub 实时搜索，按时间/星标排序 | `hw-audit jlc github <query>` |
+| **多语言**：中文、英文、日文、韩文及其他语言由模型理解；硬件 Agent 强制用用户语言回答 | OpenCode + `hardware-engineer` agent |
+| **MCP 工具服务器**：审计、修复、引擎、JLC 构建全部暴露给 Agent | `hw-audit mcp` |
 
-The old web IDE is no longer the product surface. Its useful parts — file browser, editor, audit, findings, repair,
-design, knowledge, troubleshooting, chat and console — are now terminal commands. The HTTP server code remains in the
-package only for backward-compatible API tests; there is no `ide` command.
+旧的 Web IDE 入口已移除；Web 代码只保留用于旧 API 测试。
 
-## Install and first run
+## 快速开始
 
-```bash
+示例工程：[`examples/`](examples/README.md)（8 个：LED、RC、LDO、与门、比较器、运放、555、595；LDO 含真实 3D/STEP/Gerber 产物）。
+
+```powershell
 python -m pip install -e .
-python -m pip install -e ".[dev]"   # pytest
-python scripts/build_native.py      # optional C accelerator
-python scripts/build_exe.py         # optional: dist/hw-audit.exe with icon
+python -m pip install -e ".[dev]"
+
+# 1) 配置模型（14 个供应商，免费层也用你自己的 API key）
+hw-audit model catalog --free
+hw-audit model setup --provider openrouter --model "meta-llama/llama-3.3-70b-instruct:free" --api-key sk-...
+
+# 2) 许愿式一条龙（研究 → 电路 → 真实 JLCEDA 布线与 DRC → 3D/BOM/购买 URL）
+hw-audit wish "做一个 5V 转 3.3V、300mA 的传感器板电源，带 LDO 和 3D 模型" --build
+
+# 上传规格文件
+hw-audit wish --file spec.pdf --build
+
+# 3) 双击 EXE 或运行此命令，直接进入 HardwareEngineer 输入框（无需 npm）
+hw-audit opencode
 ```
 
-Requires Python 3.11+. Runtime dependencies are `openai`, `jsonschema`, `websockets`, `httpx` and `pypdf`.
-The audit and LED generation work offline; only live bridge, model calls and catalogue sync need a network/EDA client.
+打包版 EXE 内嵌了 MIT 许可的 OpenCode Windows runtime，直接双击 `hw-audit.exe` 或运行 `hw-audit opencode` 就会进入 OpenCode 输入框，**不需要安装 npm 包**。源码运行时若没有本地 runtime，默认不会自动下载；只有显式加 `--allow-npx` 才允许使用 npx。没有模型密钥时仍可使用 `hw-audit studio` / `hw-audit shell` / 文件审计。运行时许可证见 `packaging/vendor/OPENCODE-LICENSE.txt`。
 
-Start the terminal workbench:
+## OpenCode 主界面
 
-```bash
-hw-audit                    # dashboard when run in a TTY
-hw-audit shell              # full interactive shell
-hw-audit studio             # full-screen tabbed dashboard
+```powershell
+hw-audit opencode                 # 打开真实 OpenCode TUI（输入框）
+hw-audit opencode --config        # 只写配置并显示路径
+hw-audit opencode --mcp-list      # 让 OpenCode 报告两个 MCP 服务器的连接状态
+hw-audit opencode --run "用 5V 生成一个 LED 电路并检查" --model opencode/deepseek-v4.1-flash-free
 ```
 
-## Generate an LED circuit
+`hw-audit opencode` 会写入：
 
-```bash
-# Natural request: colour, supply, current, count, topology and package are parsed bilingually.
-hw-audit led "5V 红色 LED 10mA 1个"
-hw-audit led "5V 3个蓝色LED 20mA 并联 0603"
-hw-audit led "12V 3 red LEDs 10mA series" --out ./projects --open
+- `.opencode/opencode.json`：MCP 服务器 `hw-audit` + `jlc`；从 `hw-audit model` 生成 provider；
+- `AGENTS.md`：硬件工程师系统提示，要求调用 `circuit_*` / `jlc_*` / `hw_audit_*` 工具、用用户语言回答、
+  写操作必须 `confirm=true`、不得伪造 DRC/3D/库存结果。
 
-# Explicit parameters
-hw-audit led --supply 3.3 --color green --current 0.005 --count 2 --topology parallel
+MCP 服务器：
+
+| 名称 | 命令 | 提供 |
+| --- | --- | --- |
+| `hw-audit` | `hw-audit mcp --workspace <dir>` | 电路引擎、审计、修复、LED、图、知识库、JLC 构建 |
+| `jlc` | `lceda-pro --mcp stdio` | 嘉立创官方 CLI 的全部命令/API/MCP 工具 |
+
+实测（OpenCode 1.19.6）：`mcp list` 显示两个服务器均 `connected`；OpenCode agent 成功调用
+`circuit_engines` MCP 工具并返回引擎列表。
+
+模型配置使用 `{env:HW_AUDIT_<PROVIDER>_API_KEY}` 占位符，密钥不写进 `opencode.json`；启动器会把
+`.hw-audit/secrets.json` 中的密钥注入子进程环境。Provider 使用 OpenAI-compatible 接口，已实测 OpenCode 能列出
+`deepseek/deepseek-chat`。
+
+## 电路引擎
+
+```powershell
+hw-audit taxonomy                          # 模拟/数字/混合、功能、集成度、工艺、应用、芯片门类
+hw-audit engine list
+hw-audit engine generate "5V RC low-pass filter" --out projects --build
+hw-audit engine generate "3.3V LDO" --engine analog.ldo --build --purchase
+hw-audit engine generate "LM393 comparator" --engine mixed.comparator --build
 ```
 
-The generator:
+当前 **5 个已量产验证 + 3 个复杂实验** 的引擎：
 
-1. parses the request (optional `--ai` uses the configured agent model to extract parameters; calculation remains
-   deterministic);
-2. computes the E24 series resistor, actual current, resistor/LED dissipation and warns about low headroom;
-3. selects series or per-LED parallel topology (with supply-headroom checks);
-4. writes a valid EasyEDA Pro folder project:
-   `.eprj3` index, `.esch2` schematic with symbols/devices/wires/power flags, `.epcb2` PCB with footprints/pads/
-   tracks, `.ecfg`, `.evar`, `bom.csv`, `design.json` and a README;
-5. optionally opens the project in EasyEDA Pro / LCEDA Pro (`--open`) and runs `check-all` (`--check`).
+| Engine | 类别 | 状态 | 内容 |
+| --- | --- | --- | --- |
+| `analog.led` | analog | ready | 限流电阻 + LED，支持串联/并联/多颗 |
+| `analog.rc_lowpass` | analog | ready | 一阶 RC 低通，1 kΩ / 100 nF |
+| `analog.ldo` | analog | ready | AMS1117 5 V → 3.3 V，输入/输出电容 |
+| `digital.and` | digital | ready | 74LVC1G08 与门 + LED |
+| `mixed.comparator` | mixed | ready | LM393 比较器 + 10k/10k 基准 + 回差/上拉 + LED |
+| `analog.opamp_noninv` | analog | experimental | LM358 同相放大，G=11，反馈/去耦/指示 |
+| `analog.ne555_astable` | analog | experimental | NE555 无稳态振荡 + LED |
+| `digital.shift_register` | digital | experimental | 74HC595 串入并出，4 路 LED，SER/SRCLK/RCLK |
 
-Example output:
+`ready` 引擎已通过真实 `lceda-pro` 的 `importChanges` → 自动布线 → 原理图/PCB DRC → BOM/网表/Gerber/PnP/STEP/
+OBJ/3D 预览；`experimental` 引擎已通过本项目 `crosscheck` 和 EasyEDA 格式校验，但复杂原理图的真实 JLC
+netlist/DRC 仍需工程师复核，Agent 不会把它们描述成已量产验证。
+
+每个引擎输出确定性 `hw-audit.circuit/v1` 设计（元件、引脚网络、导线、PCB 封装/焊盘、BOM），并经过：
+
+- 本项目 `crosscheck`：0 findings；
+- EasyEDA 格式校验 `validate.js`：0 errors；
+- `ready` 引擎额外经过真实 `lceda-pro` 的 `importChanges` → 自动布线 → 原理图/PCB DRC → BOM/网表/Gerber/
+  PnP/STEP/OBJ/3D 预览。
+
+分类体系覆盖：信号域 analog/digital/mixed；功能放大、振荡、滤波、电源转换、接口驱动、存储与逻辑；
+SSI→ULSI/SoC/SiP/Chiplet；双极/CMOS/BiCMOS/厚膜/薄膜；消费/工业/汽车/医疗/军工；CPU/GPU/MCU/DSP/NPU/FPGA/
+ASIC、SRAM/DRAM/Flash、运放/ADC/DAC/LDO/DC-DC/PMIC、RFIC/PA/LNA/SAW/BAW、CIS/CCD/MEMS、LED/显示/硅光、
+USB/PCIe/HDMI/时钟、SoC/SiP/Chiplet。**分类是完整词表，引擎目前为 5 个 ready + 3 个 experimental；不会把未实现的说成已实现。**
+
+LLM 路由：`--ai` 时模型只能从引擎 ID 枚举中选择；失败/离线自动回退关键词路由。模型不生成电路记录、不执行代码。
+
+## 嘉立创 EDA 全链路
+
+已安装 **JLCEDA Pro 4.1.123**，以下命令均已在本机真实执行。
+
+```powershell
+hw-audit jlc doctor
+hw-audit jlc sessions
+hw-audit jlc open .\MyProject --visible
+hw-audit jlc build .\MyProject --purchase
+hw-audit jlc build .\MyProject --no-route --keep
+hw-audit jlc 3d .\MyProject --open
+hw-audit jlc purchase .\MyProject
+```
+
+`jlc build` 实际执行：
+
+1. `open --path <index>.eprj3 --headless true` 打开真实编辑器会话；
+2. 打开原理图页，导出 BOM CSV、JLCEDA 网表、原理图 PNG，取得元件下单 URL；
+3. 打开 PCB，`pcb_Document.importChanges(schUuid, true)` 同步原理图；
+4. `pcb_Document.autoRouting({layers:[1,2]})` 自动布线（可 `--no-route` 关闭）；
+5. `pcb_Drc.checkDetailed` 及原理图 DRC；
+6. 导出 Gerber ZIP、Pick-and-Place CSV、STEP、OBJ、PCB PNG；
+7. `openPcb3DPreview` + `getCurrentRenderedAreaImage` 保存真实 3D 预览；
+8. 关闭/保留会话，写 `.hw-audit/jlc/build.json`。
+
+产物目录：
 
 ```text
-  VCC ──[ R1 330Ω ]──▶|── GND
-
-  红色 LED · 9.697 mA · 5 V · Vf=1.8 V
-  R=330Ω · P_R=31.0 mW · rating=0.0625 W
+<project>/.hw-audit/jlc/
+  bom.csv  netlist.net  schematic.png  pcb.png
+  gerber.zip  pick-and-place.csv
+  board.step  board.obj  preview-3d.png
+  order-url.txt  build.json
 ```
 
-The generated folder has been checked with the repository's EasyEDA format validator (`validate.js`), ERC and
-netcheck: 0 format errors, 0 unconnected pins, schematic/PCB net match. A checked example is committed at
-[`examples/LED_5V_RED_1X_ONE`](examples/LED_5V_RED_1X_ONE). The BOM deliberately uses `TBD` for MPN/LCSC
-until you choose a verified supplier part; the tool does not invent stock or prices.
+实测 LED、RC、LDO、数字与门、比较器：原理图/PCB DRC `passed`；自动布线按网络报告（RC/LDO/比较器 3/3、7/7，LED 已有手工走线），STEP/OBJ/3D PNG 与元件下单 URL 全部生成。
 
-Open it in JLCEDA:
+## 嘉立创 API / 文档 / CLI / MCP
 
-```bash
-hw-audit led "5V red LED 10mA" --open
-# or double-click the generated <name>.eprj3 file / drag the folder into EasyEDA Pro
+```powershell
+# 所有 API / 格式类型（728 + 199）
+hw-audit jlc docs sync
+hw-audit jlc docs search "createBoard"
+hw-audit jlc docs show DMT_Board --kind api
+hw-audit jlc docs show TPcbPad --kind format
+
+# 任意 API 方法（需要 live session 和 --confirm）
+hw-audit jlc api --session <sid> --class-name DMT_Project --method getCurrentProjectInfo --confirm
+
+# 任意 CLI 命令原样透传
+hw-audit jlc cli -- --help
+hw-audit jlc cli -- doc api --class-name SCH_Drc
+
+# 官方 MCP（stdio）
+hw-audit jlc mcp
 ```
 
-## Configure the AI model framework
+`jlc docs sync` 缓存 API/格式 surface（类型名+说明）；`--full` 会逐个类型抓取完整方法/字段，可能耗时数分钟。
+`jlc docs show` 对单个类型实时读取，始终以已安装客户端为准。已确认 surface：**728 API types / 199 format types**。
 
-The supported providers and environment prefixes are the same as the audit documentation:
+## 3D 与购买
 
-| Provider | Prefix | Default base URL |
-| --- | --- | --- |
-| `deepseek` | `HW_AUDIT_DEEPSEEK_*` | `https://api.deepseek.com` |
-| `kimi` | `HW_AUDIT_KIMI_*` | `https://api.moonshot.cn/v1` |
-| `glm` | `HW_AUDIT_GLM_*` | `https://open.bigmodel.cn/api/paas/v4` |
-| `minimax` | `HW_AUDIT_MINIMAX_*` | `https://api.minimaxi.com/v1` |
-| `mimo` | `HW_AUDIT_MIMO_*` | `https://api.xiaomimimo.com/v1` |
-| `doubao` | `HW_AUDIT_DOUBAO_*` | `https://ark.cn-beijing.volces.com/api/v3` |
-| `qwen` | `HW_AUDIT_QWEN_*` | `https://dashscope.aliyuncs.com/compatible-mode/v1` |
+- 3D 预览 PNG 由真实嘉立创 EDA WebGPU/CPU 3D 引擎渲染（`openPcb3DPreview` + 画布截图）。
+- STEP/OBJ 由 `pcb_ManufactureData.get3DFile` 导出，可用于机械/外壳。
+- `jlc purchase` 读取 `getComponentsOrderUrl()` 返回的嘉立创 BOM 下单 URL 并打开；BOM 的 MPN/LCSC 仍为 `TBD`
+  时无法完成真实下单，需要先在工程库中选型。
 
-Each provider supports `_API_KEY`, `_MODEL`, optional `_BASE_URL`, `_STRUCTURED_MODE` (`json_object` or
-`json_schema`) and `_TIMEOUT_SECONDS`.
+## 审计 / 检查 / 修复（保留）
 
-Interactive wizard:
-
-```bash
-hw-audit model setup
+```powershell
+hw-audit check .\MyProject --bom .\MyProject\bom.csv
+hw-audit fix .\MyProject --bom .\MyProject\bom.csv --confirm
+hw-audit scan .\MyProject --source file
+hw-audit crosscheck .\MyProject --source file --bom .\MyProject\bom.csv
 ```
 
-Non-interactive setup (useful in scripts; avoid putting a key in shell history):
+`check` 覆盖环境、模型、桥接、工程、结构扫描、原理图↔PCB↔BOM↔变体核对、生成电路意图、可选 DRC。
+`fix` 以原理图为意图，只自动修 PCB 焊盘网络、错误 NC 连接和 BOM 字段；带回读、复验、回滚和事务日志。
+所有写操作默认 dry-run，必须 `--confirm`。
 
-```bash
-hw-audit model setup --provider deepseek --model deepseek-chat --no-test
-# the wizard prompts for the API key; or pass --api-key (not recommended in history)
-hw-audit model setup --provider qwen --model qwen-plus --base-url https://dashscope.aliyuncs.com/compatible-mode/v1
-```
+## 多语言
 
-Manage and test:
-
-```bash
-hw-audit model list
-hw-audit model use kimi
-hw-audit model test                # tiny schema-checked JSON completion through the route
-hw-audit model env --shell powershell
-```
-
-Profiles are stored in `<workspace>/.hw-audit/models.json`; keys are stored separately in
-`.hw-audit/secrets.json` (best-effort mode 0600) unless `--no-save-key` is used. Real environment variables win over
-stored keys. Keys are never printed in listings or reports; `model env` redacts them unless `--show-secret`.
-
-Routing tasks: `explain`, `plan_generation`, `repair_ranking`, `agent_step`. Override a chain with
-`HW_AUDIT_LLM_ROUTE_<TASK>` or `model` config. The active profile is prepended to routes that have no explicit
-override. An unconfigured model never blocks audit or LED generation.
-
-The `led --ai` path uses the model only to extract parameters into a JSON schema; it never emits executable
-JavaScript. All EDA writes remain deterministic.
-
-## Drag in a PCB project
-
-You can:
-
-- drag a folder or `.eprj3` / `.epro2` file onto `hw-audit.exe` in Explorer (Windows passes it as one argument);
-- paste a quoted path into the terminal shell;
-- run `hw-audit inspect <path> --check`.
-
-Supported inputs: `.eprj3` folder (or a zip of it), `.epro2` releases with `.epru` document streams, BOM CSV
-(UTF-8/UTF-8-SIG, common delimiters and header aliases), `.evar` variants and `.ecfg` rules. The audit is read-only;
-zip containers are always read-only.
-
-## Check everything, then fix what is safe
-
-```bash
-hw-audit check ./MyProject --bom ./MyProject/bom.csv
-hw-audit check ./MyProject --json
-hw-audit fix ./MyProject --bom ./MyProject/bom.csv              # plan only
-hw-audit fix ./MyProject --bom ./MyProject/bom.csv --confirm    # write + verify + rollback on failure
-```
-
-`check` runs:
-
-1. Python and runtime dependencies;
-2. project discovery (or reports that no project was found);
-3. model framework status;
-4. live bridge status;
-5. knowledge index status;
-6. schematic structure scan;
-7. schematic ↔ PCB ↔ BOM ↔ variant crosscheck;
-8. generated-circuit intent lint when `design.json` is present;
-9. optional live DRC.
-
-`fix` is deliberately directional: it treats the **schematic as intent** and only performs safe deterministic repairs
-from it — PCB pad net changes, clearing a wrongly-connected NC pad, and BOM field updates from schematic values.
-Ambiguous findings are reported as manual-review instead of guessed. Every batch goes through
-`apply_repairs`: precondition check, write, read-back verify, re-audit, and rollback of all applied actions if a step
-fails. Backups live under `.hw-audit/backups/`; the transaction log is `.hw-audit/journal.jsonl`.
-
-## Terminal shell
-
-Start with `hw-audit shell` in the workspace. Commands:
+模型侧支持任意语言；`AGENTS.md` 明确要求“用用户的语言回答”。输入示例：
 
 ```text
-/open <path>        /files [path]      /cat <file>       /edit <file>
-/audit [scan|crosscheck]                /check             /findings
-/fix [--confirm]    /repair <id>       /led <request>     /design <request>
-/graph              /knowledge <q>     /troubleshoot      /chat <message>
-/model ...          /bridge            /doctor            /netlist
-/bom [path]         /run <args>        /clear  /quit
+用 5V 做一个红色 LED，限流 10mA，并在嘉立创里检查
+Make a 3.3 V LDO from 5 V and export the 3D model.
+5Vで赤色LEDの回路を作って、基板を確認して
+5V 빨간 LED 회로를 만들고 3D로 확인해 줘
 ```
 
-`/edit` is a small line editor (`replace N text`, `insert N text`, `delete N`, `append text`, `save`, `quit`). All
-write actions keep their confirmation rules.
+CLI 内置界面仍提供中文/英文文案；OpenCode TUI 的菜单语言由 OpenCode 自身决定。
 
-The full-screen dashboard (`hw-audit studio`) shows Overview / Findings / Files / Models / Help tabs and key bindings
-for check, audit, fix, LED generation, model setup and opening a path.
+## 验证结果（本机）
 
-## CLI reference
+- **281 个 pytest 测试全部通过**；
+- 8 个引擎工程：`crosscheck` 0 findings，Node 格式校验 0 errors；其中 5 个 ready 引擎通过真实 JLC DRC；
+- 许愿式一条龙：`wish "5V RC low-pass" --build` 生成工程、分析、真实 JLC 布线 3/3、DRC `passed`、3D/STEP/OBJ/
+  Gerber/下单 URL 全部返回；文件上传（MD/JSON/CSV）已验证；
+- 真实 JLCEDA 4.1.123：
+  - LED：BOM/网表/原理图 PNG/Gerber/PnP/STEP/OBJ/3D PNG/下单 URL 全部生成，DRC `passed`；
+  - LDO：`importChanges` + 自动布线 3/3 + DRC `passed`，3D/STEP/OBJ/下单 URL 全部生成；
+- 定制 OpenCode runtime `2.4.4-hardware.2`：
+  - `mcp list` 显示 `hw-audit` 和 `jlc` 均 `connected`；
+  - `debug agents` 加载 `hardware-engineer` primary agent；
+  - 内嵌 runtime 启动、无 npm 依赖已验证；
+- 14 个模型供应商/免费模型目录、7 种模式、20 项设置；
+- JLC 文档 surface：728 API types / 199 format types；
+- 自动研究：JLC 文档缓存、Stack Exchange、GitHub 均返回可引用结果；
+- GitHub 实时检索：`easyeda` 返回 1500+ 仓库，可按更新时间/星标排序。
 
-| Command | Purpose |
-| --- | --- |
-| `hw-audit` / `studio` / `shell` | Terminal workbench, dashboard, interactive shell |
-| `hw-audit led "..."` | Generate a complete LED `.eprj3` project |
-| `hw-audit model setup\|list\|use\|test\|env\|remove` | AI model framework |
-| `hw-audit check [project]` | All tasks in one pass |
-| `hw-audit fix [project] [--confirm]` | Safe batch repair |
-| `hw-audit inspect <path> [--check]` | Inspect a dropped project |
-| `hw-audit scan [project]` | Schematic structure audit (read-only) |
-| `hw-audit crosscheck [project]` | Full design-intent cross-check |
-| `hw-audit repair [project] --finding ID [--confirm]` | One finding, with explicit direction |
-| `hw-audit graph [project] --out graph.json` | Component/net graph |
-| `hw-audit netlist [project] --out netlist.json` | Normalized netlist |
-| `hw-audit bom [project] --out bom.csv` | Normalized BOM export |
-| `hw-audit bridge status\|ping\|preflight\|capabilities` | Run API Gateway discovery |
-| `hw-audit drc [--repair] [--confirm]` | Official DRC; conservative width repair |
-| `hw-audit draw plan.json [--confirm]` | Declarative schematic drawing |
-| `hw-audit route [--confirm]` | Official auto-router (irreversible) |
-| `hw-audit catalog search\|copy-cbb` | Library search / confirm-gated copy |
-| `hw-audit knowledge init\|search\|import\|sync` | SQLite FTS5 component + handbook index |
-| `hw-audit design "..."` | Block-level hardware plan |
-| `hw-audit troubleshoot [project]` | Ranked findings with guidance |
-| `hw-audit agent [message] [--session NAME]` | Guarded agent kernel |
-| `hw-audit tools list\|run` | Schema-validated tool registry |
-| `hw-audit calc run\|parse` | Electronics calculators / SI parsing |
-| `hw-audit doctor` | Environment health |
+## 限制与诚实说明
 
-Exit codes: `0` success · `1` findings threshold / check failure · `2` usage/config error · `3` bridge unavailable or
-model test failed · `4` repair error · `5` action error.
-
-All writable commands default to dry-run and require `--confirm`. `--json` is machine-readable and colour-free;
-`--no-color` disables ANSI for text output. Output uses a dependency-free renderer with banners, boxes, severity
-badges, task rows, tables and progress, and degrades to ASCII when the console cannot encode Unicode.
-
-## Audit rules
-
-| Rule | Severity | Meaning |
-| --- | --- | --- |
-| `PIN_NET_MISMATCH` | error | Schematic pin net ≠ PCB pad net |
-| `NC_BUT_CONNECTED` | error | Pin marked no-connect but its pad is on a net |
-| `PIN_NOT_IN_PCB` | warning | Schematic pin has no matching PCB pad |
-| `PAD_NOT_IN_SCHEMATIC` | warning | PCB pad has no matching schematic pin |
-| `DESIGNATOR_ONLY_IN_SCHEMATIC` / `_PCB` | error | Component exists on only one side |
-| `NET_ONLY_IN_SCHEMATIC` / `_PCB` | warning | Net has no counterpart on the other side |
-| `BOM_DESIGNATOR_MISSING` / `_EXTRA` / `_DUPLICATE` | error | BOM designator set inconsistency |
-| `BOM_FIELD_MISMATCH` / `_INCOMPLETE` | error / warning | Value, footprint, MPN or LCSC differs/missing |
-| `VARIANT_DNP_NOT_PROPAGATED` | error | Variant marks a part DNP but BOM does not |
-| `VARIANT_REF_MISSING` | error | Variant references an unknown component |
-| `ISOLATED_NET` | warning | Named net with a single member |
-| `UNCONNECTED_PIN` | warning | Pin on no net and not marked NC |
-| `DUPLICATE_DESIGNATOR`, `NET_NAME_CONFLICT` | error | Schematic structural defects |
-| `RULES_EMPTY`, `RULE_STROKE_RANGE_INVALID`, `RULE_LAYER_ID_INVALID` | warning / error | `.ecfg` integrity |
-| `PARSE_ISSUES` | info | Unreadable records, reported instead of silently ignored |
-
-Every finding has a stable semantic ID and evidence: designator, pin, net, sheet, component IDs, pad primitive, BOM
-row, variant, field, values, artifacts and source. Reports are written to `.hw-audit/reports/<timestamp>.json` and
-`latest.json`; timestamps never affect IDs or ordering.
-
-## Live bridge and safety
-
-The bridge follows the official Run API Gateway protocol (`49620`–`49629`, `/health`, `/execute`, agent WebSocket at
-`/agent`). It never talks to the editor directly.
-
-1. Start the Bridge Server from `easyeda-api-skill`.
-2. In EasyEDA Pro enable `eext-run-api-gateway` and tick **允许外部交互 / Allow external interaction**.
-3. Run `hw-audit bridge preflight`.
-
-Every action method is feature-probed; a missing method is an explicit `action.unsupported`, never a silent success.
-Write actions are confirm-gated, read-back verified and journaled. Automatic routing is marked irreversible and
-requires a copy of the board. Unknown EDA APIs are not invented and are reported as unverified.
-
-## Executables and icon
-
-```bash
-python scripts/make_icon.py     # regenerate packaging/hw-audit.ico + version_info.txt
-python scripts/build_exe.py     # dist/hw-audit.exe, dist/hw-audit-agent.exe
-```
-
-The one-file EXE bundles locales, static assets, the handbook/seed data, the EasyEDA PCB preamble template, and the
-optional native `.pyd`. It is built with `--icon packaging/hw-audit.ico` and a Windows version resource. Smoke tests
-cover `--version`, `model list --json`, `doctor --json`, agent help and a full LED generation. The EXE is
-self-contained but still needs network only for live bridge/model/catalogue calls.
-
-## Verified / unverified
-
-**Verified in this repository**
-
-- 250 tests: parsers, audit, repair (including the new file-backend batch path), CLI/exit codes, model config,
-  LED generation, check/fix orchestration, locales, API and native fallback.
-- LED project round-trip through `crosscheck` (0 findings) and, when Node is available, the EasyEDA format validator,
-  ERC and netcheck (0 errors, 0 unconnected pins, net match).
-- `.eprj3` folder/zip parsing and `.epro2`/`.epru` containers, synthetic and official fixtures.
-- Generated LED project structure, deterministic naming, stable IDs, BOM.
-- Windows PyInstaller build with icon/version resource and EXE smoke tests.
-
-**Not verified here**
-
-- A real EasyEDA Pro client session. The bridge, draw/route/catalogue/DRC repair and live snapshot paths are
-  implemented against the published signatures but were not executed against a running editor in this environment.
-- Actual ERC/DRC results inside the EasyEDA client for the generated LED board. The offline/Node checks are
-  structural; you must open the project and run the client's ERC/DRC.
-- Exact `.evar` DNP encoding beyond the documented heuristic.
-- Auto-routing quality or DRC correctness.
-
-**Limits**
-
-- BOM MPN/LCSC for generated LEDs/resistors/headers are `TBD`; no vendor data is invented or redistributed.
-- The generated circuit is a reference design; verify LED Vf, resistor power, footprint, polarity, connector pinout
-  and supplier availability before fabrication.
-- No bundled full LCSC/JLCPCB database. Use `knowledge sync` through the official library API.
-- One project per audit; ambiguous BOM candidates are refused rather than guessed.
-
-## Tests
-
-```bash
-python -m pytest -q
-node board/tools/easyeda-eprj3/scripts/validate.js --dir <generated project>
-node board/tools/easyeda-eprj3/scripts/erc.js --dir <generated project> --json
-node board/tools/easyeda-eprj3/scripts/netcheck.js --dir <generated project> --json
-```
-
-Project layout: `hw_audit/circuits/` (LED engine + EasyEDA writer), `hw_audit/ui.py` (ANSI renderer),
-`hw_audit/shell.py` (shell/dashboard), `hw_audit/checkall.py`, `hw_audit/fixall.py`,
-`hw_audit/modelconfig.py`, `hw_audit/eprj/`, `hw_audit/audit/`, `hw_audit/repair/`, `hw_audit/agent/`,
-`hw_audit/llm/`, `hw_audit/data/easyeda/pcb_preamble.json`.
+- **不是所有类别都已有专用引擎**。分类词表覆盖完整；当前 8 个引擎（5 个 ready + 3 个 experimental），其余为后续工作，不会伪造。
+- **仿真不是 SPICE**。wish 的 `simulation` 是解析计算（截止频率、LDO 余量、运放增益、555 频率、比较器阈值），
+  不做 SPICE/EMC/热/寿命签核。
+- **文件上传**：PDF/DOCX/MD/TXT/JSON/CSV/TSV；没有内置 OCR，图片规格会被拒绝。
+- **自动研究**依赖网络；离线模式降级到本地 JLC 文档/知识库，不编造搜索结果。
+- **自动化程度**：引擎生成原理图/PCB 封装与网络；DRC 通过依赖官方 `importChanges` + 自动布线 + DRC。复杂
+  电路（高速、射频、电源环路、EMC、热设计）仍需工程师复核。
+- **BOM 选型**：生成工程 MPN/LCSC 为 `TBD`；没有实时库存/价格时不会编造。`jlc purchase` 只有在工程 BOM
+  完整且嘉立创返回 URL 时才可下单。
+- **文档全量缓存**：`jlc docs sync --full` 逐类型调用，耗时且受客户端稳定性影响；默认 surface 已含全部类型名，
+  详细方法可用 `jlc docs show` 实时读取。没有把嘉立创文档复制进仓库再分发。
+- **开源项目**：`jlc github` 是实时搜索，不把“所有项目”静态打包；离线时不可用。
+- **OpenCode**：通过 `npx` 或本机安装使用，不随 EXE 内置（约 100 MB 级二进制）；离线且未安装时请用内置
+  `studio` / `shell`。
+- **未验证**：其它 EasyEDA 版本、在线版、未安装客户端的机器、真实下单付款流程、生产级 DRC/DFM 签核。
 
 ## 中文快速开始
 
-**CLI 优先的嘉立创 EDA 专业版硬件智能体，不再需要浏览器 IDE。**
-
-```bash
+```powershell
+# 安装
 pip install -e .
-hw-audit                                  # 终端工作台
-hw-audit shell                            # 完整交互式 shell
-hw-audit led "5V 红色 LED 10mA 1个" --open  # 生成 LED 工程并在嘉立创 EDA 中打开
-hw-audit model setup                      # 配置 AI 模型（DeepSeek/Kimi/GLM/MiniMax/MiMo/豆包/通义千问）
-hw-audit check 工程目录 --bom 工程目录/bom.csv
-hw-audit fix 工程目录 --confirm            # 安全批量修复：写入→回读→复验→失败回滚
+
+# 配置模型
+hw-audit model setup
+
+# OpenCode 主界面（输入框）
+hw-audit opencode
+
+# 生成 + 真实嘉立创构建 + 3D + 购买页
+hw-audit engine generate "5V 红色 LED 10mA" --build --purchase
+hw-audit jlc build .\projects\ANALOG_LDO_3V3
+hw-audit jlc 3d .\projects\ANALOG_LDO_3V3 --open
 ```
 
-- **LED 电路**：自动计算 E24 限流电阻、实际电流、功耗与裕量，生成含原理图、PCB、走线、BOM 的 `.eprj3` 工程。
-- **拖入工程**：把 `.eprj3` 文件夹或 `.epro2` 文件拖到 `hw-audit.exe` 上，或把路径粘贴进终端。
-- **检查一切**：`check` 一次跑环境、模型、桥接、工程发现、结构扫描、交叉核对、电路意图与可选 DRC。
-- **模型框架**：`model setup` 交互配置；配置写入 `.hw-audit/models.json`，密钥单独存 `.hw-audit/secrets.json`；
-  环境变量优先，列表不打印密钥。`led --ai` 只让模型抽取参数，不执行模型生成的代码。
-- **界面与打包**：彩色横幅、表格、任务行、进度、badge；`scripts/build_exe.py` 生成带图标的
-  `dist/hw-audit.exe`。
-- **安全边界**：审计只读；修复/绘制/布线默认 dry-run，必须 `--confirm`；全程日志、备份、回读和回滚。
-- **诚实限制**：未在真实嘉立创 EDA 客户端中验证实时桥接/绘制/DRC；生成工程的 BOM MPN/LCSC 为 `TBD`；
-  生产前必须核对数据手册、封装、极性和库存。详见上方“Verified / unverified”。
+一句话：**模拟处理连续量、数字处理 0/1、混合信号做桥梁；芯片按计算、存储、供电与信号调理、无线收发、感知、
+连接、光电转换分工。** hw-audit 3.1 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
+CLI/MCP 工具。
+
+## 文档
+
+- [许愿式工作流](docs/WISH.md)
+- [设置与模式](docs/SETTINGS.md)
+- [CLI 参考](docs/CLI.md)
+- [模型框架](docs/MODELS.md)
+- [JLCEDA 集成](docs/JLC.md)
+- [电路引擎与分类](docs/ENGINES.md)
+- [OpenCode 集成](docs/OPENCODE.md)
+- [LED 生成器](docs/LED.md)
 
 ## License
 
-Apache-2.0. The EasyEDA PCB preamble template is derived from the MIT-licensed `easyeda-eprj3-skill` format tooling;
-its provenance is documented in `hw_audit/data/easyeda/README.md`.
+Apache-2.0. 引用的 EasyEDA 格式工具链为 MIT；详见 `hw_audit/data/easyeda/README.md`。
+
+
+
+
