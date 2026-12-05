@@ -1,4 +1,4 @@
-﻿# HardwareEngineer 4.4
+﻿# HardwareEngineer 1.1.5
 
 **HardwareEngineer 多 Agent 硬件自主智能体 · 石头图标 · OpenCode 框架/输入框 · 嘉立创 EDA/LCSC 全链路**
 
@@ -335,9 +335,6 @@ CLI/MCP 工具。
 - [OpenCode 集成](docs/OPENCODE.md)
 - [LED 生成器](docs/LED.md)
 
-## License
-
-Apache-2.0. 引用的 EasyEDA 格式工具链为 MIT；详见 `hw_audit/data/easyeda/README.md`。
 
 
 
