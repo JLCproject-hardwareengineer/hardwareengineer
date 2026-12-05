@@ -1,10 +1,18 @@
-﻿# HardwareEngineer 1.1.5
+# HardwareEngineer 1.1.7
 
 **HardwareEngineer 多 Agent 硬件自主智能体 · 石头图标 · OpenCode 框架/输入框 · 嘉立创 EDA/LCSC 全链路**
 
 输入一句话或上传规格文件 → 自动研究文档 → 选择电路引擎 → 生成 `.eprj3` 原理图/PCB → 在真实嘉立创 EDA 中
 导入、自动布线、DRC → 导出 BOM / Gerber / STEP / OBJ / 3D 预览 → 打开元件购买页。审计、修复、知识库、文档检索和
 离线文件检查仍然可用。
+
+## 1.1.7 启动与多 Agent
+
+- **快速启动**：`dist/hardwareengineer/` 为 onedir 版，主 EXE 17 MB，冷启动约 2 秒（旧 onefile 约 6 秒）。
+- **后台服务嵌入**：`LocalService` 在本进程内启动 `127.0.0.1` 本地 HTTP 服务；无独立 daemon EXE、无 GUI。
+- **DSH 启发**：任务板 `decompose`、并行 `dispatch`、失败换策略的 `loop`；DeepSeek 为默认首选模型。
+- **60 个 MCP 工具 / 12 个 Agent**。
+- 版本线固定为 `1.X.X`，当前 `1.1.7`。
 
 <img src="packaging/icon-preview.png" width="96" alt="HardwareEngineer stone icon">
 
@@ -82,8 +90,15 @@ hardwareengineer flow
 hardwareengineer team "5V LED PCB" --flow
 hardwareengineer wish "5V LED PCB" --flow
 
+# /files：选择文件夹、建工程、上传资源
+hardwareengineer files select
+hardwareengineer files create . --name MyBoard
+hardwareengineer files upload .
+
 # 嘉立创文档区（内置 728 API / 199 格式 / 元件库文档）
 hardwareengineer docs stats
+hardwareengineer docs index --limit 20
+hardwareengineer docs all --limit 20
 hardwareengineer docs library "device"
 hardwareengineer docs search "LIB_Device"
 
@@ -268,7 +283,7 @@ CLI 内置界面仍提供中文/英文文案；OpenCode TUI 的菜单语言由 O
 
 ## 验证结果（本机）
 
-- **286 个 pytest 测试全部通过**；
+- **287 个 pytest 测试全部通过**；
 - 8 个引擎工程：`crosscheck` 0 findings，Node 格式校验 0 errors；其中 5 个 ready 引擎通过真实 JLC DRC；
 - 许愿式一条龙：`wish "5V RC low-pass" --build` 生成工程、分析、真实 JLC 布线 3/3、DRC `passed`、3D/STEP/OBJ/
   Gerber/下单 URL 全部返回；文件上传（MD/JSON/CSV）已验证；
@@ -321,7 +336,7 @@ hardwareengineer jlc 3d .\projects\ANALOG_LDO_3V3 --open
 ```
 
 一句话：**模拟处理连续量、数字处理 0/1、混合信号做桥梁；芯片按计算、存储、供电与信号调理、无线收发、感知、
-连接、光电转换分工。** HardwareEngineer 4.4 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
+连接、光电转换分工。** HardwareEngineer 1.1.7 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
 CLI/MCP 工具。
 
 ## 文档
@@ -334,6 +349,12 @@ CLI/MCP 工具。
 - [电路引擎与分类](docs/ENGINES.md)
 - [OpenCode 集成](docs/OPENCODE.md)
 - [LED 生成器](docs/LED.md)
+
+## License
+
+Apache-2.0. 引用的 EasyEDA 格式工具链为 MIT；详见 `hw_audit/data/easyeda/README.md`。
+
+
 
 
 
