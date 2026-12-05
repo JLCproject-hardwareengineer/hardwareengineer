@@ -1,6 +1,6 @@
-# hw-audit 3.1
+﻿# HardwareEngineer 4.3
 
-**HardwareEngineer 许愿式 AI 硬件 Agent · 石头图标 · 基于 OpenCode 开源框架/输入框 · 嘉立创 EDA 全链路**
+**HardwareEngineer 多 Agent 硬件自主智能体 · 石头图标 · OpenCode 框架/输入框 · 嘉立创 EDA/LCSC 全链路**
 
 输入一句话或上传规格文件 → 自动研究文档 → 选择电路引擎 → 生成 `.eprj3` 原理图/PCB → 在真实嘉立创 EDA 中
 导入、自动布线、DRC → 导出 BOM / Gerber / STEP / OBJ / 3D 预览 → 打开元件购买页。审计、修复、知识库、文档检索和
@@ -8,30 +8,53 @@
 
 <img src="packaging/icon-preview.png" width="96" alt="HardwareEngineer stone icon">
 
-## 3.1 新增
+## 4.0 新增
 
 | 能力 | 入口 |
 | --- | --- |
-| **石头图标**：应用/EXE/窗口图标改为一块带电路纹路的石头 | 资源管理器查看 `hw-audit.exe` |
-| **许愿式一条龙**：一句话/文件 → 研究 → 引擎 → 工程 → 分析 → 真实 JLC 导入/布线/DRC → 3D/BOM/购买 URL | `hw-audit wish "..."` |
-| **文件上传生成电路**：PDF / DOCX / MD / TXT / JSON / CSV / TSV 规格或 BOM | `hw-audit wish --file spec.pdf` |
-| **14 个 API-key 模型供应商**：OpenRouter/Groq/Mistral/SiliconFlow/Together/xAI/OpenAI + 原有 7 个 | `hw-audit model catalog --free` |
-| **免费模型预设**：OpenRouter/Groq/Mistral 免费层，仍使用你自己的 API key | `model catalog --free` |
-| **7 种模式 + 20 项设置**：wish/fast/balanced/deep/manufacture/offline/debug | `hw-audit settings modes` |
-| **自动上网/文档研究**：本地 JLC 文档 + Stack Exchange + GitHub；失败降级，不编造 | `hw-audit research "..."` |
-| **更全 JLC MCP 工具**：构建、3D、购买、任意 CLI/API、文档搜索、wish | `hw-audit mcp` |
-| **HardwareEngineer 单一输入框**：EXE 直接打开定制 OpenCode TUI | 双击 `hw-audit.exe` |
+| **12 个 multi-agent 模式**：orchestrator/code/pcb/mechanical/manufacture/supply/verify/research/simulation/emc/thermal/open，各自独立 Agent、代码引擎与工具策略 | `hardwareengineer modes` |
+| **单 EXE + 模式**：一个 `hardwareengineer.exe` 通过 `--mode` 进入不同 Agent，不再生成多个大 EXE | `hardwareengineer opencode --mode code` |
+| **石头图标**：应用/EXE/窗口图标改为一块带电路纹路的石头 | 资源管理器查看 `hardwareengineer.exe` |
+| **许愿式一条龙**：一句话/文件 → 研究 → 引擎 → 工程 → 分析 → 真实 JLC 导入/布线/DRC → 3D/BOM/购买 URL | `hardwareengineer wish "..."` |
+| **嘉立创元件库建工程**：裸编辑器创建真实工程，搜索/放置 LCSC 器件，自动连线、导入 PCB、板框、布局、DRC，留下可视编辑器 | `hardwareengineer jlc library-project` |
+| **文件上传生成电路**：PDF / DOCX / MD / TXT / JSON / CSV / TSV 规格或 BOM | `hardwareengineer wish --file spec.pdf` |
+| **12 个大模型厂商直连：DeepSeek/Kimi/GLM/MiniMax/MiMo/豆包/千问/Mistral/xAI/OpenAI/Gemini/Cohere | `hardwareengineer model setup --provider <id> --api-key <key>` |
+| **无免费模型**：不使用 OpenCode 云服务或免费模型；所有模型使用用户自己的 API Key | `model setup` |
+| **7 种工作流模式 + 20 项设置**：wish/fast/balanced/deep/manufacture/offline/debug | `hardwareengineer settings modes` |
+| **自动上网/文档研究**：本地 JLC 文档 + Stack Exchange + GitHub；失败降级，不编造 | `hardwareengineer research "..."` |
+| **更全 JLC MCP 工具**：构建、3D、购买、LCSC 库建工程、任意 CLI/API、文档搜索、wish、发布包 | `hardwareengineer mcp` |
+| **HardwareEngineer 单一输入框**：EXE 直接打开定制 OpenCode TUI | 双击 `hardwareengineer.exe` |
 | **OpenCode 源码融合/无 npm**：源码编译的 runtime 嵌入 EXE | `opencode-dev/opencode-dev` |
-| **8 个电路引擎**：5 个真实 JLC DRC 通过 + 3 个复杂实验引擎 | `hw-audit engine list` |
-| **嘉立创 EDA CLI 全量集成**：真实安装的 `lceda-pro` / `easyeda-pro`，会话、`invoke`、`doc`、`format validate`、MCP | `hw-audit jlc ...` |
-| **真实工程流水线**：打开工程 → `importChanges` → 自动布线 → 原理图/PCB DRC → BOM/网表/Gerber/PnP/STEP/OBJ/3D 预览 | `hw-audit jlc build <project>` |
-| **元件购买**：从嘉立创 BOM 下单服务取得 URL 并打开 | `hw-audit jlc purchase <project>` |
-| **电路/芯片分类体系**：信号、功能、集成度、工艺、应用场景、芯片门类 | `hw-audit taxonomy` |
-| **全部嘉立创 API 文档**：从已安装客户端同步 728 个 API 类型 + 199 个格式类型；可按类按方法查询 | `hw-audit jlc docs sync\|search\|show` |
+| **8 个电路引擎**：5 个真实 JLC DRC 通过 + 3 个复杂实验引擎 | `hardwareengineer engine list` |
+| **嘉立创 EDA CLI 全量集成**：真实安装的 `lceda-pro` / `easyeda-pro`，会话、`invoke`、`doc`、`format validate`、MCP | `hardwareengineer jlc ...` |
+| **真实工程流水线**：打开工程 → `importChanges` → 自动布线 → 原理图/PCB DRC → BOM/网表/Gerber/PnP/STEP/OBJ/3D 预览 | `hardwareengineer jlc build <project>` |
+| **元件购买**：从嘉立创 BOM 下单服务取得 URL 并打开 | `hardwareengineer jlc purchase <project>` |
+| **电路/芯片分类体系**：信号、功能、集成度、工艺、应用场景、芯片门类 | `hardwareengineer taxonomy` |
+| **全部嘉立创 API 文档**：728 个 API 类型 + 199 个格式类型；可按类按方法查询 | `hardwareengineer jlc docs sync\|search\|show` |
 | **任意嘉立创 API / CLI**：`jlc api`、`jlc cli`、`jlc mcp` | 任意透传 |
-| **全网开源项目检索**：GitHub 实时搜索，按时间/星标排序 | `hw-audit jlc github <query>` |
-| **多语言**：中文、英文、日文、韩文及其他语言由模型理解；硬件 Agent 强制用用户语言回答 | OpenCode + `hardware-engineer` agent |
-| **MCP 工具服务器**：审计、修复、引擎、JLC 构建全部暴露给 Agent | `hw-audit mcp` |
+| **开源发布包**：schematic/BOM/Gerber/3D/license/decision log + OSHWHub 人工审批上传 | `hardwareengineer publish <project> --confirm --open` |
+| **多语言**：中文、英文、日文、韩文及其他语言由模型理解；硬件 Agent 强制用用户语言回答 | OpenCode + mode agents |
+| **MCP 工具服务器**：审计、修复、引擎、JLC、LCSC、发布全部暴露给 Agent | `hardwareengineer mcp` |
+
+## 12 个 Agent 模式
+
+| 模式 | Agent id | 职责 |
+| --- | --- | --- |
+| `orchestrator` | `hardwareengineer` | 事务 DAG、约束、状态、审批门、Pareto |
+| `code` | `hardwareengineercode` | 硬件 DSL、功能块、电源树、原理图 |
+| `pcb` | `hardwareengineerpcb` | 层叠、布局、布线、阻抗、EMC、DRC |
+| `mechanical` | `hardwareengineermechanical` | CAD、特征树、装配、公差、干涉、3D 打印 |
+| `manufacture` | `hardwareengineermanufacture` | DFM、拼板、CAM、钢网、切片 |
+| `supply` | `hardwareengineersupply` | LCSC 库存、价格、交期、替代料、报价 |
+| `verify` | `hardwareengineerverify` | DRC/DFM/机械/切片双轨验证 |
+| `research` | `hardwareengineerresearch` | 图片/PDF/数据手册/仓库/文档研究 |
+| `simulation` | `hardwareengineersimulation` | 解析计算；真实 SPICE 仅外部 MCP |
+| `emc` | `hardwareengineeremc` | 层叠/回流/去耦/接口 EMC 预检；不做假 pass |
+| `thermal` | `hardwareengineerthermal` | 功耗/热阻/风道初筛；热仿真仅外部 MCP |
+| `open` | `hardwareengineeropen` | 开源发布包、审批、OSHWHub 上传页 |
+
+模式通过 `hardwareengineer opencode --mode code`（或 `--mode pcb`、`--mode mechanical` 等）选择；发布只保留一个
+`hardwareengineer.exe`，不再生成多个模式 EXE。
 
 旧的 Web IDE 入口已移除；Web 代码只保留用于旧 API 测试。
 
@@ -43,34 +66,55 @@
 python -m pip install -e .
 python -m pip install -e ".[dev]"
 
-# 1) 配置模型（14 个供应商，免费层也用你自己的 API key）
-hw-audit model catalog --free
-hw-audit model setup --provider openrouter --model "meta-llama/llama-3.3-70b-instruct:free" --api-key sk-...
+# 1) 配置模型（12 个直连厂商；全部使用你自己的 API Key，不使用免费模型）
+hardwareengineer model setup --provider deepseek --api-key sk-...
 
 # 2) 许愿式一条龙（研究 → 电路 → 真实 JLCEDA 布线与 DRC → 3D/BOM/购买 URL）
-hw-audit wish "做一个 5V 转 3.3V、300mA 的传感器板电源，带 LDO 和 3D 模型" --build
+hardwareengineer wish "做一个 5V 转 3.3V、300mA 的传感器板电源，带 LDO 和 3D 模型" --build
 
 # 上传规格文件
-hw-audit wish --file spec.pdf --build
+hardwareengineer wish --file spec.pdf --build
 
-# 3) 双击 EXE 或运行此命令，直接进入 HardwareEngineer 输入框（无需 npm）
-hw-audit opencode
+# 3) 一次 MCP 闭环：打开嘉立创 → 建工程 → 找 LCSC 元件 → 画图 → 3D → 布线 → DRC → 下单 URL
+hardwareengineer flow
+
+# 多 Agent 并行预热 + JLC 闭环
+hardwareengineer team "5V LED PCB" --flow
+hardwareengineer wish "5V LED PCB" --flow
+
+# 嘉立创文档区（内置 728 API / 199 格式 / 元件库文档）
+hardwareengineer docs stats
+hardwareengineer docs library "device"
+hardwareengineer docs search "LIB_Device"
+
+# 全屏芯片背景
+hardwareengineer splash
+
+# 生态能力/权限清单
+hardwareengineer ecosystem --permissions
+
+# 连接外部 CAD/CAM/切片 MCP
+# 先写 .hw-audit/mcp-servers.json: {"servers":{"cad":{"command":["..."]}}}
+hardwareengineer mcp-bridge list --server cad
+
+# 双击 EXE 或运行此命令，直接进入 HardwareEngineer 输入框（无需 npm）
+hardwareengineer opencode
 ```
 
-打包版 EXE 内嵌了 MIT 许可的 OpenCode Windows runtime，直接双击 `hw-audit.exe` 或运行 `hw-audit opencode` 就会进入 OpenCode 输入框，**不需要安装 npm 包**。源码运行时若没有本地 runtime，默认不会自动下载；只有显式加 `--allow-npx` 才允许使用 npx。没有模型密钥时仍可使用 `hw-audit studio` / `hw-audit shell` / 文件审计。运行时许可证见 `packaging/vendor/OPENCODE-LICENSE.txt`。
+打包版 EXE 内嵌了 MIT 许可的 OpenCode Windows runtime，直接双击 `hardwareengineer.exe` 或运行 `hardwareengineer opencode` 就会进入 OpenCode 输入框，**不需要安装 npm 包**。源码运行时也不会自动下载或调用 npx；只使用内嵌/本地 runtime，更新与订阅已强制关闭。没有模型密钥时仍可使用 `hardwareengineer studio` / `hardwareengineer shell` / 文件审计。运行时许可证见 `packaging/vendor/OPENCODE-LICENSE.txt`。
 
 ## OpenCode 主界面
 
 ```powershell
-hw-audit opencode                 # 打开真实 OpenCode TUI（输入框）
-hw-audit opencode --config        # 只写配置并显示路径
-hw-audit opencode --mcp-list      # 让 OpenCode 报告两个 MCP 服务器的连接状态
-hw-audit opencode --run "用 5V 生成一个 LED 电路并检查" --model opencode/deepseek-v4.1-flash-free
+hardwareengineer opencode                 # 打开真实 OpenCode TUI（输入框）
+hardwareengineer opencode --config        # 只写配置并显示路径
+hardwareengineer opencode --mcp-list      # 让 OpenCode 报告两个 MCP 服务器的连接状态
+hardwareengineer opencode --run "用 5V 生成一个 LED 电路并检查"
 ```
 
-`hw-audit opencode` 会写入：
+`hardwareengineer opencode` 会写入：
 
-- `.opencode/opencode.json`：MCP 服务器 `hw-audit` + `jlc`；从 `hw-audit model` 生成 provider；
+- `.opencode/opencode.json`：MCP 服务器 `hardwareengineer` + `jlc`；从 `hardwareengineer model` 生成 provider；
 - `AGENTS.md`：硬件工程师系统提示，要求调用 `circuit_*` / `jlc_*` / `hw_audit_*` 工具、用用户语言回答、
   写操作必须 `confirm=true`、不得伪造 DRC/3D/库存结果。
 
@@ -78,24 +122,24 @@ MCP 服务器：
 
 | 名称 | 命令 | 提供 |
 | --- | --- | --- |
-| `hw-audit` | `hw-audit mcp --workspace <dir>` | 电路引擎、审计、修复、LED、图、知识库、JLC 构建 |
+| `hardwareengineer` | `hardwareengineer mcp --workspace <dir>` | 电路引擎、审计、修复、LED、图、知识库、JLC 构建 |
 | `jlc` | `lceda-pro --mcp stdio` | 嘉立创官方 CLI 的全部命令/API/MCP 工具 |
 
 实测（OpenCode 1.19.6）：`mcp list` 显示两个服务器均 `connected`；OpenCode agent 成功调用
 `circuit_engines` MCP 工具并返回引擎列表。
 
 模型配置使用 `{env:HW_AUDIT_<PROVIDER>_API_KEY}` 占位符，密钥不写进 `opencode.json`；启动器会把
-`.hw-audit/secrets.json` 中的密钥注入子进程环境。Provider 使用 OpenAI-compatible 接口，已实测 OpenCode 能列出
+`.hardwareengineer/secrets.json` 中的密钥注入子进程环境。Provider 使用 OpenAI-compatible 接口，已实测 OpenCode 能列出
 `deepseek/deepseek-chat`。
 
 ## 电路引擎
 
 ```powershell
-hw-audit taxonomy                          # 模拟/数字/混合、功能、集成度、工艺、应用、芯片门类
-hw-audit engine list
-hw-audit engine generate "5V RC low-pass filter" --out projects --build
-hw-audit engine generate "3.3V LDO" --engine analog.ldo --build --purchase
-hw-audit engine generate "LM393 comparator" --engine mixed.comparator --build
+hardwareengineer taxonomy                          # 模拟/数字/混合、功能、集成度、工艺、应用、芯片门类
+hardwareengineer engine list
+hardwareengineer engine generate "5V RC low-pass filter" --out projects --build
+hardwareengineer engine generate "3.3V LDO" --engine analog.ldo --build --purchase
+hardwareengineer engine generate "LM393 comparator" --engine mixed.comparator --build
 ```
 
 当前 **5 个已量产验证 + 3 个复杂实验** 的引擎：
@@ -115,7 +159,7 @@ hw-audit engine generate "LM393 comparator" --engine mixed.comparator --build
 OBJ/3D 预览；`experimental` 引擎已通过本项目 `crosscheck` 和 EasyEDA 格式校验，但复杂原理图的真实 JLC
 netlist/DRC 仍需工程师复核，Agent 不会把它们描述成已量产验证。
 
-每个引擎输出确定性 `hw-audit.circuit/v1` 设计（元件、引脚网络、导线、PCB 封装/焊盘、BOM），并经过：
+每个引擎输出确定性 `hardwareengineer.circuit/v1` 设计（元件、引脚网络、导线、PCB 封装/焊盘、BOM），并经过：
 
 - 本项目 `crosscheck`：0 findings；
 - EasyEDA 格式校验 `validate.js`：0 errors；
@@ -134,13 +178,13 @@ LLM 路由：`--ai` 时模型只能从引擎 ID 枚举中选择；失败/离线�
 已安装 **JLCEDA Pro 4.1.123**，以下命令均已在本机真实执行。
 
 ```powershell
-hw-audit jlc doctor
-hw-audit jlc sessions
-hw-audit jlc open .\MyProject --visible
-hw-audit jlc build .\MyProject --purchase
-hw-audit jlc build .\MyProject --no-route --keep
-hw-audit jlc 3d .\MyProject --open
-hw-audit jlc purchase .\MyProject
+hardwareengineer jlc doctor
+hardwareengineer jlc sessions
+hardwareengineer jlc open .\MyProject --visible
+hardwareengineer jlc build .\MyProject --purchase
+hardwareengineer jlc build .\MyProject --no-route --keep
+hardwareengineer jlc 3d .\MyProject --open
+hardwareengineer jlc purchase .\MyProject
 ```
 
 `jlc build` 实际执行：
@@ -152,12 +196,12 @@ hw-audit jlc purchase .\MyProject
 5. `pcb_Drc.checkDetailed` 及原理图 DRC；
 6. 导出 Gerber ZIP、Pick-and-Place CSV、STEP、OBJ、PCB PNG；
 7. `openPcb3DPreview` + `getCurrentRenderedAreaImage` 保存真实 3D 预览；
-8. 关闭/保留会话，写 `.hw-audit/jlc/build.json`。
+8. 关闭/保留会话，写 `.hardwareengineer/jlc/build.json`。
 
 产物目录：
 
 ```text
-<project>/.hw-audit/jlc/
+<project>/.hardwareengineer/jlc/
   bom.csv  netlist.net  schematic.png  pcb.png
   gerber.zip  pick-and-place.csv
   board.step  board.obj  preview-3d.png
@@ -170,20 +214,20 @@ hw-audit jlc purchase .\MyProject
 
 ```powershell
 # 所有 API / 格式类型（728 + 199）
-hw-audit jlc docs sync
-hw-audit jlc docs search "createBoard"
-hw-audit jlc docs show DMT_Board --kind api
-hw-audit jlc docs show TPcbPad --kind format
+hardwareengineer jlc docs sync
+hardwareengineer jlc docs search "createBoard"
+hardwareengineer jlc docs show DMT_Board --kind api
+hardwareengineer jlc docs show TPcbPad --kind format
 
 # 任意 API 方法（需要 live session 和 --confirm）
-hw-audit jlc api --session <sid> --class-name DMT_Project --method getCurrentProjectInfo --confirm
+hardwareengineer jlc api --session <sid> --class-name DMT_Project --method getCurrentProjectInfo --confirm
 
 # 任意 CLI 命令原样透传
-hw-audit jlc cli -- --help
-hw-audit jlc cli -- doc api --class-name SCH_Drc
+hardwareengineer jlc cli -- --help
+hardwareengineer jlc cli -- doc api --class-name SCH_Drc
 
 # 官方 MCP（stdio）
-hw-audit jlc mcp
+hardwareengineer jlc mcp
 ```
 
 `jlc docs sync` 缓存 API/格式 surface（类型名+说明）；`--full` 会逐个类型抓取完整方法/字段，可能耗时数分钟。
@@ -199,10 +243,10 @@ hw-audit jlc mcp
 ## 审计 / 检查 / 修复（保留）
 
 ```powershell
-hw-audit check .\MyProject --bom .\MyProject\bom.csv
-hw-audit fix .\MyProject --bom .\MyProject\bom.csv --confirm
-hw-audit scan .\MyProject --source file
-hw-audit crosscheck .\MyProject --source file --bom .\MyProject\bom.csv
+hardwareengineer check .\MyProject --bom .\MyProject\bom.csv
+hardwareengineer fix .\MyProject --bom .\MyProject\bom.csv --confirm
+hardwareengineer scan .\MyProject --source file
+hardwareengineer crosscheck .\MyProject --source file --bom .\MyProject\bom.csv
 ```
 
 `check` 覆盖环境、模型、桥接、工程、结构扫描、原理图↔PCB↔BOM↔变体核对、生成电路意图、可选 DRC。
@@ -224,18 +268,20 @@ CLI 内置界面仍提供中文/英文文案；OpenCode TUI 的菜单语言由 O
 
 ## 验证结果（本机）
 
-- **281 个 pytest 测试全部通过**；
+- **286 个 pytest 测试全部通过**；
 - 8 个引擎工程：`crosscheck` 0 findings，Node 格式校验 0 errors；其中 5 个 ready 引擎通过真实 JLC DRC；
 - 许愿式一条龙：`wish "5V RC low-pass" --build` 生成工程、分析、真实 JLC 布线 3/3、DRC `passed`、3D/STEP/OBJ/
   Gerber/下单 URL 全部返回；文件上传（MD/JSON/CSV）已验证；
+- 嘉立创元件库工程：裸编辑器创建工程、放置 C23138 330Ω + C2286 LED、连线、PCB 导入、板框、自动布局/DRC
+  `passed`，编辑器保持打开；
 - 真实 JLCEDA 4.1.123：
   - LED：BOM/网表/原理图 PNG/Gerber/PnP/STEP/OBJ/3D PNG/下单 URL 全部生成，DRC `passed`；
   - LDO：`importChanges` + 自动布线 3/3 + DRC `passed`，3D/STEP/OBJ/下单 URL 全部生成；
 - 定制 OpenCode runtime `2.4.4-hardware.2`：
-  - `mcp list` 显示 `hw-audit` 和 `jlc` 均 `connected`；
+  - `mcp list` 显示 `hardwareengineer` 和 `jlc` 均 `connected`；
   - `debug agents` 加载 `hardware-engineer` primary agent；
   - 内嵌 runtime 启动、无 npm 依赖已验证；
-- 14 个模型供应商/免费模型目录、7 种模式、20 项设置；
+- 12 个直连厂商（无免费模型，全部用户 API Key）、7 种工作流模式、20 项设置、12 个 Agent 模式；
 - JLC 文档 surface：728 API types / 199 format types；
 - 自动研究：JLC 文档缓存、Stack Exchange、GitHub 均返回可引用结果；
 - GitHub 实时检索：`easyeda` 返回 1500+ 仓库，可按更新时间/星标排序。
@@ -251,11 +297,9 @@ CLI 内置界面仍提供中文/英文文案；OpenCode TUI 的菜单语言由 O
   电路（高速、射频、电源环路、EMC、热设计）仍需工程师复核。
 - **BOM 选型**：生成工程 MPN/LCSC 为 `TBD`；没有实时库存/价格时不会编造。`jlc purchase` 只有在工程 BOM
   完整且嘉立创返回 URL 时才可下单。
-- **文档全量缓存**：`jlc docs sync --full` 逐类型调用，耗时且受客户端稳定性影响；默认 surface 已含全部类型名，
-  详细方法可用 `jlc docs show` 实时读取。没有把嘉立创文档复制进仓库再分发。
+- **文档**：`docs stats` 显示内置 728 API / 199 格式 / 133 详情缓存；`docs sync --full` 可再逐类型刷新。
 - **开源项目**：`jlc github` 是实时搜索，不把“所有项目”静态打包；离线时不可用。
-- **OpenCode**：通过 `npx` 或本机安装使用，不随 EXE 内置（约 100 MB 级二进制）；离线且未安装时请用内置
-  `studio` / `shell`。
+- **Runtime**：内嵌自编译 runtime，不使用 npm/npx，不自动下载或更新；离线可用，模型 API 仍需用户网络。
 - **未验证**：其它 EasyEDA 版本、在线版、未安装客户端的机器、真实下单付款流程、生产级 DRC/DFM 签核。
 
 ## 中文快速开始
@@ -265,19 +309,19 @@ CLI 内置界面仍提供中文/英文文案；OpenCode TUI 的菜单语言由 O
 pip install -e .
 
 # 配置模型
-hw-audit model setup
+hardwareengineer model setup
 
 # OpenCode 主界面（输入框）
-hw-audit opencode
+hardwareengineer opencode
 
 # 生成 + 真实嘉立创构建 + 3D + 购买页
-hw-audit engine generate "5V 红色 LED 10mA" --build --purchase
-hw-audit jlc build .\projects\ANALOG_LDO_3V3
-hw-audit jlc 3d .\projects\ANALOG_LDO_3V3 --open
+hardwareengineer engine generate "5V 红色 LED 10mA" --build --purchase
+hardwareengineer jlc build .\projects\ANALOG_LDO_3V3
+hardwareengineer jlc 3d .\projects\ANALOG_LDO_3V3 --open
 ```
 
 一句话：**模拟处理连续量、数字处理 0/1、混合信号做桥梁；芯片按计算、存储、供电与信号调理、无线收发、感知、
-连接、光电转换分工。** hw-audit 3.1 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
+连接、光电转换分工。** HardwareEngineer 4.3 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
 CLI/MCP 工具。
 
 ## 文档
@@ -290,6 +334,22 @@ CLI/MCP 工具。
 - [电路引擎与分类](docs/ENGINES.md)
 - [OpenCode 集成](docs/OPENCODE.md)
 - [LED 生成器](docs/LED.md)
+
+## License
+
+Apache-2.0. 引用的 EasyEDA 格式工具链为 MIT；详见 `hw_audit/data/easyeda/README.md`。
+
+
+
+
+
+
+
+
+
+
+
+
 
 
 
