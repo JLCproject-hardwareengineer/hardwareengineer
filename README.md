@@ -1,4 +1,4 @@
-﻿# HardwareEngineer 4.3
+﻿# HardwareEngineer 4.4
 
 **HardwareEngineer 多 Agent 硬件自主智能体 · 石头图标 · OpenCode 框架/输入框 · 嘉立创 EDA/LCSC 全链路**
 
@@ -321,7 +321,7 @@ hardwareengineer jlc 3d .\projects\ANALOG_LDO_3V3 --open
 ```
 
 一句话：**模拟处理连续量、数字处理 0/1、混合信号做桥梁；芯片按计算、存储、供电与信号调理、无线收发、感知、
-连接、光电转换分工。** HardwareEngineer 4.3 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
+连接、光电转换分工。** HardwareEngineer 4.4 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
 CLI/MCP 工具。
 
 ## 文档
@@ -338,6 +338,7 @@ CLI/MCP 工具。
 ## License
 
 Apache-2.0. 引用的 EasyEDA 格式工具链为 MIT；详见 `hw_audit/data/easyeda/README.md`。
+
 
 
 
