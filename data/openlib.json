@@ -1,0 +1,23 @@
+{
+  "schema": "hw-audit.openlib/v1",
+  "notice": "Starter manifest only. It links to upstream projects; no upstream code or library data is bundled here. Verify the license and current URL at the source.",
+  "libraries": [
+    {"name": "KiCad", "url": "https://gitlab.com/kicad/code/kicad", "license": "GPL-3.0-or-later", "kind": "eda", "tags": ["schematic", "pcb", "symbols", "footprints"], "description": "Open-source EDA suite with schematic capture, PCB layout, symbol/footprint libraries and 3D viewer."},
+    {"name": "LibrePCB", "url": "https://github.com/LibrePCB/LibrePCB", "license": "GPL-3.0-or-later", "kind": "eda", "tags": ["schematic", "pcb", "library"], "description": "Open-source EDA tool with an integrated library concept and modern file format."},
+    {"name": "Horizon EDA", "url": "https://github.com/horizon-eda/horizon", "license": "GPL-3.0-or-later", "kind": "eda", "tags": ["schematic", "pcb"], "description": "Open-source EDA package focused on keyboard-driven schematic and PCB editing."},
+    {"name": "Fritzing", "url": "https://github.com/fritzing/fritzing-app", "license": "GPL-3.0-or-later", "kind": "eda", "tags": ["breadboard", "pcb", "education"], "description": "Open-source electronics design tool with breadboard, schematic and PCB views."},
+    {"name": "OpenSCAD", "url": "https://github.com/openscad/openscad", "license": "GPL-2.0-or-later", "kind": "mechanical", "tags": ["3d", "enclosure", "cad"], "description": "Script-based solid 3D CAD modeler useful for enclosures, brackets and fixtures."},
+    {"name": "FreeCAD", "url": "https://github.com/FreeCAD/FreeCAD", "license": "LGPL-2.1-or-later", "kind": "mechanical", "tags": ["3d", "cad", "parametric"], "description": "Parametric open-source 3D CAD modeler with sketcher, part design and FEM workbenches."},
+    {"name": "Arduino", "url": "https://github.com/arduino/Arduino", "license": "LGPL-2.1-or-later", "kind": "firmware", "tags": ["mcu", "ide", "avr", "samd"], "description": "Arduino IDE and core ecosystem for microcontroller prototyping."},
+    {"name": "ESP-IDF", "url": "https://github.com/espressif/esp-idf", "license": "Apache-2.0", "kind": "firmware", "tags": ["esp32", "wifi", "ble", "rtos"], "description": "Espressif IoT Development Framework for ESP32 family devices."},
+    {"name": "Zephyr", "url": "https://github.com/zephyrproject-rtos/zephyr", "license": "Apache-2.0", "kind": "firmware", "tags": ["rtos", "mcu", "ble"], "description": "Scalable real-time operating system for connected embedded devices."},
+    {"name": "PlatformIO", "url": "https://github.com/platformio/platformio-core", "license": "Apache-2.0", "kind": "toolchain", "tags": ["build", "mcu", "test"], "description": "Cross-platform embedded build system and library manager."},
+    {"name": "TinyUSB", "url": "https://github.com/hathach/tinyusb", "license": "MIT", "kind": "firmware", "tags": ["usb", "device", "host"], "description": "Portable USB device/host stack for embedded systems."},
+    {"name": "LVGL", "url": "https://github.com/lvgl/lvgl", "license": "MIT", "kind": "firmware", "tags": ["gui", "display", "embedded"], "description": "Lightweight embedded graphics library for displays and touch input."},
+    {"name": "QMK Firmware", "url": "https://github.com/qmk/qmk_firmware", "license": "GPL-2.0-or-later", "kind": "firmware", "tags": ["keyboard", "usb", "hid"], "description": "Open-source keyboard firmware with matrix scanning and HID support."},
+    {"name": "Marlin", "url": "https://github.com/MarlinFirmware/Marlin", "license": "GPL-3.0-or-later", "kind": "firmware", "tags": ["3d-printer", "motion", "thermal"], "description": "Open-source 3D printer firmware with motion, thermal and safety features."},
+    {"name": "RepRapFirmware", "url": "https://github.com/Duet3D/RepRapFirmware", "license": "GPL-3.0-or-later", "kind": "firmware", "tags": ["3d-printer", "motion", "can"], "description": "Open-source 3D printer and CNC firmware for Duet controllers."},
+    {"name": "OpenPnP", "url": "https://github.com/openpnp/openpnp", "license": "GPL-3.0-or-later", "kind": "manufacturing", "tags": ["pick-and-place", "assembly"], "description": "Open-source pick-and-place software for PCB assembly."},
+    {"name": "SKiDL", "url": "https://github.com/devbisme/skidl", "license": "MIT", "kind": "eda", "tags": ["python", "netlist", "schematic"], "description": "Python library for describing electronic circuits and generating netlists."}
+  ]
+}

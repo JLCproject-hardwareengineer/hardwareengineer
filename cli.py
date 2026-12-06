@@ -1,0 +1,2283 @@
+"""``hw-audit`` command line interface.
+
+The CLI is a thin, testable shell over the same services the terminal workbench, the audit engine and the agent use:
+
+* ``led``        – generate a complete EasyEDA Pro LED circuit project.
+* ``model``      – configure the AI model framework (providers, models, routes).
+* ``check``      – run every environment/project/audit task in one pass.
+* ``fix``        – plan or apply safe batch repairs (dry-run by default).
+* ``studio`` / ``shell`` – terminal workbench and interactive shell.
+* ``bridge``     – discover / ping / preflight the Run API Gateway.
+* ``catalog``    – search the library and copy a device (confirm-gated).
+* ``scan``       – schematic structure audit (read-only).
+* ``crosscheck`` – schematic ↔ PCB ↔ BOM ↔ variant audit (read-only).
+* ``draw``       – declarative schematic drawing (dry-run by default).
+* ``route``      – PCB auto-routing (analysis-only preview by default; irreversible).
+* ``repair``     – apply a finding repair (dry-run by default, verify + rollback).
+* ``panel``      – write a self-contained HTML report; optional EDA iframe.
+* ``tools``      – list or run a registered tool.
+* ``calc``       – run an electronics calculator or parse a value.
+* ``doctor``     – report environment / bridge / locale health.
+
+Exit codes are stable: ``0`` success, ``1`` audit threshold reached, ``2`` usage/config/audit error,
+``3`` bridge unavailable or model test failed, ``4`` repair error, ``5`` action (draw/route) error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+from typing import Any, Sequence
+
+from . import __version__, ui
+from .actions import draw as draw_action
+from .actions import drc as drc_action
+from .actions import panel as panel_action
+from .actions import route as route_action
+from .agent import calc as calc_module
+from .agent.router import chat as agent_chat
+from .audit.live import probe_capabilities
+from .audit.report import exit_code_for, persist_report, report_dir_for
+from .audit.service import LoadedSnapshot, load_snapshot, run_loaded_audit
+from .bridge.gateway import BridgeClient
+from .catalog import copy_cbb, search as catalog_search
+from .checkall import run_check
+from .circuits import led as led_circuit
+from .errors import HwAuditError
+from .fixall import render_plan as render_fix_plan
+from .fixall import run as run_fixall
+from .graph import build_graph
+from .i18n import localize, normalize_lang, t, tr
+from .llm.client import LLMClient
+from .modelconfig import (
+    describe_active,
+    environment_lines,
+    load_state,
+    merged_environment,
+    remove_provider,
+    save_provider,
+    set_active,
+    status_rows,
+    test_provider,
+)
+from .repair.backends import FileRepairBackend, LiveDrcBackend, LiveRepairBackend
+from .repair.executor import apply_repairs
+from .repair.plans import plans_for_finding
+from .tools import ToolContext, registry, run_tool
+from .workspace import detect_project, resolve_in
+
+EXIT_OK = 0
+EXIT_FINDINGS = 1
+EXIT_ERROR = 2
+EXIT_BRIDGE = 3
+EXIT_REPAIR = 4
+EXIT_ACTION = 5
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# output helpers
+# ---------------------------------------------------------------------------------------------------------------
+def _dump(payload: Any) -> None:
+    print(json.dumps(payload, ensure_ascii=False, indent=2, default=str))
+
+
+def _emit(args: argparse.Namespace, payload: Any, text: str | None = None) -> None:
+    if getattr(args, "json", False) or text is None:
+        _dump(payload)
+    else:
+        print(text)
+
+
+def _fail(args: argparse.Namespace, exc: HwAuditError) -> int:
+    payload = exc.to_dict()
+    if getattr(args, "json", False):
+        _dump({"error": payload, "exitCode": exc.exit_code})
+    else:
+        sys.stderr.write(t(exc.key, getattr(args, "lang", "en"), **exc.params) + "\n")
+        sys.stderr.write(f"[{payload['code']}]\n")
+    return int(exc.exit_code)
+
+
+def _lang(args: argparse.Namespace) -> str:
+    return normalize_lang(getattr(args, "lang", None))
+
+
+def _client(args: argparse.Namespace) -> BridgeClient:
+    return BridgeClient(timeout=float(getattr(args, "timeout", 20.0)))
+
+
+def _llm(args: argparse.Namespace) -> LLMClient:
+    workspace = getattr(args, "workspace", None) or "."
+    return LLMClient(env=merged_environment(workspace))
+
+
+def _is_json(args: argparse.Namespace) -> bool:
+    return bool(getattr(args, "json", False))
+
+
+def _journal(args: argparse.Namespace, workspace: Path | None = None) -> Path:
+    value = getattr(args, "journal", None)
+    if value:
+        return Path(value).expanduser()
+    root = workspace or Path.cwd()
+    return root / ".hw-audit" / "journal.jsonl"
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# bridge
+# ---------------------------------------------------------------------------------------------------------------
+def cmd_bridge(args: argparse.Namespace) -> int:
+    client = _client(args)
+    try:
+        if args.bridge_command == "status":
+            value = client.status()
+            lines = [t("bridge.connected" if value["available"] else "bridge.not_available", _lang(args)),
+                     t("bridge.hint.connected" if value["endpoints"] else "bridge.hint.no_bridge",
+                       _lang(args), host=client.host, port_start=min(client.ports), port_end=max(client.ports))]
+            for endpoint in value.get("endpoints") or []:
+                lines.append(f"  {endpoint['host']}:{endpoint['port']} window={endpoint.get('windowId') or '-'}")
+            _emit(args, value, "\n".join(lines))
+            return EXIT_OK
+        if args.bridge_command == "ping":
+            value = client.ping()
+            _emit(args, value, t("bridge.ping_ok" if value.get("ok") else "bridge.ping_failed", _lang(args)))
+            return EXIT_OK
+        if args.bridge_command == "preflight":
+            value = client.preflight().to_dict()
+            _emit(args, value, json.dumps(value, ensure_ascii=False, indent=2))
+            return EXIT_OK if value.get("ok") else EXIT_BRIDGE
+        if args.bridge_command == "capabilities":
+            value = probe_capabilities(client)
+            _emit(args, value, json.dumps(value, ensure_ascii=False, indent=2))
+            return EXIT_OK
+        raise ValueError(f"unknown bridge command {args.bridge_command}")
+    except HwAuditError as exc:
+        return _fail(args, exc)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# catalog
+# ---------------------------------------------------------------------------------------------------------------
+def cmd_catalog(args: argparse.Namespace) -> int:
+    if args.catalog_command == "search":
+        client = _client(args)
+        value = catalog_search(client, None, keyword=args.keyword or "", package=args.package or "",
+                               in_stock=bool(args.in_stock), page=args.page, per_page=args.per_page)
+        if getattr(args, "json", False):
+            _dump(value)
+        else:
+            print(value.get("message", {}).get(_lang(args)) if isinstance(value.get("message"), dict)
+                  else value.get("message", ""))
+            for item in value.get("items") or []:
+                print(f"  {item.get('lcsc') or '-':<12} {item.get('mpn') or '-':<28} "
+                      f"{item.get('package') or '-':<12} {item.get('source')}")
+        return EXIT_OK if value.get("status") == "ok" else EXIT_FINDINGS
+
+    if args.catalog_command == "copy-cbb":
+        plan = {
+            "deviceUuid": args.device_uuid,
+            "libraryUuid": args.library_uuid,
+            "targetLibraryUuid": args.target_library_uuid,
+            "newName": args.name or None,
+            "classification": args.classification or None,
+            "conflictPolicy": "fail",
+        }
+        if not args.confirm:
+            _emit(args, {"ok": True, "mode": "dry_run", "plan": plan,
+                         "message": tr("tools.confirmation_required")},
+                  tr("tools.confirmation_required")[_lang(args)])
+            return EXIT_OK
+        value = copy_cbb(_client(args), None, device_uuid=args.device_uuid, library_uuid=args.library_uuid,
+                         target_library_uuid=args.target_library_uuid, new_name=args.name or "",
+                         target_classification=args.classification)
+        _emit(args, value, (value.get("message") or {}).get(_lang(args)) if isinstance(value.get("message"), dict)
+              else str(value.get("message") or ""))
+        return EXIT_OK if value.get("ok") else EXIT_ERROR
+    raise ValueError(f"unknown catalog command {args.catalog_command}")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# audit
+# ---------------------------------------------------------------------------------------------------------------
+def _project_arg(args: argparse.Namespace) -> str | None:
+    value = getattr(args, "project", None)
+    return str(Path(value).expanduser()) if value not in (None, "") else None
+
+
+def _render_audit_report(report: dict[str, Any], lang: str) -> None:
+    from .i18n import localize as _loc
+
+    summary = report.get("summary") or {}
+    source = report.get("source") or {}
+    print()
+    print(ui.section(f"Audit · {report.get('mode', '?')} · source={source.get('used', '?')}"))
+    print(ui.kv("project", (report.get("project") or {}).get("path") or "-", key_width=10))
+    findings = report.get("findings") or []
+    if findings:
+        print(ui.table(
+            ["SEV", "RULE", "LOCATION", "TITLE"],
+            [[finding.get("severity", ""), finding.get("rule", ""), _finding_where(finding),
+              _loc(finding.get("title"), lang)] for finding in findings[:80]],
+            aligns=["left", "left", "left", "left"], styles=[None, "info", "muted", None]))
+    else:
+        print(ui.ok("no findings — project is consistent with the configured checks"))
+    print()
+    print(ui.kv("errors", summary.get("errors", 0), key_width=8) + "  " +
+          ui.kv("warnings", summary.get("warnings", 0), key_width=10) + "  " +
+          ui.kv("infos", summary.get("infos", 0), key_width=7) + "  " +
+          ui.kv("findings", summary.get("findings", 0), key_width=10))
+    for layer in report.get("layers") or []:
+        status = {"verified": "ok", "partial": "warn", "not_verified": "skip"}.get(layer.get("status"), "skip")
+        print(ui.task_row(f"layer {layer.get('id')}", status,
+                          f"{layer.get('checked', 0)} checked · {_loc(layer.get('message'), lang)}"))
+
+
+def cmd_audit(args: argparse.Namespace, mode: str) -> int:
+    lang = _lang(args)
+    try:
+        report, loaded = run_loaded_audit(
+            mode=mode, project=_project_arg(args), bom=getattr(args, "bom", None), source=args.source,
+            bridge=_client(args), explain=bool(getattr(args, "explain", False)),
+            llm=_llm(args) if getattr(args, "explain", False) else None, lang=lang)
+    except HwAuditError as exc:
+        return _fail(args, exc)
+
+    out = getattr(args, "out", None)
+    if out:
+        target = Path(out).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    saved: dict[str, str] | None = None
+    if not getattr(args, "no_persist", False):
+        directory = (Path(args.report_dir).expanduser() if getattr(args, "report_dir", None)
+                     else report_dir_for(loaded.project_path))
+        saved = persist_report(report, directory)
+    if getattr(args, "json", False):
+        _dump(report)
+    else:
+        _render_audit_report(report, lang)
+        if out:
+            print(t("report.written", lang=lang, path=out))
+        if saved:
+            print(t("report.saved", lang=lang, path=saved["report"]))
+            print(t("report.latest", lang=lang, path=saved["latest"]))
+    return exit_code_for(report, args.fail_on)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# draw / route / panel
+# ---------------------------------------------------------------------------------------------------------------
+def cmd_draw(args: argparse.Namespace) -> int:
+    try:
+        plan = draw_action.load_plan(args.plan)
+        result = draw_action.apply_plan(plan, _client(args), confirm=bool(args.confirm),
+                                        journal_path=_journal(args))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    _emit(args, result, _localized(result, _lang(args)))
+    return EXIT_OK if result.get("ok") else EXIT_ACTION
+
+
+def cmd_route(args: argparse.Namespace) -> int:
+    nets = [item.strip() for item in (args.nets or "").split(",") if item.strip()] or None
+    layers = [int(item) for item in (args.layers or "").split(",") if item.strip()] or None
+    try:
+        result = route_action.route(_client(args), nets=nets, layers=layers, confirm=bool(args.confirm),
+                                    journal_path=_journal(args))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    _emit(args, result, _localized(result, _lang(args)))
+    return EXIT_OK if result.get("ok") else EXIT_ACTION
+
+
+def cmd_panel(args: argparse.Namespace) -> int:
+    lang = _lang(args)
+    try:
+        report, loaded = run_loaded_audit(mode=args.mode, project=_project_arg(args), bom=args.bom,
+                                          source=args.source, bridge=_client(args), lang=lang)
+        if args.eda_html:
+            if not args.confirm:
+                payload = {"ok": True, "mode": "dry_run", "html": args.eda_html,
+                           "message": tr("tools.confirmation_required")}
+                _emit(args, payload, tr("tools.confirmation_required")[lang])
+                return EXIT_OK
+            client = _client(args)
+            value = panel_action.open_eda_panel(client, None, html_name=args.eda_html, title="HW-Audit")
+        else:
+            value = panel_action.write_panel(report, args.out, lang, open_browser=bool(args.open))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    _emit(args, value, _localized(value, lang))
+    return EXIT_OK if value.get("ok") else EXIT_ACTION
+
+
+def _localized(value: dict[str, Any], lang: str = "en") -> str:
+    message = value.get("message")
+    if isinstance(message, dict):
+        return str(message.get(lang) or message.get("en") or message.get("zh") or "")
+    return str(message or "")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# repair
+# ---------------------------------------------------------------------------------------------------------------
+def cmd_repair(args: argparse.Namespace) -> int:
+    lang = _lang(args)
+    project_path = _project_arg(args)
+    bom_path = getattr(args, "bom", None)
+    loaded: LoadedSnapshot | None = None
+    finding: dict[str, Any] | None = None
+    used = "file"
+    try:
+        if getattr(args, "report", None):
+            data = json.loads(Path(args.report).expanduser().read_text(encoding="utf-8-sig"))
+            finding = next((item for item in data.get("findings") or [] if item.get("id") == args.finding), None)
+            if finding is None:
+                from .errors import FindingNotFoundError
+
+                raise FindingNotFoundError("error.finding_not_found", id=args.finding)
+            evidence_sources = (finding.get("evidence") or {}).get("source") or {}
+            used = "live" if any(value == "live" for value in evidence_sources.values()
+                                 if isinstance(value, str)) else "file"
+            if project_path:
+                # Load the project only to validate file-channel repairs and to re-run the audit afterwards.
+                report, loaded = run_loaded_audit(mode=args.mode, project=project_path, bom=bom_path,
+                                                  source="file", bridge=_client(args), lang=lang)
+        else:
+            report, loaded = run_loaded_audit(mode=args.mode, project=project_path, bom=bom_path,
+                                              source=args.source, bridge=_client(args), lang=lang)
+            used = loaded.used
+            finding = next((item for item in report.get("findings") or [] if item.get("id") == args.finding), None)
+            if finding is None:
+                from .errors import FindingNotFoundError
+
+                raise FindingNotFoundError("error.finding_not_found", id=args.finding)
+
+        channel = args.channel or ("live" if used == "live" else "file")
+        actions = plans_for_finding(finding, args.option, channel)
+        confirm = bool(args.confirm) and not bool(getattr(args, "dry_run", False))
+        backend = None
+        if confirm:
+            if channel == "live":
+                backend = LiveRepairBackend(_client(args), None)
+            else:
+                if not project_path:
+                    from .errors import ProjectNotFoundError
+
+                    raise ProjectNotFoundError("project_none_detected", path=str(Path.cwd()))
+                backend = FileRepairBackend(project_path, bom_path,
+                                            backup_dir=Path(project_path) / ".hw-audit" / "backups")
+
+        def revalidate() -> tuple[bool, dict[str, Any]]:
+            fresh, _ = run_loaded_audit(mode=args.mode, project=project_path if channel == "file" else None,
+                                        bom=bom_path if channel == "file" else None,
+                                        source="live" if channel == "live" else "file",
+                                        bridge=_client(args), lang=lang)
+            remaining = [item for item in fresh.get("findings") or [] if item.get("id") == args.finding]
+            return not remaining, {"findingRemoved": not remaining,
+                                   "remaining": len(fresh.get("findings") or []),
+                                   "source": fresh["source"]["used"]}
+
+        result = apply_repairs(actions, backend, confirm=confirm,
+                               journal_path=_journal(args, Path(loaded.project_path) if loaded and loaded.project_path
+                                                     else (Path(project_path) if project_path else None)),
+                               revalidate=revalidate if confirm else None)
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    payload = result.to_dict()
+    payload["findingId"] = args.finding
+    payload["channel"] = channel
+    if getattr(args, "report", None):
+        payload["report"] = str(Path(args.report).expanduser())
+    if getattr(args, "dry_run", False):
+        payload["dryRunRequested"] = True
+    _emit(args, payload, _localized(payload, _lang(args)))
+    return EXIT_OK if payload.get("ok") else EXIT_REPAIR
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# DRC
+# ---------------------------------------------------------------------------------------------------------------
+def _drc_text(payload: dict[str, Any], lang: str) -> str:
+    drc = payload.get("drc") or {}
+    lines = [t("drc.title", lang=lang),
+             t("drc.state", lang=lang, state=drc.get("state") or "-", total=drc.get("totalCount") or 0,
+               failed=drc.get("failedItems") if drc.get("failedItems") is not None else "-")]
+    if drc.get("verdict") == "incomplete":
+        lines.append(t("drc.incomplete", lang=lang))
+    if drc.get("error"):
+        lines.append(t("drc.error", lang=lang, reason=drc.get("error")))
+    if drc.get("truncated"):
+        lines.append(t("drc.truncated", lang=lang))
+    for violation in drc.get("violations") or []:
+        lines.append(f"  - {violation.get('rule_name') or violation.get('error_type') or 'DRC'}"
+                     f" {violation.get('obj1') or '-'} / {violation.get('obj2') or '-'}"
+                     f"  {violation.get('explanation') or ''}".rstrip())
+    if not drc.get("violations") and drc.get("ok"):
+        lines.append(t("drc.no_violations", lang=lang))
+    plan = payload.get("plan")
+    if plan:
+        summary = plan.get("summary") or {}
+        lines.append(t("drc.plan", lang=lang, planned=summary.get("planned", 0),
+                       manual=summary.get("manualReview", 0)))
+        for action in plan.get("actions") or []:
+            lines.append(f"  -> {localize(action.get('description'), lang)}")
+        for item in plan.get("manualReview") or []:
+            lines.append(f"  ! {item.get('globalIndex') or '-'}: {localize(item.get('reason'), lang)}")
+    repair = payload.get("repair")
+    if repair:
+        lines.append(t("drc.repair", lang=lang, mode=repair.get("mode"),
+                       applied=len(repair.get("applied") or []),
+                       rolled_back=len(repair.get("rolledBack") or [])))
+    return "\n".join(lines)
+
+
+def cmd_drc(args: argparse.Namespace) -> int:
+    from .errors import ActionError
+
+    lang = _lang(args)
+    try:
+        client = _client(args)
+        probe = probe_capabilities(client)
+        checks = probe.get("checks") if isinstance(probe, dict) else {}
+        checks = checks if isinstance(checks, dict) else {}
+        if not checks.get("pcb_Drc.checkDetailed"):
+            raise ActionError("action.unsupported", methods="pcb_Drc.checkDetailed")
+        drc = drc_action.inspect_drc(client)
+        payload: dict[str, Any] = {"ok": drc["ok"], "drc": drc}
+        exit_code = EXIT_OK if drc["ok"] else EXIT_FINDINGS
+        if getattr(args, "repair", False):
+            rules = drc_action.read_rule_config(client) if checks.get("pcb_Drc.getCurrentRuleConfiguration") else {}
+            extracted = drc_action.extract_track_minima(rules)
+            ids = drc_action.collect_line_ids(drc["violations"])
+            lines = drc_action.read_lines(client, ids) if ids else {}
+            plan = drc_action.build_drc_plan(drc["violations"], lines, extracted["minima"], extracted["verified"])
+            payload["rules"] = extracted
+            payload["plan"] = drc_action.plan_to_dict(plan)
+            confirm = bool(args.confirm) and not bool(args.dry_run)
+            if confirm:
+                missing = [name for name in ("pcb_PrimitiveLine.get", "pcb_PrimitiveLine.modify")
+                           if not checks.get(name)]
+                if missing:
+                    raise ActionError("action.unsupported", methods=", ".join(missing))
+                backend = LiveDrcBackend(client)
+                targets = {action.target.get("global_index") for action in plan["actions"]}
+
+                def revalidate() -> tuple[bool, dict[str, Any]]:
+                    fresh = drc_action.inspect_drc(client)
+                    if fresh["verdict"] == "incomplete":
+                        return False, {"incomplete": True, "state": fresh["state"],
+                                       "remaining": len(fresh["violations"])}
+                    remaining = {violation.get("global_index") for violation in fresh["violations"]} & targets
+                    return not remaining, {"targetRemoved": not remaining, "state": fresh["verdict"],
+                                           "remaining": len(fresh["violations"])}
+
+                result = apply_repairs(plan["actions"], backend, confirm=True,
+                                       journal_path=_journal(args), revalidate=revalidate)
+                payload["repair"] = result.to_dict()
+                payload["ok"] = bool(result.ok)
+                exit_code = EXIT_OK if result.ok else EXIT_REPAIR
+            else:
+                result = apply_repairs(plan["actions"], None, confirm=False)  # type: ignore[arg-type]
+                payload["repair"] = result.to_dict()
+        _emit(args, payload, _drc_text(payload, lang))
+        return exit_code
+    except HwAuditError as exc:
+        return _fail(args, exc)
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# IDE / tools / calc / doctor / chat
+# ---------------------------------------------------------------------------------------------------------------
+def cmd_ide(args: argparse.Namespace) -> int:
+    from .ide.server import serve
+
+    serve(args.workspace, host=args.host, port=args.port, token=args.token, open_browser=bool(args.open))
+    return EXIT_OK
+
+
+def cmd_tools(args: argparse.Namespace) -> int:
+    if args.tools_command == "list":
+        payload = {"tools": [tool.to_dict() for tool in registry()]}
+        if getattr(args, "json", False):
+            _dump(payload)
+        else:
+            for tool in payload["tools"]:
+                title = tool["title"].get(_lang(args), tool["name"])
+                print(f"{tool['name']:<24} {tool['risk']:<6} {title}")
+        return EXIT_OK
+    workspace = Path(args.workspace).expanduser().resolve()
+    ctx = ToolContext(workspace=workspace, project=args.project, bom=args.bom, source=args.source,
+                      bridge=_client(args), llm=_llm(args) if args.explain else None)
+    try:
+        payload = run_tool(args.name, args.args or {}, ctx, confirm=bool(args.confirm))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    _emit(args, payload, _localized(payload, _lang(args)) or json.dumps(payload, ensure_ascii=False, indent=2))
+    return EXIT_OK if payload.get("ok") or payload.get("status") == "pending_confirmation" else EXIT_ERROR
+
+
+def cmd_calc(args: argparse.Namespace) -> int:
+    if args.calc_command == "parse":
+        try:
+            value = calc_module.parse_value(args.text, args.kind)
+        except ValueError as exc:
+            payload = {"ok": False, "error": str(exc)}
+            _emit(args, payload, str(exc))
+            return EXIT_ERROR
+        payload = {"ok": True, "text": args.text, "kind": args.kind, "value": value}
+        _emit(args, payload, f"{args.text} = {value:g}")
+        return EXIT_OK
+    fn = getattr(calc_module, args.name, None)
+    if not callable(fn) or args.name.startswith("_"):
+        sys.stderr.write(f"unknown calculator: {args.name}\n")
+        return EXIT_ERROR
+    try:
+        value = fn(**(args.args or {}))
+    except (TypeError, ValueError) as exc:
+        sys.stderr.write(f"{args.name}: {exc}\n")
+        return EXIT_ERROR
+    _emit(args, {"ok": True, "name": args.name, "result": value},
+          json.dumps(value, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, ok: bool | None, detail: Any) -> None:
+        checks.append({"name": name, "ok": ok, "detail": detail})
+
+    add("python", sys.version_info >= (3, 11), sys.version.split()[0])
+    from importlib import metadata
+
+    for module in ("openai", "jsonschema", "websockets", "httpx", "pypdf"):
+        try:
+            add(module, True, metadata.version(module))
+        except Exception:  # noqa: BLE001 - PyInstaller one-file builds may omit package metadata
+            try:
+                __import__(module)
+                add(module, True, "bundled (package metadata unavailable)")
+            except Exception as exc:  # noqa: BLE001
+                add(module, False, str(exc)[:160])
+    workspace = Path(args.workspace).expanduser().resolve()
+    project = detect_project(workspace)
+    add("workspace", workspace.is_dir(), str(workspace))
+    add("project", project is not None, str(project) if project else f"none detected in {workspace}")
+    try:
+        status = _client(args).status()
+        add("bridge", True if status.get("available") else None, status.get("hint"))
+    except HwAuditError as exc:
+        add("bridge", None, exc.to_dict())
+    from .i18n import catalog_keys
+
+    en, zh = catalog_keys("en"), catalog_keys("zh")
+    add("locales", en == zh, {"en": len(en), "zh": len(zh), "missing_zh": sorted(en - zh)[:20],
+                              "missing_en": sorted(zh - en)[:20]})
+    from .native import info as native_info
+
+    native = native_info()
+    add("native", True, {"available": native["available"], "note": "C accelerator optional; Python fallback works"})
+    from .modelconfig import describe_active as _describe_active
+
+    active = _describe_active(workspace)
+    add("model", True if active.get("configured") else None,
+        f"{active.get('active') or '-'} / {active.get('model') or 'not configured'}")
+    from .knowledge.db import connect, stats
+
+    db_path = workspace / ".hw-audit" / "knowledge.sqlite3"
+    if db_path.is_file():
+        knowledge_conn = connect(db_path)
+        try:
+            add("knowledge", True, stats(knowledge_conn))
+        finally:
+            knowledge_conn.close()
+    else:
+        add("knowledge", None, f"not initialized: {db_path}")
+    payload = {"ok": all(item["ok"] is not False for item in checks), "checks": checks}
+    if getattr(args, "json", False):
+        _dump(payload)
+    else:
+        for item in checks:
+            mark = "ok" if item["ok"] else ("warn" if item["ok"] is None else "FAIL")
+            print(f"[{mark:>4}] {item['name']}: {item['detail']}")
+    return EXIT_OK if payload["ok"] else EXIT_ERROR
+
+
+def cmd_chat(args: argparse.Namespace) -> int:
+    workspace = Path(args.workspace).expanduser().resolve()
+    ctx = ToolContext(workspace=workspace, project=args.project, bom=args.bom, source=args.source,
+                      bridge=_client(args), llm=_llm(args))
+    result = agent_chat(args.message, ctx, lang=_lang(args))
+    if getattr(args, "json", False):
+        _dump(result)
+    else:
+        print(result["reply"][_lang(args)])
+        for step in result.get("steps") or []:
+            print(f"  - {step.get('tool')}: {step.get('status')}")
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# knowledge / design / troubleshoot / agent
+# ---------------------------------------------------------------------------------------------------------------
+def _knowledge_db(args: argparse.Namespace) -> Path:
+    value = getattr(args, "db", None)
+    if value:
+        return Path(value).expanduser()
+    workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
+    return workspace / ".hw-audit" / "knowledge.sqlite3"
+
+
+def cmd_knowledge(args: argparse.Namespace) -> int:
+    from .knowledge.db import connect, search_components, search_knowledge, stats
+    from .knowledge.importers import (
+        import_bom_components,
+        import_components_csv,
+        import_components_jsonl,
+        import_documents,
+        import_openlib_manifest,
+        seed_knowledge,
+    )
+
+    lang = _lang(args)
+    command = args.knowledge_command
+    conn = connect(_knowledge_db(args))
+    try:
+        if command == "init" or command == "seed":
+            result = seed_knowledge(conn)
+            payload = {"ok": True, "seed": result, "stats": stats(conn)}
+        elif command == "stats":
+            payload = {"ok": True, "stats": stats(conn)}
+        elif command == "search":
+            query = args.query
+            limit = max(1, min(int(args.limit), 100))
+            payload = {"ok": True, "query": query, "limit": limit,
+                       "components": search_components(conn, query, limit=limit) if args.kind in ("all", "components")
+                       else [],
+                       "knowledge": search_knowledge(conn, query, limit=limit) if args.kind in ("all", "knowledge")
+                       else []}
+        elif command == "import":
+            target = Path(args.path).expanduser()
+            if args.kind == "components":
+                if target.suffix.lower() in (".json", ".jsonl"):
+                    result = import_components_jsonl(conn, target, source_name=args.source or "jsonl")
+                else:
+                    result = import_components_csv(conn, target, source_name=args.source or "csv")
+            elif args.kind == "bom":
+                result = import_bom_components(conn, target, source_name=args.source)
+            elif args.kind == "openlib":
+                result = import_openlib_manifest(conn, target, source=args.source or "openlib")
+            else:
+                result = import_documents(conn, target, source=args.source or "local", kind=args.doc_kind,
+                                          license=args.license, url=args.url)
+            payload = {"ok": True, "import": result, "stats": stats(conn)}
+        elif command == "sync":
+            from .knowledge.sync import sync_from_bridge
+
+            ids = [value.strip() for value in (args.lcsc or []) if value.strip()]
+            if args.bom:
+                from .eprj.bom import read_bom
+
+                bom = read_bom(Path(args.bom).expanduser())
+                for row in bom.rows:
+                    value = (row.fields.get("lcsc") or "").strip()
+                    if value and value not in ids:
+                        ids.append(value)
+            result = sync_from_bridge(conn, _client(args), queries=args.query or [], lcsc_ids=ids,
+                                      per_page=args.per_page)
+            payload = {"ok": bool(result.get("ok")), "sync": result, "stats": stats(conn)}
+        else:
+            raise ValueError(f"unknown knowledge command {command}")
+    finally:
+        conn.close()
+    if getattr(args, "json", False):
+        _dump(payload)
+    elif command == "stats":
+        for key, value in payload["stats"].items():
+            print(f"{key}: {value}")
+    elif command == "search":
+        for item in payload.get("components") or []:
+            print(f"  {item.get('lcsc') or '-':<10} {item.get('mpn') or '-':<30} "
+                  f"{item.get('package') or '-':<14} {item.get('category') or '-':<12} {item.get('source')}")
+        for item in payload.get("knowledge") or []:
+            print(f"  [{item.get('title')}] {item.get('heading')}: {str(item.get('snippet'))[:160]}")
+    else:
+        _dump(payload)
+    return EXIT_OK
+
+
+def cmd_design(args: argparse.Namespace) -> int:
+    from .design.generator import generate, render_design
+
+    text = (args.text or " ".join(args.parts or [])).strip()
+    if not text:
+        sys.stderr.write("design: provide a one-sentence requirement\n")
+        return EXIT_ERROR
+    lang = _lang(args)
+    plan = generate(text, db_path=getattr(args, "db", None),
+                    workspace=Path(getattr(args, "workspace", ".")).expanduser().resolve())
+    if getattr(args, "out", None):
+        target = Path(args.out).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(plan, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if getattr(args, "json", False):
+        _dump(plan)
+    else:
+        print(render_design(plan, lang))
+        if getattr(args, "out", None):
+            print(f"\nDesign plan written: {args.out}")
+    return EXIT_OK
+
+
+def cmd_troubleshoot(args: argparse.Namespace) -> int:
+    from .audit.troubleshoot import troubleshoot
+
+    lang = _lang(args)
+    try:
+        report, loaded = run_loaded_audit(mode="crosscheck", project=_project_arg(args), bom=args.bom,
+                                          source=args.source, bridge=_client(args), lang=lang)
+        drc = None
+        if args.drc:
+            try:
+                from .actions import drc as drc_action
+
+                drc = drc_action.inspect_drc(_client(args))
+            except HwAuditError as exc:
+                drc = {"ok": False, "verdict": "unavailable", "error": exc.to_dict()}
+        value = troubleshoot(loaded, lang=lang, limit=args.limit,
+                             knowledge_db=Path(args.db).expanduser() if args.db else None, drc=drc)
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    if args.out:
+        target = Path(args.out).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if getattr(args, "json", False):
+        _dump(value)
+    else:
+        summary = value["summary"]
+        print(f"Troubleshooting / 排查: {summary['errors']} error(s), {summary['warnings']} warning(s), "
+              f"{summary['infos']} info")
+        for item in value["findings"]:
+            finding = item["finding"]
+            print(f"\n[{finding['severity']}] {finding['rule']} {finding['id']}")
+            print("  " + localize(finding.get("title"), lang))
+            for cause in item["likelyCauses"][:2]:
+                print(f"  cause: {cause}")
+            for action in item["nextActions"][:2]:
+                print(f"  check: {action}")
+            for citation in item["citations"][:2]:
+                print(f"  cite: {citation.get('title')} / {citation.get('heading')}")
+        if args.out:
+            print(f"\nTroubleshooting report written: {args.out}")
+    return EXIT_FINDINGS if value["summary"]["errors"] else EXIT_OK
+
+
+def cmd_agent(args: argparse.Namespace) -> int:
+    from .agent.kernel import AgentKernel
+    from .agent.memory import AgentMemory
+
+    lang = _lang(args)
+    workspace = Path(args.workspace).expanduser().resolve()
+    ctx = ToolContext(workspace=workspace, project=args.project, bom=args.bom, source=args.source,
+                      bridge=_client(args), llm=None if args.offline else _llm(args))
+    kernel = AgentKernel(ctx, max_steps=args.max_steps)
+    memory = AgentMemory(workspace, args.session) if args.session else None
+
+    def ask(message: str) -> dict[str, Any]:
+        history = memory.history() if memory else None
+        if memory:
+            memory.append("user", message)
+        result = kernel.run(message, history=history, lang=lang)
+        if memory:
+            memory.append("assistant", result["reply"][lang])
+        return result
+
+    if args.message:
+        result = ask(args.message)
+        if getattr(args, "json", False):
+            _dump(result)
+        else:
+            print(result["reply"][lang])
+            for step in result.get("steps") or []:
+                print(f"  - {step.get('tool')}: {step.get('status')}")
+            for pending in result.get("pending") or []:
+                print(f"  ! pending confirmation: {pending.get('tool')}")
+        return EXIT_OK
+
+    print(t("agent.byline", lang=lang) + ". " + t("agent.help", lang=lang))
+    while True:
+        try:
+            message = input("hw-audit> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return EXIT_OK
+        if not message:
+            continue
+        if message in ("/exit", "/quit", "exit", "quit"):
+            return EXIT_OK
+        if message == "/help":
+            print(t("agent.help", lang=lang))
+            continue
+        if message.startswith("/lang "):
+            value = message.split(maxsplit=1)[1].strip()
+            if value in ("zh", "en", "auto"):
+                lang = normalize_lang(value)
+                print(f"lang={lang}")
+            continue
+        result = ask(message)
+        print(result["reply"][lang])
+        for step in result.get("steps") or []:
+            print(f"  - {step.get('tool')}: {step.get('status')}")
+        for pending in result.get("pending") or []:
+            print(f"  ! pending confirmation: {pending.get('tool')}")
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# model framework / LED / check / fix / terminal workbench
+# ---------------------------------------------------------------------------------------------------------------
+_DEFAULT_MODELS = {
+    "deepseek": "deepseek-chat", "kimi": "moonshot-v1-8k", "glm": "glm-4-plus",
+    "minimax": "MiniMax-Text-01", "mimo": "mimo-7b-rl", "doubao": "doubao-seed-1-6",
+    "qwen": "qwen-plus",
+}
+
+
+def _provider_names() -> list[str]:
+    from .llm.providers import PROVIDERS
+
+    return list(PROVIDERS)
+
+
+def _model_text(rows: list[dict[str, Any]], lang: str) -> str:
+    rendered = []
+    for row in rows:
+        mark = "●" if row.get("active") else " "
+        key = "set" if row.get("keyConfigured") else "-"
+        rendered.append([mark, row["id"], row.get("model") or "-", key,
+                         row.get("source") or "-", row.get("structuredMode") or "-"])
+    return ui.table(["", "PROVIDER", "MODEL", "KEY", "SOURCE", "SCHEMA"], rendered,
+                    aligns=["left", "left", "left", "left", "left", "left"],
+                    styles=[None, "info", None, "muted", "muted", "muted"])
+
+
+def cmd_model(args: argparse.Namespace) -> int:
+    lang = _lang(args)
+    workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
+    command = args.model_command
+    if command in ("list", "status"):
+        rows = status_rows(workspace)
+        if _is_json(args):
+            _dump({"ok": True, "active": describe_active(workspace), "providers": rows})
+        else:
+            print(ui.section("AI model framework"))
+            print(_model_text(rows, lang))
+            active = describe_active(workspace)
+            print()
+            print(ui.kv("active", active.get("active") or "none", key_width=10) +
+                  "  " + ui.kv("model", active.get("model") or "-", key_width=8))
+            print(ui.hint("configure: hw-audit model setup   ·   test: hw-audit model test"))
+            print(ui.hint("providers: " + ", ".join(_provider_names())))
+        return EXIT_OK
+    if command == "use":
+        provider = args.provider or ""
+        try:
+            set_active(provider, workspace)
+        except ValueError as exc:
+            ui.error(str(exc))
+            return EXIT_ERROR
+        print(ui.ok(f"active provider: {provider}"))
+        return EXIT_OK
+    if command == "remove":
+        provider = args.provider or ""
+        try:
+            remove_provider(provider, workspace)
+        except Exception as exc:  # noqa: BLE001
+            ui.error(str(exc))
+            return EXIT_ERROR
+        print(ui.ok(f"removed stored profile: {provider}"))
+        return EXIT_OK
+    if command == "test":
+        provider = args.provider
+        ui.info("probing the configured route (single small JSON completion)…")
+        result = test_provider(provider, workspace, timeout=float(args.timeout))
+        if _is_json(args):
+            _dump(result)
+        else:
+            if result.get("ok"):
+                print(ui.ok(f"{result.get('provider')} replied in {result.get('elapsedSeconds')} s: "
+                            f"{result.get('reply') or 'ok'}"))
+            else:
+                print(ui.error(f"{result.get('status')}: {result.get('reason') or result.get('provider') or ''}"))
+                for attempt in (result.get("attempts") or [])[-4:]:
+                    print(ui.style(f"  {attempt.get('provider')}: {attempt.get('error_code')} "
+                                   f"{attempt.get('message')}", "muted"))
+        return EXIT_OK if result.get("ok") else EXIT_BRIDGE
+    if command == "env":
+        lines = environment_lines(workspace, shell=args.shell, include_secrets=bool(args.show_secret))
+        if _is_json(args):
+            _dump({"ok": True, "lines": lines})
+        else:
+            print(ui.section("Environment export (keys redacted unless --show-secret)"))
+            print("\n".join(lines))
+        return EXIT_OK
+    if command == "setup":
+        providers = _provider_names()
+        provider = (args.provider or "").strip().lower()
+        existing = load_state(workspace)
+        if not provider:
+            if not sys.stdin.isatty():
+                ui.error("non-interactive setup needs --provider (and --model, optionally --api-key)")
+                return EXIT_ERROR
+            print(ui.section("AI model setup · 我的 agent 模型框架"))
+            for index, name in enumerate(providers, start=1):
+                spec = existing.profiles[name]
+                print(f"  {index:>2}. {ui.pad(name, 10)} {ui.pad(spec.model or '-', 26)} "
+                      f"{ui.style('configured' if spec.api_key and spec.model else 'not configured',
+                                  'ok' if spec.api_key and spec.model else 'muted')}")
+            choice = "1"
+            try:
+                choice = input(ui.style("provider number or id [1] › ", "accent")).strip() or "1"
+            except (EOFError, KeyboardInterrupt):
+                choice = "1"
+            if choice.isdigit() and 1 <= int(choice) <= len(providers):
+                provider = providers[int(choice) - 1]
+            else:
+                provider = choice.lower()
+        if provider not in providers:
+            ui.error(f"unknown provider {provider!r}; choose from {', '.join(providers)}")
+            return EXIT_ERROR
+        spec = existing.profiles.get(provider)
+        from .llm.providers import PROVIDERS
+
+        def ask(prompt: str, default: str = "") -> str:
+            if not sys.stdin.isatty():
+                return default
+            try:
+                value = input(ui.style(prompt + (" " if prompt else ""), "accent")).strip()
+            except (EOFError, KeyboardInterrupt):
+                return default
+            return value or default
+
+        model = (args.model or "").strip()
+        if not model:
+            model = ask(f"model [{_DEFAULT_MODELS.get(provider, '')}] › ", _DEFAULT_MODELS.get(provider, ""))
+        model = model or _DEFAULT_MODELS.get(provider, "")
+        if not model:
+            ui.error("a model id is required")
+            return EXIT_ERROR
+        default_base = (spec.base_url if spec else "") or PROVIDERS[provider].default_base_url
+        base = (args.base_url or "").strip()
+        if not base:
+            base = ask(f"base URL [{default_base}] › ", default_base)
+        base = base or default_base
+        key = args.api_key or ""
+        if not key and sys.stdin.isatty():
+            import getpass
+
+            try:
+                key = getpass.getpass(ui.style("API key (blank keeps env/current) › ", "accent")).strip()
+            except (EOFError, KeyboardInterrupt):
+                key = ""
+        if not key and not (spec and spec.api_key) and not os.environ.get(f"{PROVIDERS[provider].env_prefix}_API_KEY"):
+            ui.warn("no API key supplied; the profile is saved but the provider will stay unconfigured")
+        try:
+            state = save_provider(provider, model=model, api_key=key, base_url=base,
+                                  structured_mode=args.structured or "", timeout_seconds=args.timeout,
+                                  workspace=workspace, active=not args.no_activate,
+                                  persist_key=not args.no_save_key)
+        except (ValueError, OSError) as exc:
+            ui.error(str(exc))
+            return EXIT_ERROR
+        print(ui.ok(f"saved {provider}: {model}"))
+        print(ui.kv("config", state.config_path, key_width=10))
+        if key and not args.no_save_key:
+            print(ui.kv("secret", state.secrets_path, key_width=10))
+        if not args.no_test:
+            ui.info("testing the route…")
+            restore = None
+            if args.no_save_key and key:
+                env_name = f"{PROVIDERS[provider].env_prefix}_API_KEY"
+                restore = os.environ.get(env_name)
+                os.environ[env_name] = key
+            try:
+                result = test_provider(provider, workspace, timeout=args.timeout)
+            finally:
+                if args.no_save_key and key:
+                    env_name = f"{PROVIDERS[provider].env_prefix}_API_KEY"
+                    if restore is None:
+                        os.environ.pop(env_name, None)
+                    else:
+                        os.environ[env_name] = restore
+            print(ui.ok(f"test ok: {result.get('provider')} · {result.get('elapsedSeconds')} s")
+                  if result.get("ok") else ui.warn(f"test not available: {result.get('status')}"))
+        return EXIT_OK
+    ui.error(f"unknown model command {command}")
+    return EXIT_ERROR
+
+
+def _render_check(payload: dict[str, Any], lang: str) -> None:
+    print()
+    print(ui.section("check-all"))
+    for task in payload["tasks"]:
+        print(ui.task_row(task["title"].get(lang) or task["title"].get("en") or task["id"],
+                          task["status"], task["detail"]))
+    counts = payload.get("counts") or {}
+    print()
+    print(ui.kv("overall", payload.get("overall", "-"), key_width=10) + "  " +
+          ui.kv("pass", counts.get("ok", 0), key_width=6) + "  " +
+          ui.kv("warn", counts.get("warn", 0), key_width=6) + "  " +
+          ui.kv("fail", counts.get("fail", 0), key_width=6))
+    report = payload.get("report") or {}
+    findings = report.get("findings") or []
+    if findings:
+        print()
+        print(ui.table(["SEV", "RULE", "LOCATION", "ID"],
+                       [[finding.get("severity"), finding.get("rule"),
+                         _finding_where(finding), finding.get("id")] for finding in findings[:20]],
+                       styles=[None, "info", "muted", "muted"]))
+    for step in payload.get("next") or []:
+        print(ui.hint(step.get(lang) or step.get("en")))
+
+
+def _finding_where(finding: dict[str, Any]) -> str:
+    ev = finding.get("evidence") or {}
+    bits = [str(ev[key]) for key in ("designator", "pin", "field", "net") if ev.get(key) not in (None, "")]
+    return " ".join(bits) or "-"
+
+
+def _persist_check(payload: dict[str, Any], project: str | None) -> None:
+    if payload.get("report"):
+        try:
+            persist_report(payload["report"], report_dir_for(project))
+        except OSError:
+            pass
+
+
+def cmd_check(args: argparse.Namespace) -> int:
+    lang = _lang(args)
+    workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
+    project = _project_arg(args) or (str(detect_project(workspace)) if detect_project(workspace) else None)
+    try:
+        payload = run_check(workspace, project=project, bom=getattr(args, "bom", None),
+                            source=args.source, bridge=_client(args), lang=lang,
+                            include_drc=bool(getattr(args, "drc", False)))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    _persist_check(payload, project)
+    if _is_json(args):
+        _dump(payload)
+    else:
+        _render_check(payload, lang)
+        if getattr(args, "fix", False) and payload.get("findings"):
+            print()
+            fix_payload = run_fixall(project or workspace, getattr(args, "bom", None),
+                                     source=args.source, confirm=bool(getattr(args, "confirm", False)))
+            print(render_fix_plan(fix_payload, lang))
+    return EXIT_FINDINGS if payload.get("overall") == "fail" else EXIT_OK
+
+
+def cmd_fix(args: argparse.Namespace) -> int:
+    lang = _lang(args)
+    workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
+    project = _project_arg(args) or (str(detect_project(workspace)) if detect_project(workspace) else None)
+    if not project:
+        ui.error("no project detected; pass a project folder or run inside one")
+        return EXIT_ERROR
+    confirm = bool(args.confirm) and not bool(args.dry_run)
+    try:
+        payload = run_fixall(project, args.bom, source=args.source, confirm=confirm,
+                             journal=args.journal, max_findings=args.max_findings)
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    if _is_json(args):
+        _dump(payload)
+    else:
+        print()
+        print(ui.section("fix-all · " + ("WRITE + verify + rollback" if confirm else "dry-run")))
+        print(render_fix_plan(payload, lang))
+        if confirm:
+            applied = payload.get("applied") or {}
+            print()
+            print(ui.kv("applied", len(applied.get("applied") or []), key_width=10) +
+                  "  " + ui.kv("rolled back", len(applied.get("rolledBack") or []), key_width=12))
+    return EXIT_OK if payload.get("ok") else EXIT_REPAIR
+
+
+def cmd_led(args: argparse.Namespace) -> int:
+    lang = _lang(args)
+    text = (getattr(args, "text", None) or " ".join(getattr(args, "parts", []) or [])).strip()
+    target = Path(args.out).expanduser() if args.out else Path("projects")
+    if args.here:
+        target = Path.cwd()
+    llm = _llm(args) if getattr(args, "ai", False) else None
+    try:
+        result = led_circuit.make_led(
+            text, target, supply=args.supply, color=args.color, current=args.current,
+            count=args.count, topology=args.topology, package=args.package, title=args.title,
+            overwrite=bool(args.overwrite), open_after=bool(args.open), llm=llm)
+    except FileExistsError as exc:
+        ui.error(f"{exc}; use --overwrite to replace it")
+        return EXIT_ERROR
+    except (ValueError, OSError) as exc:
+        ui.error(str(exc))
+        return EXIT_ERROR
+    check_payload = None
+    if getattr(args, "check", False) and result.get("ok"):
+        check_payload = run_check(Path.cwd(), project=result["project"]["project"],
+                                  bom=result["project"].get("bom"), source="file",
+                                  bridge=_client(args), lang=lang)
+        result["check"] = check_payload
+        _persist_check(check_payload, result["project"]["project"])
+    if _is_json(args):
+        _dump(result)
+        return EXIT_OK if result.get("ok") else EXIT_ERROR
+    if not result.get("ok"):
+        ui.error((result.get("message") or {}).get(lang) or "generation failed")
+        return EXIT_ERROR
+    spec = result["spec"]
+    calc = result["calculation"]
+    project = result["project"]
+    print()
+    print(ui.banner(compact=True, subtitle="LED circuit · EasyEDA Pro project"))
+    print()
+    print(ui.box("Electrical design", result["ascii"].splitlines(), color="accent", max_width=min(ui.term_width(), 100)))
+    print(ui.table(["PARAM", "VALUE"], [
+        ["supply", f"{spec['supplyV']:g} V"],
+        ["colour", f"{spec['colorZh']} (Vf {spec['forwardV']:g} V)"],
+        ["topology", calc["topology"]],
+        ["LEDs", calc["count"]],
+        ["target current", f"{spec['currentMA']:g} mA"],
+        ["actual current", f"{calc['actualCurrentMA']:g} mA"],
+        ["resistor", f"{calc['resistanceLabel']} (E24)"],
+        ["resistor power", f"{calc['resistorPowerW'] * 1000:.1f} mW / {calc['resistorRatingW'] or 'TBD'} W"],
+        ["LED power", f"{calc['ledPowerW'] * 1000:.1f} mW"],
+    ], aligns=["left", "left"], styles=["muted", "ink"], show_header=False))
+    print()
+    print(ui.section("Project"))
+    print(ui.kv("folder", project["project"], key_width=10))
+    print(ui.kv("open", project["index"], key_width=10))
+    print(ui.kv("bom", project.get("bom") or "-", key_width=10))
+    print(ui.kv("parts", project["parts"], key_width=10) + "  " +
+          ui.kv("nets", project["nets"], key_width=6) + "  " +
+          ui.kv("tracks", project["tracks"], key_width=8))
+    for warning in result.get("warnings") or []:
+        print(ui.warn(warning.get(lang) or warning.get("en")))
+    for assumption in result.get("assumptions") or []:
+        print(ui.hint(assumption))
+    if result.get("open"):
+        opened = result["open"]
+        print(ui.ok(f"opened via {opened.get('method')}: {opened.get('path')}")
+              if opened.get("ok") else ui.warn(f"could not open the client: {opened.get('reason')}"))
+    print(ui.hint("verify LED Vf, footprint polarity, BOM MPN/LCSC and run ERC/DRC in EasyEDA Pro"))
+    if check_payload is not None:
+        _render_check(check_payload, lang)
+    return EXIT_OK
+
+
+def cmd_inspect(args: argparse.Namespace) -> int:
+    lang = _lang(args)
+    path = Path(args.path).expanduser().resolve()
+    project = path.parent if path.is_file() and path.suffix.lower() == ".eprj3" else path
+    if not project.exists():
+        ui.error(f"path not found: {project}")
+        return EXIT_ERROR
+    try:
+        loaded = load_snapshot(project=str(project), bom=args.bom, source=args.source, bridge=_client(args))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    snapshot = loaded.snapshot
+    sch = snapshot.schematic
+    pcb = snapshot.pcb
+    payload = {
+        "ok": True, "path": str(project), "format": snapshot.project.get("format"),
+        "name": snapshot.project.get("name"), "source": loaded.used,
+        "components": len(sch.components) if sch else 0,
+        "nets": len(sch.nets) if sch else 0,
+        "pads": len(pcb.pads()) if pcb else 0,
+        "bom": bool(snapshot.bom),
+        "issues": [issue.to_dict() for issue in (sch.issues if sch else []) + (pcb.issues if pcb else [])],
+    }
+    if _is_json(args):
+        _dump(payload)
+    else:
+        print()
+        print(ui.section(f"Project · {payload['name'] or project.name}"))
+        print(ui.kv("path", project, key_width=10))
+        print(ui.kv("format", payload["format"], key_width=10) + "  " +
+              ui.kv("source", payload["source"], key_width=8))
+        print(ui.kv("components", payload["components"], key_width=12) + "  " +
+              ui.kv("nets", payload["nets"], key_width=6) + "  " +
+              ui.kv("pads", payload["pads"], key_width=8) + "  " +
+              ui.kv("bom", payload["bom"], key_width=6))
+        if payload["issues"]:
+            print(ui.warn(f"{len(payload['issues'])} parse issue(s); run check for details"))
+        else:
+            print(ui.ok("parsed without structural issues"))
+        if args.check:
+            check_payload = run_check(Path.cwd(), project=str(project), bom=args.bom,
+                                      source=args.source, bridge=_client(args), lang=lang)
+            _persist_check(check_payload, str(project))
+            _render_check(check_payload, lang)
+        else:
+            print(ui.hint("run /audit or add --check for the full task dashboard"))
+    return EXIT_OK
+
+
+def cmd_graph(args: argparse.Namespace) -> int:
+    workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
+    project = _project_arg(args) or (str(detect_project(workspace)) if detect_project(workspace) else None)
+    try:
+        loaded = load_snapshot(project=project, bom=args.bom, source=args.source, bridge=_client(args))
+        payload = build_graph(loaded.snapshot)
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    if args.out:
+        target = Path(args.out).expanduser()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if _is_json(args):
+        _dump(payload)
+        return EXIT_OK
+    print(ui.section(f"Net graph · {len(payload['nodes'])} nodes · {len(payload['edges'])} edges"))
+    for edge in payload["edges"][:200]:
+        print(f"  {ui.style(edge['from'], 'info')} ── {ui.style(edge['to'], 'accent')} "
+              f"{ui.style('pin ' + str(edge.get('pin') or ''), 'muted')}")
+    if args.out:
+        print(ui.ok(f"graph written: {args.out}"))
+    return EXIT_OK
+
+
+def _netlist_payload(loaded: LoadedSnapshot) -> dict[str, Any]:
+    snapshot = loaded.snapshot
+    sch = snapshot.schematic
+    components = []
+    nets: dict[str, list[str]] = {}
+    if sch:
+        for designator, comp in sorted(sch.components.items()):
+            components.append({"designator": designator, "value": comp.value, "footprint": comp.footprint,
+                               "mpn": comp.mpn, "lcsc": comp.lcsc, "sheet": comp.sheet,
+                               "pins": {pin.number: pin.net for pin in comp.pins}})
+            for pin in comp.pins:
+                if pin.net:
+                    nets.setdefault(pin.net, []).append(f"{designator}.{pin.number}")
+    return {"schema": "hw-audit.netlist/v1", "project": snapshot.project.get("name"),
+            "source": loaded.used, "components": components, "nets": {key: sorted(value) for key, value in nets.items()}}
+
+
+def cmd_netlist(args: argparse.Namespace) -> int:
+    workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
+    project = _project_arg(args) or (str(detect_project(workspace)) if detect_project(workspace) else None)
+    if not project:
+        ui.error("no project detected")
+        return EXIT_ERROR
+    try:
+        loaded = load_snapshot(project=project, bom=args.bom, source=args.source, bridge=_client(args))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    payload = _netlist_payload(loaded)
+    out = Path(args.out).expanduser() if args.out else Path("netlist.json")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    if _is_json(args):
+        _dump(payload)
+    else:
+        print(ui.section(f"Netlist · {len(payload['components'])} components · {len(payload['nets'])} nets"))
+        for net, members in sorted(payload["nets"].items()):
+            print(f"  {ui.style(ui.pad(net, 18), 'accent')} {', '.join(members)}")
+        print(ui.ok(f"written: {out}"))
+    return EXIT_OK
+
+
+def cmd_bom(args: argparse.Namespace) -> int:
+    import csv
+    import io
+
+    workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
+    project = _project_arg(args) or (str(detect_project(workspace)) if detect_project(workspace) else None)
+    if not project:
+        ui.error("no project detected")
+        return EXIT_ERROR
+    try:
+        loaded = load_snapshot(project=project, bom=args.bom, source=args.source, bridge=_client(args))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    out = Path(args.out).expanduser() if args.out else Path("bom-export.csv")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["Designator", "Value", "Footprint", "MPN", "LCSC", "Quantity", "DNP"])
+    rows: list[list[Any]] = []
+    bom = loaded.snapshot.bom
+    if bom:
+        for row in bom.rows:
+            fields = row.fields
+            writer.writerow([",".join(row.designators), fields.get("value", ""), fields.get("footprint", ""),
+                             fields.get("mpn", ""), fields.get("lcsc", ""), len(row.designators),
+                             "DNP" if row.dnp else ""])
+            rows.append([",".join(row.designators), fields.get("value", ""), fields.get("footprint", ""),
+                         fields.get("mpn", ""), fields.get("lcsc", ""), len(row.designators)])
+    else:
+        sch = loaded.snapshot.schematic
+        for designator, comp in sorted((sch.components if sch else {}).items()):
+            writer.writerow([designator, comp.value or "", comp.footprint or "", comp.mpn or "",
+                             comp.lcsc or "", 1, ""])
+            rows.append([designator, comp.value or "", comp.footprint or "", comp.mpn or "",
+                         comp.lcsc or "", 1])
+    out.write_text(buffer.getvalue(), encoding="utf-8", newline="")
+    if _is_json(args):
+        _dump({"ok": True, "out": str(out), "rows": len(rows), "source": loaded.used})
+    else:
+        print(ui.section(f"BOM export · {len(rows)} line(s) · source={loaded.used}"))
+        print(ui.table(["DESIGNATOR", "VALUE", "FOOTPRINT", "MPN", "LCSC", "QTY"], rows,
+                       aligns=["left", "left", "left", "left", "left", "right"]))
+        print(ui.ok(f"written: {out}"))
+    return EXIT_OK
+
+
+def cmd_studio(args: argparse.Namespace) -> int:
+    from .shell import dashboard
+
+    workspace = getattr(args, "workspace_opt", None) or args.workspace
+    return dashboard(workspace, lang=_lang(args), interactive=None)
+
+
+def cmd_shell(args: argparse.Namespace) -> int:
+    from .shell import Shell
+
+    shell = Shell(args.workspace, lang=_lang(args), project=args.project, bom=args.bom, source=args.source)
+    return shell.run()
+
+
+def _drag(path_text: str) -> int:
+    """Entry point when Windows drops a file/folder onto the executable."""
+    path = Path(path_text.strip().strip('"')).expanduser()
+    if not path.exists():
+        print(ui.banner(compact=True))
+        ui.error(f"dropped path not found: {path}")
+        if sys.stdin.isatty():
+            input(ui.style("press Enter to exit…", "muted"))
+        return EXIT_ERROR
+    if path.is_file() and path.suffix.lower() not in (".eprj3", ".epro2"):
+        print(ui.banner(compact=True))
+        ui.warn("this file is not an .eprj3 folder index or .epro2 project archive")
+        if path.suffix.lower() in (".csv", ".txt", ".json", ".md"):
+            ui.info(f"reading {path.name}; launch `hw-audit shell` to browse workspace files")
+        if sys.stdin.isatty():
+            input(ui.style("press Enter to exit…", "muted"))
+        return EXIT_ERROR
+    project = path.parent if path.is_file() and path.suffix.lower() == ".eprj3" else path
+    if project.is_dir() and detect_project(project) is None:
+        print(ui.banner(compact=True))
+        ui.warn(f"no .eprj3/.epro2 project in {project}; opening the terminal workbench instead")
+        from .shell import Shell
+
+        return Shell(project, lang="auto").run()
+    print(ui.banner(subtitle="dropped project · check-all"))
+    payload = run_check(Path.cwd(), project=str(project), lang=normalize_lang(None),
+                        include_drc=False)
+    _persist_check(payload, str(project))
+    _render_check(payload, normalize_lang(None))
+    code = EXIT_FINDINGS if payload.get("overall") == "fail" else EXIT_OK
+    if sys.stdin.isatty():
+        try:
+            input(ui.style("press Enter to exit…", "muted"))
+        except (EOFError, KeyboardInterrupt):
+            pass
+    return code
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# JLC / MCP / OpenCode / circuit engines
+# ---------------------------------------------------------------------------------------------------------------
+def _jlc(args: argparse.Namespace):
+    from .jlc import JlcClient
+
+    return JlcClient(timeout=float(getattr(args, "timeout", 120.0)))
+
+
+def _render_jlc_build(payload: dict[str, Any]) -> None:
+    artifacts = payload.get("artifacts") or {}
+    print()
+    print(ui.section(f"JLCEDA build · {payload.get('elapsedSeconds', 0)} s · "
+                     f"{'OK' if payload.get('ok') else 'ISSUES'}"))
+    print(ui.kv("project", payload.get("project"), key_width=10))
+    print(ui.kv("session", payload.get("session"), key_width=10))
+    for key, label in (("bom", "BOM"), ("netlist", "netlist"), ("schematic_png", "schematic PNG"),
+                       ("gerber", "Gerber"), ("pick_and_place", "pick & place"),
+                       ("step", "STEP 3D"), ("obj", "OBJ 3D"), ("preview_3d", "3D preview")):
+        if artifacts.get(key):
+            print(ui.kv(label, artifacts[key], key_width=14))
+    if artifacts.get("order_url"):
+        print(ui.kv("purchase", artifacts["order_url"], key_width=14))
+    sch = artifacts.get("drc_schematic") or []
+    pcb = artifacts.get("drc_pcb") or {}
+    print()
+    print(ui.task_row("schematic DRC", "ok" if not sch else "warn", f"{len(sch)} item(s)"))
+    print(ui.task_row("PCB DRC", "ok" if pcb.get("state") == "passed" else "warn",
+                      f"{pcb.get('state')} · {pcb.get('totalCount', 0)} violation(s)"))
+    routing = artifacts.get("routing") or {}
+    if routing:
+        print(ui.task_row("auto-route", "ok" if routing.get("success") else "warn",
+                          f"{routing.get('successNetsCount', 0)}/{routing.get('totalNetsCount', 0)} nets"))
+    for error in artifacts.get("errors") or []:
+        print(ui.warn(error))
+
+
+def cmd_jlc(args: argparse.Namespace) -> int:
+    from .jlc import JlcError, search_docs, sync_docs, project_index
+
+    command = args.jlc_command
+    try:
+        if command == "doctor":
+            client = _jlc(args)
+            value = {"binary": str(client.binary), "version": client.version(), "doctor": client.doctor(),
+                     "mode": client.mode(), "sessions": client.sessions()}
+            if _is_json(args):
+                _dump(value)
+            else:
+                print(ui.section("嘉立创 EDA / EasyEDA Pro integration"))
+                print(ui.kv("binary", value["binary"], key_width=10))
+                print(ui.kv("version", value["version"], key_width=10))
+                print(ui.kv("endpoint", value["doctor"].get("endpoint") or "-", key_width=10))
+                print(ui.kv("connected", value["doctor"].get("connected"), key_width=10))
+                print(ui.kv("mode", value["mode"], key_width=10))
+                print(ui.kv("sessions", len(value["sessions"]), key_width=10))
+                for session in value["sessions"][:8]:
+                    print(ui.style(f"  {session.get('sessionId')}  {session.get('status')}  "
+                                   f"{session.get('path') or '-'}", "muted"))
+            return EXIT_OK
+        if command == "sessions":
+            value = _jlc(args).sessions()
+            if _is_json(args):
+                _dump({"ok": True, "sessions": value})
+            else:
+                print(ui.table(["SESSION", "STATUS", "HEADLESS", "PATH"],
+                               [[item.get("sessionId"), item.get("status"), item.get("headless"),
+                                 item.get("path")] for item in value]))
+            return EXIT_OK
+        if command == "close":
+            if not args.session:
+                ui.error("--session is required")
+                return EXIT_ERROR
+            value = _jlc(args).close(args.session, destroy=bool(args.destroy))
+            _emit(args, value, _localized(value, _lang(args)) or "session closed")
+            return EXIT_OK
+        if command == "open":
+            session = _jlc(args).open_project(args.project, headless=not bool(args.visible))
+            payload = {"ok": True, "session": session, "project": args.project}
+            if _is_json(args):
+                _dump(payload)
+            else:
+                print(ui.ok(f"opened {args.project}"))
+                print(ui.kv("session", session, key_width=10))
+                print(ui.hint("use `hw-audit jlc build` to import, check, export and generate 3D"))
+            if args.close:
+                _jlc(args).close(session, destroy=True)
+            return EXIT_OK
+        if command == "build":
+            payload = _jlc(args).build(args.project, headless=not bool(args.visible),
+                                       keep=bool(args.keep), out_dir=args.out,
+                                       purchase=bool(args.purchase),
+                                       route=not bool(getattr(args, "no_route", False)))
+            if _is_json(args):
+                _dump(payload)
+            else:
+                _render_jlc_build(payload)
+            return EXIT_OK if payload.get("ok") else EXIT_FINDINGS
+        if command in ("3d", "preview"):
+            payload = _jlc(args).build(args.project, headless=True, keep=False, out_dir=args.out)
+            if _is_json(args):
+                _dump(payload)
+                return EXIT_OK if payload.get("ok") else EXIT_FINDINGS
+            _render_jlc_build(payload)
+            image = (payload.get("artifacts") or {}).get("preview_3d")
+            if image and Path(image).is_file():
+                print(ui.ok(f"3D preview: {image}"))
+                if args.open:
+                    try:
+                        os.startfile(image)  # type: ignore[attr-defined]
+                    except Exception:  # noqa: BLE001
+                        pass
+            return EXIT_OK if payload.get("ok") else EXIT_FINDINGS
+        if command == "purchase":
+            root = project_index(args.project).parent
+            order_file = root / ".hw-audit" / "jlc" / "order-url.txt"
+            url = order_file.read_text(encoding="utf-8").strip() if order_file.is_file() else ""
+            if not url:
+                payload = _jlc(args).build(args.project, headless=True, keep=False, out_dir=args.out)
+                url = (payload.get("artifacts") or {}).get("order_url") or ""
+            if not url:
+                ui.error("no component order URL; the project needs a BOM/order check in JLCEDA")
+                return EXIT_ERROR
+            print(ui.ok(f"component order / 元件购买: {url}"))
+            if not args.no_open:
+                import webbrowser
+
+                webbrowser.open(url)
+            return EXIT_OK
+        if command == "docs":
+            if args.jlc_docs_command == "sync":
+                if args.full:
+                    ui.warn("--full queries every type through the client and can take several minutes; "
+                            "surfaces alone already cache all type names")
+                value = sync_docs(args.workspace, full=bool(args.full), limit=args.limit, client=_jlc(args))
+                if _is_json(args):
+                    _dump(value)
+                else:
+                    print(ui.ok(f"API types: {value['apiTypes']} · format types: {value['formatTypes']} · "
+                                f"details cached: {value['details']}"))
+                    print(ui.kv("cache", value["directory"], key_width=8))
+                    if value.get("truncated"):
+                        print(ui.hint("surface names are complete; use `--limit N` to cache more type details, "
+                                      "or `jlc docs show <Type>` on demand"))
+                    for error in value.get("errors") or []:
+                        print(ui.warn(error))
+                return EXIT_OK
+            if args.jlc_docs_command == "search":
+                value = search_docs(args.query, args.workspace, limit=args.limit, client=_jlc(args))
+                if _is_json(args):
+                    _dump(value)
+                else:
+                    print(ui.section(f"JLC docs · {args.query}"))
+                    for item in value.get("results") or []:
+                        print(f"  {ui.style(item.get('kind'), 'accent'):<8} {item.get('name'):<34} "
+                              f"{ui.style(item.get('comment') or '', 'muted')}")
+                return EXIT_OK
+            if args.jlc_docs_command == "show":
+                client = _jlc(args)
+                value = client.doc_api(class_name=args.name) if args.kind == "api" else client.doc_format(
+                    class_name=args.name)
+                if _is_json(args):
+                    _dump(value)
+                else:
+                    print(json.dumps(value, ensure_ascii=False, indent=2))
+                return EXIT_OK
+            if args.jlc_docs_command == "open":
+                import webbrowser
+
+                webbrowser.open("https://prodocs.lceda.cn/api/reference/pro-api.html")
+                return EXIT_OK
+        if command == "sources":
+            sources = [
+                {"name": "EasyEDA Pro docs", "url": "https://prodocs.lceda.cn/"},
+                {"name": "Editor API reference", "url": "https://prodocs.lceda.cn/api/reference/pro-api.html"},
+                {"name": "Official eprj3 format", "url": "https://github.com/easyeda/easyeda-eprj3-format"},
+                {"name": "Format skill", "url": "https://github.com/easyeda/easyeda-format-skill"},
+                {"name": "eprj3 authoring skill", "url": "https://github.com/easyeda/easyeda-eprj3-skill"},
+                {"name": "Open-source hardware search", "url": "https://github.com/search?q=easyeda+OR+lceda+OR+jlcpcb&type=repositories"},
+            ]
+            if _is_json(args):
+                _dump({"ok": True, "sources": sources})
+            else:
+                print(ui.section("JLC / EasyEDA sources"))
+                for item in sources:
+                    print(f"  {ui.pad(item['name'], 28)} {item['url']}")
+                print(ui.hint("use `hw-audit jlc github <query>` for a live all-time GitHub search"))
+            return EXIT_OK
+        if command == "github":
+            import urllib.parse
+            import urllib.request
+
+            query = args.query
+            params = urllib.parse.urlencode({"q": query, "sort": args.sort, "order": "desc",
+                                             "per_page": max(1, min(args.limit, 100))})
+            request = urllib.request.Request(f"https://api.github.com/search/repositories?{params}",
+                                             headers={"Accept": "application/vnd.github+json",
+                                                      "User-Agent": "hw-audit/1.0"})
+            token = os.environ.get("GITHUB_TOKEN")
+            if token:
+                request.add_header("Authorization", f"Bearer {token}")
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    data = json.loads(response.read().decode("utf-8"))
+            except Exception as exc:  # noqa: BLE001
+                ui.error(f"GitHub search failed: {exc}")
+                return EXIT_BRIDGE
+            items = [{"name": item.get("full_name"), "url": item.get("html_url"),
+                      "description": item.get("description"), "stars": item.get("stargazers_count"),
+                      "updated": item.get("updated_at")} for item in (data.get("items") or [])]
+            if _is_json(args):
+                _dump({"ok": True, "query": query, "total": data.get("total_count"), "items": items})
+            else:
+                print(ui.section(f"GitHub · {query} · {data.get('total_count', 0)} results"))
+                print(ui.table(["REPO", "STARS", "UPDATED", "DESCRIPTION"],
+                               [[item["name"], item["stars"], item["updated"], item["description"] or ""]
+                                for item in items]))
+            return EXIT_OK
+        if command == "api":
+            if not args.confirm:
+                ui.warn("arbitrary API calls are write-capable; add --confirm")
+                return EXIT_OK
+            client = _jlc(args)
+            session = args.session or next((item.get("sessionId") for item in client.sessions()
+                                            if item.get("status") == "alive"), "")
+            if not session:
+                ui.error("no live session; run `hw-audit jlc open <project>` first")
+                return EXIT_BRIDGE
+            value = client.call(session, args.class_name, args.method, args.args or [])
+            if _is_json(args):
+                _dump({"ok": True, "value": value})
+            else:
+                print(json.dumps(value, ensure_ascii=False, indent=2))
+            return EXIT_OK
+        if command == "cli":
+            import subprocess
+
+            client = _jlc(args)
+            command_args = [str(client.binary), *list(args.cli_args or [])]
+            completed = subprocess.run(command_args, cwd=str(Path.cwd()), capture_output=True, text=True,
+                                       encoding="utf-8", errors="replace")
+            sys.stdout.write(completed.stdout or "")
+            sys.stderr.write(completed.stderr or "")
+            return int(completed.returncode)
+        if command == "mcp":
+            import subprocess
+
+            client = _jlc(args)
+            return int(subprocess.call([str(client.binary), "--mcp", "stdio"]))
+    except JlcError as exc:
+        if _is_json(args):
+            _dump({"ok": False, "error": exc.to_dict()})
+        else:
+            ui.error(f"{exc.code}: {exc.message}")
+        return EXIT_BRIDGE
+    except (ValueError, OSError) as exc:
+        ui.error(str(exc))
+        return EXIT_ERROR
+    ui.error(f"unknown jlc command {command}")
+    return EXIT_ERROR
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    from .mcp import serve
+
+    return serve(args.workspace, lang=_lang(args), project=args.project, bom=args.bom, source=args.source)
+
+
+def cmd_engine(args: argparse.Namespace) -> int:
+    from .circuits.engines import generate_from_request, list_engines
+
+    if args.engine_command == "list":
+        engines = list_engines()
+        if _is_json(args):
+            _dump({"ok": True, "engines": engines})
+        else:
+            print(ui.section("Circuit engines"))
+            print(ui.table(["ID", "CLASS", "TITLE", "DESCRIPTION"],
+                           [[item["id"], item["category"], item["title"].get(_lang(args)) or item["title"].get("en"),
+                             item["description"].get(_lang(args)) or item["description"].get("en")]
+                            for item in engines],
+                           aligns=["left", "left", "left", "left"],
+                           styles=["accent", "muted", "ink", "muted"]))
+        return EXIT_OK
+    if args.engine_command == "generate":
+        text = (args.text or " ".join(args.parts or [])).strip()
+        if not text:
+            ui.error("provide a circuit request, e.g. `engine generate \"5V RC low-pass\"`")
+            return EXIT_ERROR
+        llm = _llm(args) if args.ai else None
+        try:
+            result = generate_from_request(text, workspace=args.workspace, engine=args.engine,
+                                           out=args.out, overwrite=bool(args.overwrite), llm=llm,
+                                           open_after=bool(args.open))
+        except (ValueError, OSError) as exc:
+            ui.error(str(exc))
+            return EXIT_ERROR
+        if args.build:
+            from .jlc import JlcClient
+
+            payload = JlcClient(timeout=180).build((result.get("project") or {}).get("project") or args.out,
+                                                   headless=True, keep=False, purchase=bool(args.purchase))
+            result["jlc"] = payload
+            if _is_json(args):
+                _dump(result)
+            else:
+                print()
+                print(ui.section(f"Circuit engine · {result.get('engine')}"))
+                print(ui.kv("selection", (result.get("selection") or {}).get("method"), key_width=10))
+                print(ui.kv("project", (result.get("project") or {}).get("project"), key_width=10))
+                _render_jlc_build(payload)
+            return EXIT_OK if payload.get("ok") else EXIT_FINDINGS
+        if _is_json(args):
+            _dump(result)
+        else:
+            print()
+            print(ui.section(f"Circuit engine · {result.get('engine')}"))
+            print(ui.kv("selection", (result.get("selection") or {}).get("method"), key_width=10))
+            print(ui.kv("project", (result.get("project") or {}).get("project"), key_width=10))
+            print(ui.kv("schematic", (result.get("project") or {}).get("schematic"), key_width=10))
+            if result.get("analysis"):
+                print(ui.kv("analysis", json.dumps(result["analysis"], ensure_ascii=False), key_width=10))
+            print(ui.hint("next: `hw-audit jlc build <project>` for real DRC/3D/BOM/order"))
+        return EXIT_OK
+    ui.error(f"unknown engine command {args.engine_command}")
+    return EXIT_ERROR
+
+
+def cmd_taxonomy(args: argparse.Namespace) -> int:
+    from .taxonomy import search, summary
+
+    payload = summary()
+    if args.query:
+        payload["matches"] = search(args.query)
+    if _is_json(args):
+        _dump(payload)
+        return EXIT_OK
+    print(ui.section("Circuit & chip taxonomy"))
+    for group in ("signal", "function", "integration", "process", "application"):
+        print()
+        print(ui.style(group, "accent", bold=True))
+        value = payload[group]
+        if isinstance(value, dict):
+            for key, text in value.items():
+                print(f"  {ui.pad(key, 20)} {text}")
+        else:
+            print("  " + " · ".join(str(item) for item in value))
+    print()
+    print(ui.style("chips", "accent", bold=True))
+    for group, values in payload["chips"].items():
+        print(f"  {ui.pad(group, 20)} {', '.join(values)}")
+    print()
+    print(ui.hint(payload["principle"]["en"]))
+    print(ui.hint("engines: " + ", ".join(f"{key}={value}" for key, value in payload["engines"].items())))
+    if payload.get("matches"):
+        print()
+        print(ui.section(f"Search · {args.query}"))
+        for item in payload["matches"][:40]:
+            print(f"  {item['group']}/{item['key']}: {item['value']}")
+    return EXIT_OK
+
+
+def cmd_opencode(args: argparse.Namespace) -> int:
+    from .opencode import build_config, launch, mcp_list, write_config
+
+    workspace = Path(args.workspace).expanduser().resolve()
+    if args.mcp_list:
+        value = mcp_list(workspace)
+        if _is_json(args):
+            _dump(value)
+        else:
+            print(value.get("stdout") or value.get("error") or "")
+        return EXIT_OK if value.get("ok") else EXIT_BRIDGE
+    info = write_config(workspace, lang=_lang(args))
+    if args.config:
+        if _is_json(args):
+            _dump({"ok": True, "config": build_config(workspace, lang=_lang(args)), "paths": info})
+        else:
+            print(ui.section("OpenCode configuration"))
+            print(ui.kv("config", info["config"], key_width=10))
+            print(ui.kv("agents", info["agents"], key_width=10))
+            print(ui.kv("mcp", ", ".join(info["mcp"]), key_width=10))
+            print(ui.kv("model", info.get("model") or "not configured", key_width=10))
+            print(ui.hint("configure a provider with `hw-audit model setup`, then run `hw-audit opencode`"))
+        return EXIT_OK
+    if not sys.stdin.isatty() and not args.run:
+        ui.warn("OpenCode TUI needs an interactive terminal; use --run \"...\" for one message")
+        return EXIT_OK
+    value = launch(workspace, message=args.run, model=args.model, auto=bool(args.auto),
+                   pure=bool(args.pure))
+    if _is_json(args):
+        _dump(value)
+    elif not value.get("ok"):
+        ui.error(str(value.get("error") or f"OpenCode exited {value.get('exitCode')}"))
+    return EXIT_OK if value.get("ok") else EXIT_BRIDGE
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# parser
+# ---------------------------------------------------------------------------------------------------------------
+def _add_common(parser: argparse.ArgumentParser, *, project: bool = False, bom: bool = False) -> None:
+    parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    parser.add_argument("--format", choices=["text", "json"], default=None,
+                        help="output format (alias for --json)")
+    parser.add_argument("--lang", choices=["zh", "en", "auto"], default=os.environ.get("HW_AUDIT_LANG", "auto"))
+    parser.add_argument("--timeout", type=float, default=20.0, help="bridge request timeout in seconds")
+    parser.add_argument("--no-color", action="store_true", help="disable ANSI colour")
+    if project:
+        parser.add_argument("project", nargs="?", help="project folder / .eprj3 archive (default: live/auto)")
+    if bom:
+        parser.add_argument("--bom", help="BOM CSV path")
+
+
+def _add_audit_common(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    parser.add_argument("--fail-on", choices=["error", "warning", "info", "none"], default="error")
+    parser.add_argument("--out", help="also write the JSON report to this path")
+    parser.add_argument("--report-dir", help="directory for timestamped reports and latest.json")
+    parser.add_argument("--no-persist", action="store_true", help="do not write the default report files")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="hw-audit", description="Bilingual EasyEDA Pro design-intent agent.")
+    parser.add_argument("--version", action="version", version=f"hw-audit {__version__}")
+    parser.add_argument("--no-color", action="store_true", help=argparse.SUPPRESS)
+    sub = parser.add_subparsers(dest="command", required=False)
+
+    bridge = sub.add_parser("bridge", help="Bridge Server discovery and health")
+    bridge_sub = bridge.add_subparsers(dest="bridge_command", required=True)
+    for name in ("status", "ping", "preflight", "capabilities"):
+        node = bridge_sub.add_parser(name)
+        _add_common(node)
+    bridge.set_defaults(func=cmd_bridge)
+
+    catalog = sub.add_parser("catalog", help="Library search and device copy")
+    catalog_sub = catalog.add_subparsers(dest="catalog_command", required=True)
+    search = catalog_sub.add_parser("search")
+    _add_common(search)
+    search.add_argument("keyword", nargs="?", default="")
+    search.add_argument("--package", default="")
+    search.add_argument("--in-stock", action="store_true")
+    search.add_argument("--page", type=int, default=1)
+    search.add_argument("--per-page", type=int, default=50)
+    copy = catalog_sub.add_parser("copy-cbb")
+    _add_common(copy)
+    copy.add_argument("--device-uuid", required=True)
+    copy.add_argument("--library-uuid", required=True)
+    copy.add_argument("--target-library-uuid", required=True)
+    copy.add_argument("--name", default="")
+    copy.add_argument("--classification", action="append", default=[])
+    copy.add_argument("--confirm", action="store_true", help="actually perform the copy")
+    catalog.set_defaults(func=cmd_catalog)
+
+    for name, mode, help_text in (("scan", "scan", "Schematic structure audit"),
+                                  ("crosscheck", "crosscheck", "Schematic/PCB/BOM/variant cross-check")):
+        node = sub.add_parser(name, help=help_text)
+        _add_common(node, project=True, bom=True)
+        _add_audit_common(node)
+        node.add_argument("--explain", action="store_true", help="attach LLM explanations when configured")
+        node.set_defaults(func=lambda args, _mode=mode: cmd_audit(args, _mode))
+
+    draw = sub.add_parser("draw", help="Draw a declarative schematic plan")
+    _add_common(draw)
+    draw.add_argument("plan", help="plan JSON file")
+    draw.add_argument("--confirm", action="store_true")
+    draw.add_argument("--journal", help="transaction journal path")
+    draw.set_defaults(func=cmd_draw)
+
+    route = sub.add_parser("route", help="PCB auto-routing")
+    _add_common(route)
+    route.add_argument("--nets", help="comma-separated net names (default: all)")
+    route.add_argument("--layers", help="comma-separated layer numbers")
+    route.add_argument("--confirm", action="store_true", help="run the irreversible router")
+    route.add_argument("--journal", help="transaction journal path")
+    route.set_defaults(func=cmd_route)
+
+    drc = sub.add_parser("drc", help="Inspect DRC and conservatively repair track widths (live)")
+    _add_common(drc)
+    drc.add_argument("--repair", action="store_true", help="plan conservative repairs for width violations")
+    drc.add_argument("--confirm", action="store_true", help="write and verify the planned repairs")
+    drc.add_argument("--dry-run", action="store_true", help="explicitly force a dry run (the default)")
+    drc.add_argument("--journal", help="transaction journal path")
+    drc.set_defaults(func=cmd_drc)
+
+    repair = sub.add_parser("repair", help="Apply a repair for one finding")
+    _add_common(repair, project=True, bom=True)
+    repair.add_argument("--finding", required=True, help="finding id from a report")
+    repair.add_argument("--option", help="repair direction id")
+    repair.add_argument("--channel", choices=["file", "live"])
+    repair.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    repair.add_argument("--mode", choices=["scan", "crosscheck"], default="crosscheck")
+    repair.add_argument("--journal", help="transaction journal path")
+    repair.add_argument("--report", help="use a finding from this JSON report instead of re-running the audit")
+    repair.add_argument("--dry-run", action="store_true", help="explicitly force a dry run (the default)")
+    repair.add_argument("--confirm", action="store_true", help="actually write and verify the repair")
+    repair.set_defaults(func=cmd_repair)
+
+    panel = sub.add_parser("panel", help="Write a self-contained HTML audit panel")
+    _add_common(panel, project=True, bom=True)
+    panel.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    panel.add_argument("--mode", choices=["scan", "crosscheck"], default="crosscheck")
+    panel.add_argument("--out", default="hw-audit-panel.html")
+    panel.add_argument("--open", action="store_true", help="open the local HTML in a browser")
+    panel.add_argument("--eda-html", help="extension-served HTML name to open inside the EDA client")
+    panel.add_argument("--confirm", action="store_true", help="confirm opening the EDA iframe")
+    panel.set_defaults(func=cmd_panel)
+
+    led = sub.add_parser("led", help="Generate an EasyEDA Pro LED circuit project (schematic + PCB + BOM)")
+    _add_common(led)
+    led.add_argument("parts", nargs="*", help="request text, e.g. 5V 红色 LED 10mA 3个 并联")
+    led.add_argument("--text", help="request text (alternative to the positional argument)")
+    led.add_argument("--supply", type=float, help="supply voltage in V (default 5)")
+    led.add_argument("--color", choices=sorted(led_circuit.COLORS), help="LED colour")
+    led.add_argument("--current", type=float, help="target current in A (e.g. 0.01)")
+    led.add_argument("--count", type=int, help="number of LEDs")
+    led.add_argument("--topology", choices=list(led_circuit.TOPOLOGIES), help="auto / simple / series / parallel")
+    led.add_argument("--package", choices=["0402", "0603", "0805", "1206"], help="LED and resistor package")
+    led.add_argument("--title", help="project title")
+    led.add_argument("--out", default="projects", help="parent output directory (default: projects)")
+    led.add_argument("--here", action="store_true", help="write into the current directory")
+    led.add_argument("--overwrite", action="store_true", help="replace an existing generated project")
+    led.add_argument("--open", action="store_true", help="open the generated project in EasyEDA Pro / JLCEDA")
+    led.add_argument("--check", action="store_true", help="run check-all on the generated project")
+    led.add_argument("--ai", action="store_true", help="use the configured agent model to extract parameters")
+    led.set_defaults(func=cmd_led)
+
+    model = sub.add_parser("model", help="Configure the AI model framework (providers, models, routes)")
+    model_sub = model.add_subparsers(dest="model_command", required=True)
+    for name in ("list", "status"):
+        node = model_sub.add_parser(name)
+        _add_common(node)
+        node.add_argument("--workspace", default=".")
+    setup = model_sub.add_parser("setup")
+    _add_common(setup)
+    setup.add_argument("--workspace", default=".")
+    setup.add_argument("--provider")
+    setup.add_argument("--model")
+    setup.add_argument("--api-key", help="API key (avoid shell history; blank prompts)")
+    setup.add_argument("--base-url")
+    setup.add_argument("--structured", choices=["json_object", "json_schema"])
+    setup.add_argument("--no-activate", action="store_true")
+    setup.add_argument("--no-save-key", action="store_true", help="do not persist the key on disk")
+    setup.add_argument("--no-test", action="store_true")
+    use = model_sub.add_parser("use")
+    _add_common(use)
+    use.add_argument("provider")
+    use.add_argument("--workspace", default=".")
+    remove = model_sub.add_parser("remove")
+    _add_common(remove)
+    remove.add_argument("provider")
+    remove.add_argument("--workspace", default=".")
+    test = model_sub.add_parser("test")
+    _add_common(test)
+    test.add_argument("provider", nargs="?")
+    test.add_argument("--workspace", default=".")
+    env = model_sub.add_parser("env")
+    _add_common(env)
+    env.add_argument("--workspace", default=".")
+    env.add_argument("--shell", default="powershell")
+    env.add_argument("--show-secret", action="store_true")
+    model.set_defaults(func=cmd_model)
+
+    check = sub.add_parser("check", help="Check everything: environment, model, bridge, project, audit, circuit")
+    _add_common(check, project=True)
+    check.add_argument("--bom")
+    check.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    check.add_argument("--workspace", default=".")
+    check.add_argument("--drc", action="store_true", help="also query live DRC")
+    check.add_argument("--fix", action="store_true", help="show a batch repair plan when findings exist")
+    check.add_argument("--confirm", action="store_true", help="with --fix, execute the plan")
+    check.set_defaults(func=cmd_check)
+
+    fix = sub.add_parser("fix", help="Plan or apply all safe automatic repairs (dry-run by default)")
+    _add_common(fix, project=True, bom=True)
+    fix.add_argument("--source", choices=["auto", "file", "live"], default="file")
+    fix.add_argument("--workspace", default=".")
+    fix.add_argument("--confirm", action="store_true")
+    fix.add_argument("--dry-run", action="store_true", help="explicitly force a dry run (the default)")
+    fix.add_argument("--journal", help="transaction journal path")
+    fix.add_argument("--max-findings", type=int, default=100)
+    fix.set_defaults(func=cmd_fix)
+
+    inspect = sub.add_parser("inspect", help="Inspect a dragged project and optionally run check-all")
+    _add_common(inspect)
+    inspect.add_argument("path")
+    inspect.add_argument("--bom")
+    inspect.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    inspect.add_argument("--check", action="store_true")
+    inspect.set_defaults(func=cmd_inspect)
+
+    graph = sub.add_parser("graph", help="Render the component/net graph in the terminal")
+    _add_common(graph, project=True)
+    graph.add_argument("--bom")
+    graph.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    graph.add_argument("--workspace", default=".")
+    graph.add_argument("--out", help="write graph JSON")
+    graph.set_defaults(func=cmd_graph)
+
+    netlist = sub.add_parser("netlist", help="Export the schematic netlist")
+    _add_common(netlist, project=True)
+    netlist.add_argument("--bom")
+    netlist.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    netlist.add_argument("--workspace", default=".")
+    netlist.add_argument("--out", default="netlist.json")
+    netlist.set_defaults(func=cmd_netlist)
+
+    bom = sub.add_parser("bom", help="Export a normalized BOM CSV")
+    _add_common(bom, project=True, bom=True)
+    bom.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    bom.add_argument("--workspace", default=".")
+    bom.add_argument("--out", default="bom-export.csv")
+    bom.set_defaults(func=cmd_bom)
+
+    studio = sub.add_parser("studio", help="Full-screen terminal workbench (no web IDE)")
+    _add_common(studio)
+    studio.add_argument("workspace", nargs="?", default=".")
+    studio.add_argument("--workspace", dest="workspace_opt", default=None, help="workspace override")
+    studio.set_defaults(func=cmd_studio)
+
+    shell = sub.add_parser("shell", help="Interactive terminal shell with all IDE features")
+    _add_common(shell)
+    shell.add_argument("workspace", nargs="?", default=".")
+    shell.add_argument("--project")
+    shell.add_argument("--bom")
+    shell.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    shell.set_defaults(func=cmd_shell)
+
+    jlc = sub.add_parser("jlc", help="嘉立创 EDA / EasyEDA Pro CLI: open, build, DRC, 3D, docs, raw API")
+    jlc_sub = jlc.add_subparsers(dest="jlc_command", required=True)
+    for name in ("doctor", "sessions"):
+        node = jlc_sub.add_parser(name)
+        _add_common(node)
+    close = jlc_sub.add_parser("close")
+    _add_common(close)
+    close.add_argument("--session", required=True)
+    close.add_argument("--destroy", action="store_true")
+    jopen = jlc_sub.add_parser("open")
+    _add_common(jopen)
+    jopen.add_argument("project")
+    jopen.add_argument("--visible", action="store_true", help="show the editor window")
+    jopen.add_argument("--close", action="store_true")
+    jbuild = jlc_sub.add_parser("build")
+    _add_common(jbuild)
+    jbuild.add_argument("project")
+    jbuild.add_argument("--visible", action="store_true")
+    jbuild.add_argument("--keep", action="store_true", help="keep the editor session open")
+    jbuild.add_argument("--purchase", action="store_true", help="open the component order URL")
+    jbuild.add_argument("--out", help="artifact directory (default: <project>/.hw-audit/jlc)")
+    jbuild.add_argument("--no-route", action="store_true", help="skip the official auto-router")
+    j3d = jlc_sub.add_parser("3d")
+    _add_common(j3d)
+    j3d.add_argument("project")
+    j3d.add_argument("--open", action="store_true", help="open the 3D preview PNG")
+    j3d.add_argument("--out")
+    jpurchase = jlc_sub.add_parser("purchase")
+    _add_common(jpurchase)
+    jpurchase.add_argument("project")
+    jpurchase.add_argument("--out")
+    jpurchase.add_argument("--no-open", action="store_true")
+    jsources = jlc_sub.add_parser("sources")
+    _add_common(jsources)
+    jgithub = jlc_sub.add_parser("github")
+    _add_common(jgithub)
+    jgithub.add_argument("query")
+    jgithub.add_argument("--sort", choices=["updated", "stars", "forks"], default="updated")
+    jgithub.add_argument("--limit", type=int, default=20)
+    jdocs = jlc_sub.add_parser("docs")
+    _add_common(jdocs)
+    jdocs_sub = jdocs.add_subparsers(dest="jlc_docs_command", required=True)
+    jsync = jdocs_sub.add_parser("sync")
+    _add_common(jsync)
+    jsync.add_argument("--workspace", default=".")
+    jsync.add_argument("--full", action="store_true", help="cache every class/type detail (slow)")
+    jsync.add_argument("--limit", type=int)
+    jsearch = jdocs_sub.add_parser("search")
+    _add_common(jsearch)
+    jsearch.add_argument("query")
+    jsearch.add_argument("--workspace", default=".")
+    jsearch.add_argument("--limit", type=int, default=20)
+    jshow = jdocs_sub.add_parser("show")
+    _add_common(jshow)
+    jshow.add_argument("name")
+    jshow.add_argument("--kind", choices=["api", "format"], default="api")
+    jopen_docs = jdocs_sub.add_parser("open")
+    _add_common(jopen_docs)
+    japi = jlc_sub.add_parser("api")
+    _add_common(japi)
+    japi.add_argument("--session")
+    japi.add_argument("--class-name", dest="class_name", required=True)
+    japi.add_argument("--method", required=True)
+    japi.add_argument("--args", type=json.loads, default=[])
+    japi.add_argument("--confirm", action="store_true")
+    jcli = jlc_sub.add_parser("cli")
+    _add_common(jcli)
+    jcli.add_argument("cli_args", nargs=argparse.REMAINDER)
+    jmcp = jlc_sub.add_parser("mcp")
+    _add_common(jmcp)
+    jlc.set_defaults(func=cmd_jlc)
+
+    mcp = sub.add_parser("mcp", help="Run the hw-audit MCP stdio server (for OpenCode/Claude/Cursor)")
+    _add_common(mcp)
+    mcp.add_argument("--workspace", default=".")
+    mcp.add_argument("--project")
+    mcp.add_argument("--bom")
+    mcp.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    mcp.set_defaults(func=cmd_mcp)
+
+    engine = sub.add_parser("engine", help="Analog / digital / mixed-signal circuit engines")
+    engine_sub = engine.add_subparsers(dest="engine_command", required=True)
+    elist = engine_sub.add_parser("list")
+    _add_common(elist)
+    egen = engine_sub.add_parser("generate")
+    _add_common(egen)
+    egen.add_argument("parts", nargs="*")
+    egen.add_argument("--text")
+    egen.add_argument("--engine")
+    egen.add_argument("--out", default="projects")
+    egen.add_argument("--workspace", default=".")
+    egen.add_argument("--overwrite", action="store_true")
+    egen.add_argument("--ai", action="store_true")
+    egen.add_argument("--open", action="store_true")
+    egen.add_argument("--build", action="store_true", help="run the real JLCEDA build pipeline")
+    egen.add_argument("--purchase", action="store_true")
+    engine.set_defaults(func=cmd_engine)
+
+    taxonomy = sub.add_parser("taxonomy", help="Circuit/chip taxonomy and engine coverage")
+    _add_common(taxonomy)
+    taxonomy.add_argument("--query", help="search the taxonomy")
+    taxonomy.set_defaults(func=cmd_taxonomy)
+
+    opencode = sub.add_parser("opencode", help="Configure/launch the open-source OpenCode agent UI")
+    _add_common(opencode)
+    opencode.add_argument("workspace", nargs="?", default=".")
+    opencode.add_argument("--config", action="store_true", help="write and print the configuration only")
+    opencode.add_argument("--run", help="run one message instead of the TUI")
+    opencode.add_argument("--model", help="provider/model override")
+    opencode.add_argument("--auto", action="store_true", help="auto-approve non-denied permissions")
+    opencode.add_argument("--pure", action="store_true", help="disable external plugins")
+    opencode.add_argument("--mcp-list", action="store_true", help="ask OpenCode to list MCP servers")
+    opencode.set_defaults(func=cmd_opencode)
+
+    tools = sub.add_parser("tools", help="List or run registered tools")
+    tools_sub = tools.add_subparsers(dest="tools_command", required=True)
+    tools_list = tools_sub.add_parser("list")
+    _add_common(tools_list)
+    tools_run = tools_sub.add_parser("run")
+    _add_common(tools_run)
+    tools_run.add_argument("name")
+    tools_run.add_argument("--args", type=json.loads, default={})
+    tools_run.add_argument("--workspace", default=".")
+    tools_run.add_argument("--project")
+    tools_run.add_argument("--bom")
+    tools_run.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    tools_run.add_argument("--explain", action="store_true")
+    tools_run.add_argument("--confirm", action="store_true")
+    tools.set_defaults(func=cmd_tools)
+
+    calc = sub.add_parser("calc", help="Electronics calculators and value parsing")
+    calc_sub = calc.add_subparsers(dest="calc_command", required=True)
+    calc_run = calc_sub.add_parser("run")
+    _add_common(calc_run)
+    calc_run.add_argument("name")
+    calc_run.add_argument("--args", type=json.loads, default={})
+    calc_parse = calc_sub.add_parser("parse")
+    _add_common(calc_parse)
+    calc_parse.add_argument("text")
+    calc_parse.add_argument("--kind", default="resistance")
+    calc.set_defaults(func=cmd_calc)
+
+    doctor = sub.add_parser("doctor", help="Environment / bridge / locale health")
+    _add_common(doctor)
+    doctor.add_argument("workspace", nargs="?", default=".")
+    doctor.set_defaults(func=cmd_doctor)
+
+    chat = sub.add_parser("chat", help="Ask the offline/LLM agent one question")
+    _add_common(chat)
+    chat.add_argument("message")
+    chat.add_argument("--workspace", default=".")
+    chat.add_argument("--project")
+    chat.add_argument("--bom")
+    chat.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    chat.set_defaults(func=cmd_chat)
+
+    knowledge = sub.add_parser("knowledge", help="Component/knowledge index (SQLite FTS5)")
+    knowledge_sub = knowledge.add_subparsers(dest="knowledge_command", required=True)
+    for name in ("init", "stats", "seed"):
+        node = knowledge_sub.add_parser(name)
+        _add_common(node)
+        node.add_argument("--db")
+        node.add_argument("--workspace", default=".")
+    search = knowledge_sub.add_parser("search")
+    _add_common(search)
+    search.add_argument("query")
+    search.add_argument("--kind", choices=["all", "components", "knowledge"], default="all")
+    search.add_argument("--limit", type=int, default=10)
+    search.add_argument("--db")
+    search.add_argument("--workspace", default=".")
+    imp = knowledge_sub.add_parser("import")
+    _add_common(imp)
+    imp.add_argument("path")
+    imp.add_argument("--kind", choices=["components", "docs", "bom", "openlib"], default="docs")
+    imp.add_argument("--source")
+    imp.add_argument("--doc-kind", default="note")
+    imp.add_argument("--license")
+    imp.add_argument("--url")
+    imp.add_argument("--db")
+    imp.add_argument("--workspace", default=".")
+    sync = knowledge_sub.add_parser("sync")
+    _add_common(sync)
+    sync.add_argument("--query", action="append", default=[])
+    sync.add_argument("--lcsc", action="append", default=[])
+    sync.add_argument("--bom")
+    sync.add_argument("--per-page", type=int, default=30)
+    sync.add_argument("--db")
+    sync.add_argument("--workspace", default=".")
+    knowledge.set_defaults(func=cmd_knowledge)
+
+    design = sub.add_parser("design", help="Generate a block-level design plan from one sentence")
+    _add_common(design)
+    design.add_argument("parts", nargs="*", help="requirement text")
+    design.add_argument("--text", help="requirement text (alternative to the positional argument)")
+    design.add_argument("--out", help="write the design plan JSON here")
+    design.add_argument("--db")
+    design.add_argument("--workspace", default=".")
+    design.set_defaults(func=cmd_design)
+
+    troubleshoot = sub.add_parser("troubleshoot", help="Rank findings and attach engineering guidance")
+    _add_common(troubleshoot, project=True, bom=True)
+    troubleshoot.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    troubleshoot.add_argument("--limit", type=int, default=12)
+    troubleshoot.add_argument("--drc", action="store_true", help="also run live DRC when available")
+    troubleshoot.add_argument("--out", help="write the troubleshooting JSON here")
+    troubleshoot.add_argument("--db")
+    troubleshoot.set_defaults(func=cmd_troubleshoot)
+
+    agent = sub.add_parser("agent", help="Run the guarded agent kernel (one-shot or interactive)")
+    _add_common(agent)
+    agent.add_argument("message", nargs="?", help="one-shot message; omit for interactive mode")
+    agent.add_argument("--workspace", default=".")
+    agent.add_argument("--project")
+    agent.add_argument("--bom")
+    agent.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    agent.add_argument("--session", help="persist this session under .hw-audit/agent-sessions")
+    agent.add_argument("--offline", action="store_true", help="use only the deterministic router")
+    agent.add_argument("--max-steps", type=int, default=6)
+    agent.set_defaults(func=cmd_agent)
+
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    raw = list(sys.argv[1:] if argv is None else argv)
+    # Windows drag & drop (and a shell-quoted path pasted at the prompt) arrives as one bare argument.
+    if len(raw) == 1 and not raw[0].startswith("-") and Path(raw[0]).expanduser().exists():
+        try:
+            return _drag(raw[0])
+        except KeyboardInterrupt:
+            return 130
+    parser = build_parser()
+    args = parser.parse_args(raw)
+    if getattr(args, "format", None) == "json":
+        args.json = True
+    if getattr(args, "no_color", False) or getattr(args, "json", False):
+        ui.set_color(False)
+    if getattr(args, "command", None) is None:
+        if sys.stdin.isatty() and sys.stdout.isatty():
+            from .shell import dashboard
+
+            return dashboard(".")
+        print(ui.banner())
+        print()
+        parser.print_help()
+        print()
+        print(ui.hint("start the terminal workbench with `hw-audit studio` or `hw-audit shell`"))
+        return EXIT_OK
+    try:
+        return int(args.func(args))
+    except HwAuditError as exc:
+        return _fail(args, exc)
+    except ValueError as exc:
+        sys.stderr.write(f"{exc}\n")
+        return EXIT_ERROR
+    except KeyboardInterrupt:
+        return 130
+    except BrokenPipeError:
+        return EXIT_OK
+
+
+if __name__ == "__main__":  # pragma: no cover
+    raise SystemExit(main())
