@@ -128,6 +128,10 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__easyeda_skill_search": "Search the bundled EasyEDA Pro API skill docs.",
+            "__easyeda_bridge_status": "Check the Python EasyEDA WebSocket/HTTP bridge and EDA connection.",
+            "__easyeda_api_call": "Execute JavaScript in EasyEDA through the local bridge (confirm required).",
+            "__easyeda_reference": "Copy the bundled 4-layer EasyEDA reference project.",
             "__git_status": "Show local git status/remotes for GitHub or GitCode upload.",
             "__git_upload": "Commit and push the project to GitHub/GitCode with explicit confirmation.",
             "__hdl_list": "List Python HDL/HLS/build/verification adapters and whether each is installed.",
@@ -382,6 +386,27 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "easyeda_skill_search":
+                from .easyeda import search_docs
+
+                return json.dumps({"ok": True, "results": search_docs(str(args.get("query") or ""))},
+                                  ensure_ascii=False), False
+            if name == "easyeda_bridge_status":
+                from .easyeda import status
+
+                return json.dumps(status(), ensure_ascii=False), False
+            if name == "easyeda_api_call":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation"}, ensure_ascii=False), True
+                from .easyeda import execute
+
+                value = execute(str(args.get("code") or ""))
+                return json.dumps(value, ensure_ascii=False), not value.get("success")
+            if name == "easyeda_reference":
+                from .easyeda import copy_reference
+
+                value = copy_reference(str(args.get("destination") or "easyeda-reference-4layer"))
+                return json.dumps(value, ensure_ascii=False), not value.get("ok")
             if name == "git_status":
                 from .gitrepo import status
 
@@ -587,6 +612,12 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "easyeda_skill_search": ("__easyeda_skill_search", _schema({"query": {"type": "string"}}, ["query"]), read),
+        "easyeda_bridge_status": ("__easyeda_bridge_status", _schema({}, []), read),
+        "easyeda_api_call": ("__easyeda_api_call", _schema({"code": {"type": "string"},
+                                                               "confirm": {"type": "boolean"}}, ["code", "confirm"]), write),
+        "easyeda_reference": ("__easyeda_reference", _schema({"destination": {"type": "string"}},
+                                                               ["destination"]), write),
         "git_status": ("__git_status", _schema({"path": {"type": "string"}}, []), read),
         "git_upload": ("__git_upload", _schema({"path": {"type": "string"}, "message": {"type": "string"},
                                                   "remote": {"type": "string"}, "branch": {"type": "string"},

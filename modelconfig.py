@@ -53,6 +53,15 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     {"provider": "spark", "model": "4.0Ultra", "free": False, "note": "iFlytek Spark direct"},
     {"provider": "yi", "model": "yi-large", "free": False, "note": "01.AI direct"},
     {"provider": "ollama", "model": "qwen2.5-coder:7b", "free": False, "note": "local Ollama.app"},
+    {"provider": "together", "model": "meta-llama/Llama-3.3-70B-Instruct-Turbo", "free": False, "note": "together direct"},
+    {"provider": "fireworks", "model": "accounts/fireworks/models/llama-v3p3-70b-instruct", "free": False, "note": "fireworks direct"},
+    {"provider": "groq", "model": "llama-3.3-70b-versatile", "free": False, "note": "groq direct"},
+    {"provider": "cerebras", "model": "llama-3.3-70b", "free": False, "note": "cerebras direct"},
+    {"provider": "sambanova", "model": "Meta-Llama-3.3-70B-Instruct", "free": False, "note": "sambanova direct"},
+    {"provider": "nebius", "model": "meta-llama/Llama-3.3-70B-Instruct", "free": False, "note": "nebius direct"},
+    {"provider": "novita", "model": "meta-llama/llama-3.3-70b-instruct", "free": False, "note": "novita direct"},
+    {"provider": "hyperbolic", "model": "meta-llama/Llama-3.3-70B-Instruct", "free": False, "note": "hyperbolic direct"},
+    {"provider": "siliconflow", "model": "deepseek-ai/DeepSeek-V3", "free": False, "note": "siliconflow direct"},
     {"provider": "custom", "model": "custom-model", "free": False, "note": "user OpenAI-compatible endpoint"},
 ]
 

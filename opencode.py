@@ -364,6 +364,19 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
         # OpenCode v2 has no --agent/--model/--pure global flags for the TUI. The project config's
         # default_agent = hardware-engineer selects the HardwareEngineer prompt, tools and identity.
         command += [str(root)]
+    if message is None and not os.environ.get("HW_AUDIT_MONITOR"):
+        try:
+            import sys
+
+            monitor = ([sys.executable, "monitor", "--workspace", str(root)]
+                       if getattr(sys, "frozen", False)
+                       else [sys.executable, "-m", "hw_audit", "monitor", "--workspace", str(root)])
+            child_env = dict(env)
+            child_env["HW_AUDIT_MONITOR"] = "1"
+            flags = getattr(subprocess, "CREATE_NEW_CONSOLE", 0)
+            subprocess.Popen(monitor, cwd=root, env=child_env, creationflags=flags)
+        except OSError:
+            pass
     try:
         completed = subprocess.run(command, cwd=root, env=env)
     except OSError as exc:

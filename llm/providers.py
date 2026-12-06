@@ -153,6 +153,51 @@ PROVIDERS: dict[str, ProviderSpec] = {
         env_prefix="HW_AUDIT_OLLAMA", default_base_url="http://127.0.0.1:11434/v1",
         default_structured="json_object", strict_schema=False,
     ),
+    "together": ProviderSpec(
+        id="together", name_zh="Together AI", name_en="Together AI (compatibility API)",
+        env_prefix="HW_AUDIT_TOGETHER", default_base_url="https://api.together.xyz/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "fireworks": ProviderSpec(
+        id="fireworks", name_zh="Fireworks AI", name_en="Fireworks AI",
+        env_prefix="HW_AUDIT_FIREWORKS", default_base_url="https://api.fireworks.ai/inference/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "groq": ProviderSpec(
+        id="groq", name_zh="Groq", name_en="Groq",
+        env_prefix="HW_AUDIT_GROQ", default_base_url="https://api.groq.com/openai/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "cerebras": ProviderSpec(
+        id="cerebras", name_zh="Cerebras", name_en="Cerebras",
+        env_prefix="HW_AUDIT_CEREBRAS", default_base_url="https://api.cerebras.ai/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "sambanova": ProviderSpec(
+        id="sambanova", name_zh="SambaNova", name_en="SambaNova",
+        env_prefix="HW_AUDIT_SAMBANOVA", default_base_url="https://api.sambanova.ai/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "nebius": ProviderSpec(
+        id="nebius", name_zh="Nebius", name_en="Nebius",
+        env_prefix="HW_AUDIT_NEBIUS", default_base_url="https://api.studio.nebius.com/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "novita": ProviderSpec(
+        id="novita", name_zh="Novita AI", name_en="Novita AI",
+        env_prefix="HW_AUDIT_NOVITA", default_base_url="https://api.novita.ai/v3/openai",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "hyperbolic": ProviderSpec(
+        id="hyperbolic", name_zh="Hyperbolic", name_en="Hyperbolic",
+        env_prefix="HW_AUDIT_HYPERBOLIC", default_base_url="https://api.hyperbolic.xyz/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "siliconflow": ProviderSpec(
+        id="siliconflow", name_zh="SiliconFlow", name_en="SiliconFlow",
+        env_prefix="HW_AUDIT_SILICONFLOW", default_base_url="https://api.siliconflow.cn/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
     "custom": ProviderSpec(
         id="custom", name_zh="自定义 OpenAI 兼容模型", name_en="Custom OpenAI-compatible",
         env_prefix="HW_AUDIT_CUSTOM", default_base_url="http://127.0.0.1:8000/v1",

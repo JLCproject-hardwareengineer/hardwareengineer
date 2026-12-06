@@ -849,6 +849,15 @@ _DEFAULT_MODELS = {
     "stepfun": "step-2-16k", "baichuan": "Baichuan4", "hunyuan": "hunyuan-turbos-latest",
     "ernie": "ernie-4.5-8k-preview", "spark": "4.0Ultra", "yi": "yi-large",
     "ollama": "qwen2.5-coder:7b", "custom": "custom-model",
+    "together": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    "fireworks": "accounts/fireworks/models/llama-v3p3-70b-instruct",
+    "groq": "llama-3.3-70b-versatile",
+    "cerebras": "llama-3.3-70b",
+    "sambanova": "Meta-Llama-3.3-70B-Instruct",
+    "nebius": "meta-llama/Llama-3.3-70B-Instruct",
+    "novita": "meta-llama/llama-3.3-70b-instruct",
+    "hyperbolic": "meta-llama/Llama-3.3-70B-Instruct",
+    "siliconflow": "deepseek-ai/DeepSeek-V3",
 }
 
 
@@ -2028,6 +2037,37 @@ def cmd_repair(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------------------------------------------
 
 
+def cmd_monitor(args: argparse.Namespace) -> int:
+    import time
+
+    from .trace import path_for
+
+    path = path_for(args.workspace)
+    print(ui.section(f"Live tool-call panel · {path}"))
+    offset = 0
+    shown = 0
+    while True:
+        if path.is_file():
+            with path.open("r", encoding="utf-8", errors="replace") as handle:
+                handle.seek(offset)
+                for line in handle:
+                    offset = handle.tell()
+                    try:
+                        row = json.loads(line)
+                    except ValueError:
+                        continue
+                    shown += 1
+                    print("\n" + ui.style(f"[{row.get('ts')}] {row.get('tool')}", "accent"))
+                    print("  args:", json.dumps(row.get("args") or {}, ensure_ascii=False))
+                    if row.get("result"):
+                        print("  result:", row.get("result"))
+                    if args.limit and shown >= args.limit:
+                        return EXIT_OK
+        if not args.follow:
+            return EXIT_OK
+        time.sleep(args.interval)
+
+
 def cmd_trace(args: argparse.Namespace) -> int:
     from .trace import path_for, tail
 
@@ -2095,9 +2135,40 @@ def cmd_repo(args: argparse.Namespace) -> int:
 
 
 def cmd_codeagents(args: argparse.Namespace) -> int:
+    import shutil
+    import subprocess
+
     from .agents import load
 
     agents = load(args.workspace)["agents"]
+    name = getattr(args, "name", None)
+    if name:
+        spec = agents.get(name)
+        if spec is None:
+            ui.error(f"unknown code agent {name!r}; run `codeagent` to list")
+            return EXIT_ERROR
+        command = spec.get("command") or []
+        executable = shutil.which(command[0]) if command else None
+        value = {"ok": bool(executable), "agent": name, "command": command,
+                 "installed": bool(executable), "enabled": bool(spec.get("enabled")),
+                 "login": None}
+        if getattr(args, "login", False):
+            if not executable:
+                value["login"] = {"ok": False, "error": "CLI not installed; install it from the vendor"}
+            else:
+                try:
+                    completed = subprocess.run([executable, "login"], cwd=args.workspace,
+                                               capture_output=True, text=True, timeout=180)
+                    value["login"] = {"ok": completed.returncode == 0,
+                                      "stdout": (completed.stdout or "")[-2000:],
+                                      "stderr": (completed.stderr or "")[-2000:]}
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    value["login"] = {"ok": False, "error": str(exc)}
+        if _is_json(args):
+            _dump(value)
+        else:
+            _dump(value)
+        return EXIT_OK if value["ok"] or not getattr(args, "login", False) else EXIT_FINDINGS
     if _is_json(args):
         _dump({"ok": True, "count": len(agents), "agents": agents})
     else:
@@ -2135,6 +2206,43 @@ def cmd_models(args: argparse.Namespace) -> int:
                 print(ui.ok(f"discovered {value.get('count', 0)} models from {value.get('provider')}")
                       if value.get("ok") else ui.warn(f"{value.get('provider')}: {value.get('error')}"))
     return EXIT_OK
+
+
+def cmd_easyeda(args: argparse.Namespace) -> int:
+    from . import easyeda
+
+    command = args.easyeda_command
+    if command == "status":
+        value = easyeda.status()
+    elif command == "docs":
+        value = {"ok": True, "query": args.query or "", "results": easyeda.search_docs(args.query or "", limit=args.limit)}
+    elif command == "reference":
+        value = easyeda.copy_reference(args.out or "easyeda-reference-4layer")
+    elif command == "skill":
+        value = {"ok": True, "root": str(easyeda.skill_root()), "reference": easyeda.reference_info()}
+    elif command == "bridge":
+        try:
+            easyeda.serve()
+            return EXIT_OK
+        except Exception as exc:  # noqa: BLE001
+            value = {"ok": False, "error": str(exc)}
+    else:
+        code = args.code or ""
+        if args.file:
+            code = Path(args.file).read_text(encoding="utf-8")
+        if not code:
+            ui.error("--code or --file is required")
+            return EXIT_ERROR
+        if not args.confirm:
+            value = {"ok": False, "status": "pending_confirmation",
+                     "message": "EasyEDA JS execution can modify projects; add --confirm"}
+        else:
+            value = easyeda.execute(code, timeout=args.timeout)
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
 
 
 def cmd_hdl(args: argparse.Namespace) -> int:
@@ -3301,6 +3409,14 @@ def build_parser() -> argparse.ArgumentParser:
     taxonomy.add_argument("--query", help="search the taxonomy")
     taxonomy.set_defaults(func=cmd_taxonomy)
 
+    monitor_parser = sub.add_parser("monitor", help="Live side panel for every tool call")
+    _add_common(monitor_parser)
+    monitor_parser.add_argument("--follow", action=argparse.BooleanOptionalAction, default=True)
+    monitor_parser.add_argument("--interval", type=float, default=0.7)
+    monitor_parser.add_argument("--limit", type=int, default=0)
+    monitor_parser.add_argument("--workspace", default=".")
+    monitor_parser.set_defaults(func=cmd_monitor)
+
     trace_parser = sub.add_parser("trace", help="Show every MCP tool call (transparent trace)")
     _add_common(trace_parser)
     trace_parser.add_argument("--limit", type=int, default=50)
@@ -3328,13 +3444,29 @@ def build_parser() -> argparse.ArgumentParser:
 
     codeagents_parser = sub.add_parser("codeagents", help="List every supported code agent")
     _add_common(codeagents_parser)
+    codeagents_parser.add_argument("name", nargs="?")
+    codeagents_parser.add_argument("--login", action="store_true")
     codeagents_parser.add_argument("--workspace", default=".")
     codeagents_parser.set_defaults(func=cmd_codeagents)
 
     codeagent_alias = sub.add_parser("codeagent", help="Alias of codeagents")
     _add_common(codeagent_alias)
+    codeagent_alias.add_argument("name", nargs="?")
+    codeagent_alias.add_argument("--login", action="store_true")
     codeagent_alias.add_argument("--workspace", default=".")
     codeagent_alias.set_defaults(func=cmd_codeagents)
+
+    easyeda_parser = sub.add_parser("easyeda", help="EasyEDA Pro API skill, bridge and reference board")
+    _add_common(easyeda_parser)
+    easyeda_parser.add_argument("easyeda_command", nargs="?", default="status",
+                                choices=["status", "docs", "reference", "skill", "bridge", "api"])
+    easyeda_parser.add_argument("query", nargs="?")
+    easyeda_parser.add_argument("--code")
+    easyeda_parser.add_argument("--file")
+    easyeda_parser.add_argument("--out")
+    easyeda_parser.add_argument("--limit", type=int, default=20)
+    easyeda_parser.add_argument("--confirm", action="store_true")
+    easyeda_parser.set_defaults(func=cmd_easyeda)
 
     hdl_parser = sub.add_parser("hdl", help="Python HDL/HLS/build/verification adapters")
     _add_common(hdl_parser)
