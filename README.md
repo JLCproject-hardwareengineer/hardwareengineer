@@ -1,4 +1,4 @@
-﻿# HardwareEngineer 1.2.0
+﻿# HardwareEngineer
 
 **HardwareEngineer 多 Agent 硬件自主智能体 · 石头图标 · 本地 Agent runtime · 嘉立创 EDA/LCSC 全链路**
 
@@ -6,25 +6,25 @@
 导入、自动布线、DRC → 导出 BOM / Gerber / STEP / OBJ / 3D 预览 → 打开元件购买页。审计、修复、知识库、文档检索和
 离线文件检查仍然可用。
 
-## 1.2.0 TUI / 启动 / 多 Agent
+## TUI / 启动 / 多 Agent
 
 - **默认 TUI**：双击或运行 `hardwareengineer` 打开单一输入框；`hardwareengineer start` 打开纯终端控制台；`hardwareengineer chat "..."` 后台一次性推理。旧外部界面命令已删除。
 - **设置栏**：`hardwareengineer settings panel`；29 项设置，可导入聊天记录。
 - **Agent 绑定**：`hardwareengineer agents bind piagent --command "pi --acp" --color "#FF9F43"`，支持 `opencode / piagent / freebuff`。
 - **聊天历史**：`hardwareengineer history import chat.json --agent opencode`、`history list/show`。
-- **12 个模式各有颜色**：orchestrator 绿、code 青、pcb 蓝、mechanical 橙、manufacture 紫、supply 金、verify 红、research 青绿、simulation 粉、emc 品红、thermal 琥珀、open 白绿。
+- **14 个模式各有颜色**：orchestrator 绿、code 青、pcb 蓝、mechanical 橙、manufacture 紫、supply 金、verify 红、research 青绿、simulation 粉、emc 品红、thermal 琥珀、open 白绿。
 - **单一可见 EXE**：`hardwareengineer.exe`；runtime 隐藏在 `_internal/agent-runtime.exe`。
 
-## 1.2.0 启动与多 Agent
+## 启动与多 Agent
 
 - **快速启动**：`dist/hardwareengineer/` 为 onedir 版，主 EXE 17 MB，冷启动约 2 秒（旧 onefile 约 6 秒）。
 - **后台服务嵌入**：`LocalService` 在本进程内启动 `127.0.0.1` 本地 HTTP 服务；无独立 daemon EXE、无 GUI。
 - **DSH 启发**：任务板 `decompose`、并行 `dispatch`、失败换策略的 `loop`；DeepSeek 为默认首选模型。
-- **60 个 MCP 工具 / 53 个命令 / 12 个 Agent**。
+- **60 个 MCP 工具 / 54 个命令 / 14 个 Agent**。
 
 <img src="packaging/icon-preview.png" width="96" alt="HardwareEngineer stone icon">
 
-## 1.2.0 新增
+## 新增
 
 | 能力 | 入口 |
 | --- | --- |
@@ -36,7 +36,7 @@
 | **文件上传生成电路**：PDF / DOCX / MD / TXT / JSON / CSV / TSV 规格或 BOM | `hardwareengineer wish --file spec.pdf` |
 | **12 个大模型厂商直连：DeepSeek/Kimi/GLM/MiniMax/MiMo/豆包/千问/Mistral/xAI/OpenAI/Gemini/Cohere | `hardwareengineer model setup --provider <id> --api-key <key>` |
 | **无免费模型**：不使用任何云服务或免费模型；所有模型使用用户自己的 API Key | `model setup` |
-| **7 种工作流模式 + 20 项设置**：wish/fast/balanced/deep/manufacture/offline/debug | `hardwareengineer settings modes` |
+| **7 种工作流模式 + 29 项设置**：wish/fast/balanced/deep/manufacture/offline/debug | `hardwareengineer settings modes` |
 | **自动上网/文档研究**：本地 JLC 文档 + Stack Exchange + GitHub；失败降级，不编造 | `hardwareengineer research "..."` |
 | **更全 JLC MCP 工具**：构建、3D、购买、LCSC 库建工程、任意 CLI/API、文档搜索、wish、发布包 | `hardwareengineer mcp` |
 | **HardwareEngineer 单一输入框**：EXE 直接打开定制 本地控制台 | 双击 `hardwareengineer.exe` |
@@ -52,7 +52,7 @@
 | **多语言**：中文、英文、日文、韩文及其他语言由模型理解；硬件 Agent 强制用用户语言回答 | 本地 agent runtime + mode agents |
 | **MCP 工具服务器**：审计、修复、引擎、JLC、LCSC、发布全部暴露给 Agent | `hardwareengineer mcp` |
 
-## 12 个 Agent 模式
+## 14 个 Agent 模式
 
 | 模式 | Agent id | 职责 |
 | --- | --- | --- |
@@ -82,7 +82,7 @@
 python -m pip install -e .
 python -m pip install -e ".[dev]"
 
-# 1) 配置模型（12 个直连厂商；全部使用你自己的 API Key，不使用免费模型）
+# 1) 配置模型（20 个直连厂商；全部使用你自己的 API Key，不使用免费模型）
 hardwareengineer model setup --provider deepseek --api-key sk-...
 
 # 2) 许愿式一条龙（研究 → 电路 → 真实 JLCEDA 布线与 DRC → 3D/BOM/购买 URL）
@@ -148,7 +148,7 @@ MCP 服务器：
 | `hardwareengineer` | `hardwareengineer mcp --workspace <dir>` | 电路引擎、审计、修复、LED、图、知识库、JLC 构建 |
 | `jlc` | `lceda-pro --mcp stdio` | 嘉立创官方 CLI 的全部命令/API/MCP 工具 |
 
-实测（本地 agent runtime 1.19.6）：`mcp list` 显示两个服务器均 `connected`；本地 agent 成功调用
+实测（本地 agent runtime）：`mcp list` 显示两个服务器均 `connected`；本地 agent 成功调用
 `circuit_engines` MCP 工具并返回引擎列表。
 
 模型配置使用 `{env:HW_AUDIT_<PROVIDER>_API_KEY}` 占位符，密钥不写进 `agent runtime.json`；启动器会把
@@ -300,11 +300,11 @@ CLI 内置界面仍提供中文/英文文案；本地控制台 的菜单语言�
 - 真实 JLCEDA 4.1.123：
   - LED：BOM/网表/原理图 PNG/Gerber/PnP/STEP/OBJ/3D PNG/下单 URL 全部生成，DRC `passed`；
   - LDO：`importChanges` + 自动布线 3/3 + DRC `passed`，3D/STEP/OBJ/下单 URL 全部生成；
-- 定制 本地 runtime `2.4.4-hardware.2`：
+- 定制本地 runtime：
   - `mcp list` 显示 `hardwareengineer` 和 `jlc` 均 `connected`；
   - `debug agents` 加载 `hardware-engineer` primary agent；
   - 内嵌 runtime 启动、无 npm 依赖已验证；
-- 12 个直连厂商（无免费模型，全部用户 API Key）、7 种工作流模式、20 项设置、12 个 Agent 模式；
+- 20 个直连厂商（无免费模型，全部用户 API Key）、7 种工作流模式、29 项设置、14 个 Agent 模式；
 - JLC 文档 surface：728 API types / 199 format types；
 - 自动研究：JLC 文档缓存、Stack Exchange、GitHub 均返回可引用结果；
 - GitHub 实时检索：`easyeda` 返回 1500+ 仓库，可按更新时间/星标排序。
@@ -357,6 +357,10 @@ CLI/MCP 工具。
 - [电路引擎与分类](docs/ENGINES.md)
 - [本地 runtime](docs/HARNESS.md)
 - [LED 生成器](docs/LED.md)
+
+
+
+
 
 
 
