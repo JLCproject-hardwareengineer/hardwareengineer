@@ -21,7 +21,6 @@
 - **后台服务嵌入**：`LocalService` 在本进程内启动 `127.0.0.1` 本地 HTTP 服务；无独立 daemon EXE、无 GUI。
 - **DSH 启发**：任务板 `decompose`、并行 `dispatch`、失败换策略的 `loop`；DeepSeek 为默认首选模型。
 - **60 个 MCP 工具 / 53 个命令 / 12 个 Agent**。
-- 版本线固定为 `1.X.X`，当前 `1.1.7`。
 
 <img src="packaging/icon-preview.png" width="96" alt="HardwareEngineer stone icon">
 
@@ -345,7 +344,7 @@ hardwareengineer jlc 3d .\projects\ANALOG_LDO_3V3 --open
 ```
 
 一句话：**模拟处理连续量、数字处理 0/1、混合信号做桥梁；芯片按计算、存储、供电与信号调理、无线收发、感知、
-连接、光电转换分工。** HardwareEngineer 1.1.7 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
+连接、光电转换分工。** HardwareEngineer 把这句话变成了许愿式硬件 Agent、可执行引擎注册表、真实 EDA 流水线和可审计的
 CLI/MCP 工具。
 
 ## 文档
@@ -358,6 +357,8 @@ CLI/MCP 工具。
 - [电路引擎与分类](docs/ENGINES.md)
 - [本地 runtime](docs/HARNESS.md)
 - [LED 生成器](docs/LED.md)
+
+
 
 
 
