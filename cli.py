@@ -1,4 +1,4 @@
-"""``hw-audit`` command line interface.
+﻿"""``hw-audit`` command line interface.
 
 The CLI is a thin, testable shell over the same services the terminal workbench, the audit engine and the agent use:
 
@@ -1331,6 +1331,48 @@ def cmd_splash(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_agents(args: argparse.Namespace) -> int:
+    from .agents import bind, load, unbind
+
+    command = args.agents_command
+    if command == "list":
+        value = {"ok": True, **load(args.workspace)}
+    elif command == "bind":
+        try:
+            value = bind(args.name, command=args.command or args.name, color=args.color or "",
+                         workspace=args.workspace)
+        except ValueError as exc:
+            ui.error(str(exc))
+            return EXIT_ERROR
+    else:
+        value = unbind(args.name, workspace=args.workspace)
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("Code-agent bindings"))
+        for name, spec in (value.get("agents") or {}).items():
+            print(f"  {ui.pad(name, 12)} {spec.get('color') or '-':<10} "
+                  f"{'enabled' if spec.get('enabled') else 'off'}  {' '.join(spec.get('command') or [])}")
+    return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
+
+
+def cmd_history(args: argparse.Namespace) -> int:
+    from .history import import_chat, list_history, show_history
+
+    command = args.history_command
+    if command == "import":
+        value = import_chat(args.path, agent=args.agent, workspace=args.workspace)
+    elif command == "list":
+        value = {"ok": True, "history": list_history(workspace=args.workspace)}
+    else:
+        value = show_history(args.path, limit=args.limit)
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok", True) else EXIT_ERROR
+
+
 def cmd_commands(args: argparse.Namespace) -> int:
     parser = build_parser()
     entries = []
@@ -1868,6 +1910,55 @@ def cmd_wish(args: argparse.Namespace) -> int:
 def cmd_settings(args: argparse.Namespace) -> int:
     from . import settings
 
+    if args.settings_command == "panel":
+        values = settings.load(args.workspace)
+        if _is_json(args):
+            _dump({"ok": True, "settings": values})
+            return EXIT_OK
+        if not sys.stdin.isatty():
+            if _is_json(args):
+                _dump({"ok": True, "settings": values})
+            else:
+                print(ui.section("Settings panel"))
+                print(ui.table(["KEY", "VALUE"], [[k, json.dumps(v, ensure_ascii=False)]
+                                                  for k, v in values.items()],
+                               aligns=["left", "left"]))
+            return EXIT_OK
+        print(ui.section("HardwareEngineer settings panel"))
+        for key, value in values.items():
+            print(f"  {ui.pad(key, 22)} {json.dumps(value, ensure_ascii=False)}")
+        print(ui.hint("type key=value to change, save to persist, import <file> for chat history, quit"))
+        changed: dict[str, Any] = {}
+        while True:
+            try:
+                line = input(ui.style("settings› ", "accent")).strip()
+            except (EOFError, KeyboardInterrupt):
+                break
+            if not line or line in ("quit", "q", "exit"):
+                break
+            if line in ("save", "s"):
+                settings.save(args.workspace, changed)
+                print(ui.ok(f"saved {len(changed)} settings"))
+                changed = {}
+                continue
+            if line.startswith("import "):
+                from .history import import_chat
+                result = import_chat(line[7:].strip(), workspace=args.workspace)
+                print(ui.ok(f"imported {result.get('messages')} messages") if result.get("ok")
+                      else ui.error(str(result)))
+                continue
+            if "=" in line:
+                key, _, raw = line.partition("=")
+                try:
+                    values = settings.set_value(args.workspace, key.strip(), raw.strip())
+                except (ValueError, KeyError) as exc:
+                    print(ui.error(str(exc)))
+                    continue
+                changed[key.strip()] = values["settings"].get(key.strip())
+                print(ui.ok(f"{key.strip()} = {values['settings'].get(key.strip())}"))
+                continue
+            print(ui.warn("use key=value, save, import <file>, quit"))
+        return EXIT_OK
     if args.settings_command == "modes":
         payload = {"ok": True, "modes": settings.modes()}
         if _is_json(args):
@@ -2675,6 +2766,9 @@ def build_parser() -> argparse.ArgumentParser:
     sreset = settings_sub.add_parser("reset")
     _add_common(sreset)
     sreset.add_argument("--workspace", default=".")
+    spanel = settings_sub.add_parser("panel")
+    _add_common(spanel)
+    spanel.add_argument("--workspace", default=".")
     settings_parser.set_defaults(func=cmd_settings)
 
     research_parser = sub.add_parser("research", help="Search JLC docs, the web and GitHub for unknown hardware")
@@ -2801,6 +2895,24 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(taxonomy)
     taxonomy.add_argument("--query", help="search the taxonomy")
     taxonomy.set_defaults(func=cmd_taxonomy)
+
+    agents_parser = sub.add_parser("agents", help="Bind opencode / piagent / freebuff code agents")
+    _add_common(agents_parser)
+    agents_parser.add_argument("agents_command", nargs="?", default="list", choices=["list", "bind", "unbind"])
+    agents_parser.add_argument("name", nargs="?")
+    agents_parser.add_argument("--command")
+    agents_parser.add_argument("--color")
+    agents_parser.add_argument("--workspace", default=".")
+    agents_parser.set_defaults(func=cmd_agents)
+
+    history_parser = sub.add_parser("history", help="Import/list agent chat history")
+    _add_common(history_parser)
+    history_parser.add_argument("history_command", choices=["import", "list", "show"])
+    history_parser.add_argument("path", nargs="?")
+    history_parser.add_argument("--agent", choices=["auto", "opencode", "piagent", "freebuff"], default="auto")
+    history_parser.add_argument("--limit", type=int, default=50)
+    history_parser.add_argument("--workspace", default=".")
+    history_parser.set_defaults(func=cmd_history)
 
     commands_parser = sub.add_parser("commands", help="List every HardwareEngineer command")
     _add_common(commands_parser)
@@ -2971,7 +3083,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.json = True
     if getattr(args, "no_color", False) or getattr(args, "json", False):
         ui.set_color(False)
-    if getattr(args, "command", None) is None:
+    if getattr(args, "func", None) is None:
         if sys.stdin.isatty() and sys.stdout.isatty():
             from .opencode import find_opencode, launch
 
@@ -3002,6 +3114,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+
 
 
 

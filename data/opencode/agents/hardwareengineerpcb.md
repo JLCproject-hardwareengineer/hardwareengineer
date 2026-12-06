@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer PCB layout engine — mode hardwareengineerpcb
 mode: primary
-color: "#2FD27A"
+color: "#4D7CFF"
 steps: 40
 ---
 

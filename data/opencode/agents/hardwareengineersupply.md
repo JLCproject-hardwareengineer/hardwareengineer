@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Supply/quote engine — mode hardwareengineersupply
 mode: primary
-color: "#2FD27A"
+color: "#F6C945"
 steps: 40
 ---
 

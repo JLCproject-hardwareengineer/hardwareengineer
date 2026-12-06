@@ -1,4 +1,4 @@
-﻿"""OpenCode integration: use the open-source terminal agent as the main input box.
+"""OpenCode integration: use the open-source terminal agent as the main input box.
 
 OpenCode (``anomalyco/opencode``) is a TypeScript/Bun terminal agent with a first-class MCP client.  This module
 writes a project-scoped ``.opencode/opencode.json`` that wires two local MCP servers into it:
@@ -39,12 +39,13 @@ def find_opencode(workspace: str | Path | None = None) -> Path | None:
     A runtime adjacent to the EXE is preferred (stable config/cwd behaviour); a PyInstaller-embedded copy is
     materialized once under ``%LOCALAPPDATA%\\HardwareEngineer`` instead of being run from the onefile temp directory.
     """
-    found = shutil.which("opencode")
+    found = shutil.which("agent-runtime")
     if found:
         return Path(found)
     roots: list[Path] = []
     if getattr(sys, "frozen", False):
         roots.append(Path(sys.executable).resolve().parent)
+        roots.append(Path(sys.executable).resolve().parent / "_internal")
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         roots.append(Path(meipass))
@@ -379,5 +380,6 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
 
 __all__ = ["AGENT_NAME", "build_config", "config_path", "find_opencode", "launch", "mcp_list",
            "write_agent", "write_agents", "write_config"]
+
 
 

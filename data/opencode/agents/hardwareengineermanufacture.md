@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Manufacturing/CAM engine — mode hardwareengineermanufacture
 mode: primary
-color: "#2FD27A"
+color: "#B36BFF"
 steps: 40
 ---
 

@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Open-source release engine — mode hardwareengineeropen
 mode: primary
-color: "#2FD27A"
+color: "#E8F7EE"
 steps: 40
 ---
 

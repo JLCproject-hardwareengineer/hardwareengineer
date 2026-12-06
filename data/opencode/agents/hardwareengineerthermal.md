@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Thermal/mechanical screening — mode hardwareengineerthermal
 mode: primary
-color: "#2FD27A"
+color: "#FFB020"
 steps: 40
 ---
 

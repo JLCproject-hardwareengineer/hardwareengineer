@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer EMC/SI pre-check engine — mode hardwareengineeremc
 mode: primary
-color: "#2FD27A"
+color: "#D65DFF"
 steps: 40
 ---
 

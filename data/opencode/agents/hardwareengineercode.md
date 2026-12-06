@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Circuit code engine — mode hardwareengineercode
 mode: primary
-color: "#2FD27A"
+color: "#37C6FF"
 steps: 40
 ---
 

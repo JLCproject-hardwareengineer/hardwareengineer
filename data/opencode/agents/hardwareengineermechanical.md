@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Mechanical/CAD engine — mode hardwareengineermechanical
 mode: primary
-color: "#2FD27A"
+color: "#FF9F43"
 steps: 40
 ---
 

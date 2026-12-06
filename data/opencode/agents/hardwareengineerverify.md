@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Dual verification engine — mode hardwareengineerverify
 mode: primary
-color: "#2FD27A"
+color: "#FF5D5D"
 steps: 40
 ---
 

@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Multimodal research engine — mode hardwareengineerresearch
 mode: primary
-color: "#2FD27A"
+color: "#2DD4BF"
 steps: 40
 ---
 

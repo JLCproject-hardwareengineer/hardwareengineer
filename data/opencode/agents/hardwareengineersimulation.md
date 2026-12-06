@@ -1,7 +1,7 @@
 ---
 description: HardwareEngineer Simulation/analysis engine — mode hardwareengineersimulation
 mode: primary
-color: "#2FD27A"
+color: "#FF6FB5"
 steps: 40
 ---
 

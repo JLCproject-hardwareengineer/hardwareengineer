@@ -1,4 +1,4 @@
-﻿"""Persistent HardwareEngineer settings and operating modes.
+"""Persistent HardwareEngineer settings and operating modes.
 
 Settings live in ``.hw-audit/settings.json`` so the wish workflow, CLI and agent share one policy.  A mode is a named
 preset (wish / fast / balanced / deep / manufacture / offline / debug); explicit keys override the preset.  No secrets
@@ -37,6 +37,14 @@ DEFAULTS: dict[str, Any] = {
     "confirm_writes": True,
     "fallback_to_keywords": True,
     "allow_network": True,
+    "theme": "green-chip",
+    "startup": "tui",
+    "mode_colors": True,
+    "mcp_autostart": True,
+    "auto_dispatch": True,
+    "loop_rounds": 2,
+    "chat_history": ".hw-audit/agent-sessions",
+    "external_agents": [],
 }
 
 MODES: dict[str, dict[str, Any]] = {
