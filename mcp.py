@@ -128,6 +128,8 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__agent_api_call": "Call a configured code-agent OpenAI-compatible API profile.",
+            "__diy_mcp_call": "Call a tool on a user-defined external MCP server.",
             "__easyeda_skill_search": "Search the bundled EasyEDA Pro API skill docs.",
             "__easyeda_bridge_status": "Check the Python EasyEDA WebSocket/HTTP bridge and EDA connection.",
             "__easyeda_api_call": "Execute JavaScript in EasyEDA through the local bridge (confirm required).",
@@ -386,6 +388,17 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "agent_api_call":
+                from .agentapi import call
+
+                value = call(str(args.get("name") or ""), str(args.get("prompt") or ""), workspace=self.workspace)
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "diy_mcp_call":
+                from .mcp_bridge import call_server
+
+                value = call_server(self.workspace, str(args.get("server") or ""), str(args.get("tool") or ""),
+                                    args.get("args") or {})
+                return json.dumps({"ok": True, "result": value}, ensure_ascii=False, default=str), False
             if name == "easyeda_skill_search":
                 from .easyeda import search_docs
 
@@ -612,6 +625,10 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "agent_api_call": ("__agent_api_call", _schema({"name": {"type": "string"}, "prompt": {"type": "string"}},
+                                                         ["name", "prompt"]), read),
+        "diy_mcp_call": ("__diy_mcp_call", _schema({"server": {"type": "string"}, "tool": {"type": "string"},
+                                                      "args": {"type": "object"}}, ["server", "tool"]), write),
         "easyeda_skill_search": ("__easyeda_skill_search", _schema({"query": {"type": "string"}}, ["query"]), read),
         "easyeda_bridge_status": ("__easyeda_bridge_status", _schema({}, []), read),
         "easyeda_api_call": ("__easyeda_api_call", _schema({"code": {"type": "string"},

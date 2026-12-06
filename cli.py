@@ -885,8 +885,24 @@ def cmd_model(args: argparse.Namespace) -> int:
     command = args.model_command
     if command == "status":
         rows = status_rows(workspace)
+        import shutil
+
+        from .agents import load as load_agents
+
+        integrations = []
+        from .agentapi import load as load_agent_apis
+
+        apis = load_agent_apis(workspace)["agents"]
+        for name, spec in load_agents(workspace)["agents"].items():
+            command = spec.get("command") or []
+            api = apis.get(name) or {}
+            integrations.append({"id": name, "kind": "code-agent", "enabled": bool(spec.get("enabled")),
+                                 "installed": bool(command and shutil.which(command[0])),
+                                 "command": command, "apiConfigured": bool(api),
+                                 "apiModel": api.get("model"), "apiBaseUrl": api.get("baseUrl")})
         if _is_json(args):
-            _dump({"ok": True, "active": describe_active(workspace), "providers": rows})
+            _dump({"ok": True, "active": describe_active(workspace), "providers": rows,
+                   "integrations": integrations})
         else:
             print(ui.section("AI model framework"))
             print(_model_text(rows, lang))
@@ -895,6 +911,10 @@ def cmd_model(args: argparse.Namespace) -> int:
             print(ui.kv("active", active.get("active") or "none", key_width=10) +
                   "  " + ui.kv("model", active.get("model") or "-", key_width=8))
             print(ui.hint("configure with API key only: hardwareengineer model setup --provider <id> --api-key <key>"))
+            print(ui.section(f"Code-agent integrations · {len(integrations)}"))
+            for item in integrations:
+                print(f"  {ui.pad(item['id'], 18)} {'enabled' if item['enabled'] else 'available':<10} "
+                      f"{'installed' if item['installed'] else 'missing':<9} {' '.join(item['command'])}")
         return EXIT_OK
     if command == "remove":
         provider = args.provider or ""
@@ -2134,6 +2154,56 @@ def cmd_repo(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_diy_mcp(args: argparse.Namespace) -> int:
+    import shlex
+
+    from .mcp_bridge import call_server
+    from .mcp_registry import add, load, remove
+
+    command = args.diy_command
+    if command == "list":
+        value = {"ok": True, **load(args.workspace)}
+    elif command == "add":
+        if not args.name or not args.command:
+            ui.error("--name and --command are required")
+            return EXIT_ERROR
+        value = add(args.name, shlex.split(args.command), workspace=args.workspace)
+    elif command == "remove":
+        value = remove(args.name or "", workspace=args.workspace)
+    else:
+        value = {"ok": True, "result": call_server(args.workspace, args.name or "", args.tool or "",
+                                                    json.loads(args.args or "{}"))}
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
+
+
+def cmd_agentapi(args: argparse.Namespace) -> int:
+    from . import agentapi
+
+    command = args.agentapi_command
+    if command == "list":
+        profiles = agentapi.load(args.workspace)["agents"]
+        value = {"ok": True, "count": len(profiles), "agents": profiles}
+    elif command == "setup":
+        if not args.name or not args.base_url or not args.model:
+            ui.error("--name, --base-url and --model are required")
+            return EXIT_ERROR
+        value = agentapi.setup(args.name, base_url=args.base_url, api_key=args.api_key or "",
+                               model=args.model, workspace=args.workspace)
+    elif command == "remove":
+        value = agentapi.remove(args.name or "", workspace=args.workspace)
+    else:
+        value = agentapi.call(args.name or "", args.prompt or "ping", workspace=args.workspace)
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
+
+
 def cmd_codeagents(args: argparse.Namespace) -> int:
     import shutil
     import subprocess
@@ -2205,6 +2275,37 @@ def cmd_models(args: argparse.Namespace) -> int:
             for value in refreshed:
                 print(ui.ok(f"discovered {value.get('count', 0)} models from {value.get('provider')}")
                       if value.get("ok") else ui.warn(f"{value.get('provider')}: {value.get('error')}"))
+    return EXIT_OK
+
+
+def cmd_mcp_manager(args: argparse.Namespace) -> int:
+    from .mcp import McpServer
+    from .mcp_registry import load, load_policy, set_server_enabled, set_tool_enabled
+
+    for tool in args.enable or []:
+        set_tool_enabled(tool, True, args.workspace)
+    for tool in args.disable or []:
+        set_tool_enabled(tool, False, args.workspace)
+    for name in args.server_enable or []:
+        set_server_enabled(name, True, args.workspace)
+    for name in args.server_disable or []:
+        set_server_enabled(name, False, args.workspace)
+    server = McpServer(args.workspace)
+    tools = server._tool_list()
+    disabled = set(load_policy(args.workspace)["disabled_tools"])
+    for item in tools:
+        item["enabled"] = item["name"] not in disabled
+    external = load(args.workspace)["servers"]
+    if _is_json(args):
+        _dump({"ok": True, "tools": tools, "disabled": sorted(disabled), "servers": external})
+    else:
+        print(ui.section(f"MCP manager · {len(tools)} tools"))
+        for item in tools:
+            print(f"  {'ON ' if item['enabled'] else 'OFF'} {ui.pad(item['name'], 36)} {item.get('description') or ''}")
+        if external:
+            print(ui.section("External MCP servers"))
+            for name, spec in external.items():
+                print(f"  {'ON ' if spec.get('enabled', True) else 'OFF'} {name} {' '.join(spec.get('command') or [])}")
     return EXIT_OK
 
 
@@ -2305,6 +2406,10 @@ def cmd_mcp_servers(args: argparse.Namespace) -> int:
                 ui.error("--name and --command are required")
                 return EXIT_ERROR
             value = add(args.name, shlex.split(args.command), workspace=args.workspace)
+        elif command in ("enable", "disable"):
+            from .mcp_registry import set_server_enabled
+
+            value = set_server_enabled(args.name or "", command == "enable", workspace=args.workspace)
         else:
             value = remove(args.name or "", workspace=args.workspace)
     except ValueError as exc:
@@ -3442,19 +3547,39 @@ def build_parser() -> argparse.ArgumentParser:
     repo_parser.add_argument("--confirm", action="store_true")
     repo_parser.set_defaults(func=cmd_repo)
 
-    codeagents_parser = sub.add_parser("codeagents", help="List every supported code agent")
-    _add_common(codeagents_parser)
-    codeagents_parser.add_argument("name", nargs="?")
-    codeagents_parser.add_argument("--login", action="store_true")
-    codeagents_parser.add_argument("--workspace", default=".")
-    codeagents_parser.set_defaults(func=cmd_codeagents)
+    diy_parser = sub.add_parser("diy-mcp", help="Add/list/call a custom MCP server")
+    _add_common(diy_parser)
+    diy_parser.add_argument("diy_command", nargs="?", default="list",
+                            choices=["list", "add", "remove", "call"])
+    diy_parser.add_argument("name", nargs="?")
+    diy_parser.add_argument("--command")
+    diy_parser.add_argument("--tool")
+    diy_parser.add_argument("--args", default="{}")
+    diy_parser.add_argument("--workspace", default=".")
+    diy_parser.set_defaults(func=cmd_diy_mcp)
 
-    codeagent_alias = sub.add_parser("codeagent", help="Alias of codeagents")
-    _add_common(codeagent_alias)
-    codeagent_alias.add_argument("name", nargs="?")
-    codeagent_alias.add_argument("--login", action="store_true")
-    codeagent_alias.add_argument("--workspace", default=".")
-    codeagent_alias.set_defaults(func=cmd_codeagents)
+    agentapi_parser = sub.add_parser("agentapi", help="BYO API-key profiles for code agents")
+    _add_common(agentapi_parser)
+    agentapi_parser.add_argument("agentapi_command", nargs="?", default="list",
+                                 choices=["list", "setup", "remove", "call", "test"])
+    agentapi_parser.add_argument("name", nargs="?")
+    agentapi_parser.add_argument("--base-url")
+    agentapi_parser.add_argument("--api-key")
+    agentapi_parser.add_argument("--model")
+    agentapi_parser.add_argument("--prompt")
+    agentapi_parser.add_argument("--workspace", default=".")
+    agentapi_parser.set_defaults(func=cmd_agentapi)
+
+
+
+    manager_parser = sub.add_parser("mcp-manager", help="Show all MCP tools/servers and toggle them")
+    _add_common(manager_parser)
+    manager_parser.add_argument("--enable", action="append")
+    manager_parser.add_argument("--disable", action="append")
+    manager_parser.add_argument("--server-enable", action="append")
+    manager_parser.add_argument("--server-disable", action="append")
+    manager_parser.add_argument("--workspace", default=".")
+    manager_parser.set_defaults(func=cmd_mcp_manager)
 
     easyeda_parser = sub.add_parser("easyeda", help="EasyEDA Pro API skill, bridge and reference board")
     _add_common(easyeda_parser)
@@ -3490,7 +3615,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     servers_parser = sub.add_parser("mcp-servers", help="Show/add/remove external MCP servers")
     _add_common(servers_parser)
-    servers_parser.add_argument("servers_command", nargs="?", default="list", choices=["list", "add", "remove"])
+    servers_parser.add_argument("servers_command", nargs="?", default="list", choices=["list", "add", "remove", "enable", "disable"])
     servers_parser.add_argument("name", nargs="?")
     servers_parser.add_argument("--command")
     servers_parser.add_argument("--workspace", default=".")
