@@ -122,6 +122,8 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__git_status": "Show local git status/remotes for GitHub or GitCode upload.",
+            "__git_upload": "Commit and push the project to GitHub/GitCode with explicit confirmation.",
             "__hdl_list": "List Python HDL/HLS/build/verification adapters and whether each is installed.",
             "__hdl_plan": "Map a hardware request to suitable Python HDL/HLS tools.",
             "__hdl_run": "Run an installed HDL tool's CLI with explicit arguments and confirmation.",
@@ -374,6 +376,17 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "git_status":
+                from .gitrepo import status
+
+                return json.dumps(status(args.get("path") or self.workspace), ensure_ascii=False), False
+            if name == "git_upload":
+                from .gitrepo import upload
+
+                value = upload(args.get("path") or self.workspace, str(args.get("message") or "HardwareEngineer update"),
+                               remote=str(args.get("remote") or "origin"),
+                               branch=str(args.get("branch") or "main"), confirm=bool(args.get("confirm")))
+                return json.dumps(value, ensure_ascii=False), not value.get("ok")
             if name == "hdl_list":
                 from .hdl import list_tools
 
@@ -568,6 +581,10 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "git_status": ("__git_status", _schema({"path": {"type": "string"}}, []), read),
+        "git_upload": ("__git_upload", _schema({"path": {"type": "string"}, "message": {"type": "string"},
+                                                  "remote": {"type": "string"}, "branch": {"type": "string"},
+                                                  "confirm": {"type": "boolean"}}, ["path", "confirm"]), write),
         "hdl_list": ("__hdl_list", _schema({}, []), read),
         "hdl_plan": ("__hdl_plan", _schema({"request": {"type": "string"}}, ["request"]), read),
         "hdl_run": ("__hdl_run", _schema({"tool": {"type": "string"}, "args": {"type": "string"},

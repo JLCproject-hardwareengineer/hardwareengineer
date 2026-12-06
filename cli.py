@@ -2020,6 +2020,42 @@ def cmd_repair(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------------------------------------------
 
 
+def cmd_repo(args: argparse.Namespace) -> int:
+    from .gitrepo import commit, connect, status, upload
+
+    command = args.repo_command
+    if command == "status":
+        value = status(args.path)
+    elif command == "connect":
+        if not args.url:
+            ui.error("--url is required")
+            return EXIT_ERROR
+        value = connect(args.path, args.url, remote=args.remote)
+    elif command == "commit":
+        value = commit(args.path, args.message or "HardwareEngineer update")
+    else:
+        value = upload(args.path, args.message or "HardwareEngineer update", remote=args.remote,
+                       branch=args.branch, confirm=bool(args.confirm))
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_models(args: argparse.Namespace) -> int:
+    from .modelconfig import model_catalog
+
+    items = model_catalog()
+    if _is_json(args):
+        _dump({"ok": True, "count": len(items), "models": items})
+    else:
+        print(ui.section(f"All API-key models · {len(items)}"))
+        for item in items:
+            print(f"  {ui.pad(item['provider'], 12)} {ui.pad(item['model'], 42)} {item['note']}")
+    return EXIT_OK
+
+
 def cmd_hdl(args: argparse.Namespace) -> int:
     from .hdl import list_tools, plan, run
 
@@ -3183,6 +3219,21 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(taxonomy)
     taxonomy.add_argument("--query", help="search the taxonomy")
     taxonomy.set_defaults(func=cmd_taxonomy)
+
+    repo_parser = sub.add_parser("repo", help="GitHub / GitCode git connection and upload")
+    _add_common(repo_parser)
+    repo_parser.add_argument("repo_command", choices=["status", "connect", "commit", "upload"])
+    repo_parser.add_argument("path", nargs="?", default=".")
+    repo_parser.add_argument("--url")
+    repo_parser.add_argument("--remote", default="origin")
+    repo_parser.add_argument("--branch", default="main")
+    repo_parser.add_argument("--message")
+    repo_parser.add_argument("--confirm", action="store_true")
+    repo_parser.set_defaults(func=cmd_repo)
+
+    models_parser = sub.add_parser("models", help="Show every available API-key model")
+    _add_common(models_parser)
+    models_parser.set_defaults(func=cmd_models)
 
     hdl_parser = sub.add_parser("hdl", help="Python HDL/HLS/build/verification adapters")
     _add_common(hdl_parser)

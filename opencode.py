@@ -1,4 +1,4 @@
-"""OpenCode integration: use the open-source terminal agent as the main input box.
+﻿"""OpenCode integration: use the open-source terminal agent as the main input box.
 
 OpenCode (``anomalyco/opencode``) is a TypeScript/Bun terminal agent with a first-class MCP client.  This module
 writes a project-scoped ``.opencode/opencode.json`` that wires two local MCP servers into it:
@@ -157,31 +157,34 @@ def _hw_audit_command(workspace: Path) -> list[str]:
 
 
 def _provider_block(state: Any) -> tuple[dict[str, Any], str | None]:
+    from .llm.providers import PROVIDERS
+    from .modelconfig import MODEL_CATALOG
+
     providers: dict[str, Any] = {}
     active: str | None = None
-    if state.active and state.profiles.get(state.active) and state.profiles[state.active].model:
+    if state.active and state.profiles.get(state.active) and state.profiles[state.active].api_key:
         active = state.active
-    for provider, profile in state.profiles.items():
-        if not profile.model or not profile.api_key:
+    # Expose every curated provider/model so the TUI model list is not reduced to the one logged-in model.
+    for item in MODEL_CATALOG:
+        provider = item["provider"]
+        spec = PROVIDERS.get(provider)
+        if spec is None:
             continue
-        env_name = f"HW_AUDIT_{provider.upper()}_API_KEY"
-        providers[provider] = {
+        env_name = f"{spec.env_prefix}_API_KEY"
+        entry = providers.setdefault(provider, {
             "name": f"{provider} (HardwareEngineer)",
             "package": "@ai-sdk/openai-compatible",
             "env": [env_name],
-            "settings": {
-                "baseURL": profile.base_url,
-                "apiKey": "{env:" + env_name + "}",
-            },
-            "models": {
-                profile.model: {
-                    "name": profile.model,
-                    "capabilities": {"tools": True},
-                }
-            },
-        }
-        if active is None:
-            active = provider
+            "settings": {"baseURL": spec.default_base_url, "apiKey": "{env:" + env_name + "}"},
+            "models": {},
+        })
+        entry["models"][item["model"]] = {"name": item["model"], "capabilities": {"tools": True}}
+    for provider, profile in state.profiles.items():
+        if provider in providers and profile.base_url:
+            providers[provider]["settings"]["baseURL"] = profile.base_url
+        if provider in providers and profile.model:
+            providers[provider]["models"][profile.model] = {"name": profile.model,
+                                                            "capabilities": {"tools": True}}
     model = None
     if active and state.profiles.get(active):
         model = f"{active}/{state.profiles[active].model}"
@@ -374,6 +377,7 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
 
 __all__ = ["AGENT_NAME", "build_config", "config_path", "find_opencode", "launch", "mcp_list",
            "write_agent", "write_agents", "write_config"]
+
 
 
 
