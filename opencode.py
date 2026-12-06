@@ -205,6 +205,21 @@ def _provider_block(state: Any, workspace: str | Path = ".") -> tuple[dict[str, 
             continue
         for model in models:
             providers[provider]["models"].setdefault(model, {"name": model, "capabilities": {"tools": True}})
+    try:
+        from .agentapi import load as load_agent_apis
+
+        for agent_name, profile in load_agent_apis(workspace)["agents"].items():
+            provider = "agent-" + agent_name
+            env_name = "HW_AUDIT_AGENT_" + "".join(ch if ch.isalnum() else "_" for ch in agent_name).upper() + "_API_KEY"
+            providers[provider] = {
+                "name": f"{agent_name} (API profile)",
+                "package": "@ai-sdk/openai-compatible",
+                "env": [env_name],
+                "settings": {"baseURL": profile["baseUrl"], "apiKey": "{env:" + env_name + "}"},
+                "models": {profile["model"]: {"name": profile["model"], "capabilities": {"tools": True}}},
+            }
+    except Exception:  # noqa: BLE001 - profile discovery never blocks launch
+        pass
     model = None
     if active and state.profiles.get(active):
         model = f"{active}/{state.profiles[active].model}"
@@ -341,6 +356,14 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
     state = load_state(root)
     env.update({key: value for key, value in merged_environment(root, state=state).items()
                 if key.startswith("HW_AUDIT_") and key.endswith("_API_KEY")})
+    try:
+        from .agentapi import load as load_agent_apis
+
+        for agent_name, profile in load_agent_apis(root)["agents"].items():
+            safe = "".join(ch if ch.isalnum() else "_" for ch in agent_name).upper()
+            env[f"HW_AUDIT_AGENT_{safe}_API_KEY"] = profile.get("apiKey") or ""
+    except Exception:  # noqa: BLE001
+        pass
     command = _opencode_prefix(root, allow_npx=allow_npx)
     if command is None:
         return {"ok": False,

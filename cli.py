@@ -911,7 +911,7 @@ def cmd_model(args: argparse.Namespace) -> int:
             print(ui.kv("active", active.get("active") or "none", key_width=10) +
                   "  " + ui.kv("model", active.get("model") or "-", key_width=8))
             print(ui.hint("configure with API key only: hardwareengineer model setup --provider <id> --api-key <key>"))
-            print(ui.section(f"Code-agent integrations · {len(integrations)}"))
+            print(ui.section(f"Popular · AI providers + code-agent integrations · {len(integrations)}"))
             for item in integrations:
                 print(f"  {ui.pad(item['id'], 18)} {'enabled' if item['enabled'] else 'available':<10} "
                       f"{'installed' if item['installed'] else 'missing':<9} {' '.join(item['command'])}")
@@ -2180,6 +2180,39 @@ def cmd_diy_mcp(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
 
 
+def cmd_free(args: argparse.Namespace) -> int:
+    from .modelconfig import model_catalog
+
+    items = model_catalog(free_only=True)
+    if _is_json(args):
+        _dump({"ok": True, "count": len(items), "models": items})
+    else:
+        print(ui.section(f"Free-tier models · {len(items)}"))
+        for item in items:
+            print(f"  {ui.pad(item['provider'], 12)} {ui.pad(item['model'], 38)} {item['note']}")
+        print(ui.hint("Free tiers still require the provider's own API key and are rate-limited."))
+    return EXIT_OK
+
+
+def cmd_superagent(args: argparse.Namespace) -> int:
+    from . import superagent
+
+    command = args.super_command
+    if command == "plan":
+        value = superagent.plan(args.query or "", budget=args.budget)
+    elif command == "bench":
+        value = superagent.benchmark()
+    elif command == "search":
+        value = {"ok": True, "results": superagent.search(args.query or "")}
+    else:
+        value = superagent.status()
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
+
+
 def cmd_agentapi(args: argparse.Namespace) -> int:
     from . import agentapi
 
@@ -3350,7 +3383,7 @@ def build_parser() -> argparse.ArgumentParser:
     wish.add_argument("--team", action="store_true", help="run parallel research/code/pcb/supply agents first")
     wish.add_argument("--visible", action="store_true")
     wish.add_argument("--agent-mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                              "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "open"], default=None,
+                                              "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "super", "open"], default=None,
                       help="restrict the deterministic engine/tools to one HardwareEngineer mode")
     wish.add_argument("--ai", action="store_true", help="use the configured model to choose the engine")
     wish.add_argument("--workspace", default=".")
@@ -3558,6 +3591,18 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.add_argument("--workspace", default=".")
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
+    free_parser = sub.add_parser("free", help="List free-tier models and their providers")
+    _add_common(free_parser)
+    free_parser.set_defaults(func=cmd_free)
+
+    super_parser = sub.add_parser("superagent", help="DSH superagent-inspired compact planning and token budget")
+    _add_common(super_parser)
+    super_parser.add_argument("super_command", nargs="?", default="status",
+                              choices=["status", "plan", "bench", "search"])
+    super_parser.add_argument("query", nargs="?")
+    super_parser.add_argument("--budget", type=int, default=1200)
+    super_parser.set_defaults(func=cmd_superagent)
+
     agentapi_parser = sub.add_parser("agentapi", help="BYO API-key profiles for code agents")
     _add_common(agentapi_parser)
     agentapi_parser.add_argument("agentapi_command", nargs="?", default="list",
@@ -3666,7 +3711,7 @@ def build_parser() -> argparse.ArgumentParser:
     agent.add_argument("--auto", action="store_true")
     agent.add_argument("--pure", action="store_true")
     agent.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                          "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "open"],
+                                          "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "super", "open"],
                        default=None, help="HardwareEngineer agent mode")
     agent.set_defaults(func=cmd_agent)
 
@@ -3675,7 +3720,7 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("message", nargs="+")
     chat.add_argument("--workspace", default=".")
     chat.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                         "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "open"],
+                                         "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "super", "open"],
                       default=None)
     chat.set_defaults(func=cmd_agent)
 

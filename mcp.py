@@ -128,6 +128,8 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__superagent_plan": "Build a compact DSH-superagent-style plan and token estimate.",
+            "__superagent_bench": "Compare compact and naive planning-context token estimates.",
             "__agent_api_call": "Call a configured code-agent OpenAI-compatible API profile.",
             "__diy_mcp_call": "Call a tool on a user-defined external MCP server.",
             "__easyeda_skill_search": "Search the bundled EasyEDA Pro API skill docs.",
@@ -388,6 +390,14 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "superagent_plan":
+                from .superagent import plan
+
+                return json.dumps(plan(str(args.get("request") or "")), ensure_ascii=False), False
+            if name == "superagent_bench":
+                from .superagent import benchmark
+
+                return json.dumps(benchmark(), ensure_ascii=False), False
             if name == "agent_api_call":
                 from .agentapi import call
 
@@ -625,6 +635,8 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "superagent_plan": ("__superagent_plan", _schema({"request": {"type": "string"}}, ["request"]), read),
+        "superagent_bench": ("__superagent_bench", _schema({}, []), read),
         "agent_api_call": ("__agent_api_call", _schema({"name": {"type": "string"}, "prompt": {"type": "string"}},
                                                          ["name", "prompt"]), read),
         "diy_mcp_call": ("__diy_mcp_call", _schema({"server": {"type": "string"}, "tool": {"type": "string"},

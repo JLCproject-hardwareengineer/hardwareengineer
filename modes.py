@@ -106,6 +106,14 @@ MODE_SPECS: dict[str, dict[str, Any]] = {
         "tools": ["dispatch", "team", "verify", "supply", "jlc", "release"],
         "focus": "Decompose one objective into dependency tasks, dispatch to specialist agents in parallel, merge results and hand off to verification. Never duplicate a write across agents.",
     },
+    "super": {
+        "id": "hardwareengineersuper", "agent": "hardwareengineersuper", "title": "Super-agent orchestration",
+        "engines": _ALL_ENGINES,
+        "tools": ["dispatch", "team", "audit", "verify", "jlc", "release"],
+        "focus": "Minimize human attention and token waste: scope first, authorize explicitly, use the smallest "
+                 "tool/engine, compress context, and hand off evidence instead of restating it. Never trade safety "
+                 "for fewer tokens.",
+    },
     "open": {
         "id": "hardwareengineeropen", "agent": "hardwareengineeropen", "title": "Open-source release engine",
         "engines": [],
