@@ -1344,7 +1344,7 @@ def cmd_agents(args: argparse.Namespace) -> int:
     elif command == "bind":
         try:
             value = bind(args.name, command=args.command or args.name, color=args.color or "",
-                         workspace=args.workspace)
+                         models=args.models or "", workspace=args.workspace)
         except ValueError as exc:
             ui.error(str(exc))
             return EXIT_ERROR
@@ -1356,7 +1356,8 @@ def cmd_agents(args: argparse.Namespace) -> int:
         print(ui.section("Code-agent bindings"))
         for name, spec in (value.get("agents") or {}).items():
             print(f"  {ui.pad(name, 12)} {spec.get('color') or '-':<10} "
-                  f"{'enabled' if spec.get('enabled') else 'off'}  {' '.join(spec.get('command') or [])}")
+                  f"{'enabled' if spec.get('enabled') else 'off'}  {' '.join(spec.get('command') or [])}"
+                  f"  models={','.join(spec.get('models') or []) or '-'}")
     return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
 
 
@@ -1773,12 +1774,20 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         server = McpServer(args.workspace, lang=_lang(args), project=args.project, bom=args.bom,
                            source=args.source)
         tools = server._tool_list()
+        from .mcp_registry import load as load_mcp_servers
+
+        external = load_mcp_servers(args.workspace).get("servers") or {}
         if _is_json(args):
-            _dump({"ok": True, "count": len(tools), "tools": tools})
+            _dump({"ok": True, "count": len(tools), "tools": tools,
+                   "external_servers": [{"name": name, **spec} for name, spec in external.items()]})
         else:
             print(ui.section(f"MCP tools · {len(tools)}"))
             for item in tools:
                 print(f"  {ui.pad(item['name'], 34)} {item.get('description') or ''}")
+            if external:
+                print(ui.section(f"External MCP servers · {len(external)}"))
+                for name, spec in external.items():
+                    print(f"  {ui.pad(name, 20)} {' '.join(spec.get('command') or [])}")
         return EXIT_OK
     if getattr(args, "self_test", False):
         server = McpServer(args.workspace, lang=_lang(args), project=args.project, bom=args.bom,
@@ -2009,6 +2018,78 @@ def cmd_repair(args: argparse.Namespace) -> int:
 # DRC
 
 # ---------------------------------------------------------------------------------------------------------------
+
+
+def cmd_hdl(args: argparse.Namespace) -> int:
+    from .hdl import list_tools, plan, run
+
+    command = args.hdl_command
+    if command == "list":
+        value = {"ok": True, "tools": list_tools()}
+    elif command == "plan":
+        value = plan(args.query or "")
+    else:
+        value = run(args.tool or "", (args.args or "").split(), workspace=args.workspace,
+                    confirm=bool(args.confirm))
+    if _is_json(args):
+        _dump(value)
+    else:
+        if command == "list":
+            print(ui.section("Python HDL / HLS tools"))
+            print(ui.table(["TOOL", "CATEGORY", "INSTALLED", "MODE", "PACKAGE"],
+                           [[item["name"], item["categoryLabel"],
+                             "yes" if item["installed"] else "no", item["mode"], item["package"]]
+                            for item in value["tools"]], aligns=["left", "left", "left", "left", "left"]))
+        elif command == "plan":
+            print(ui.section(f"HDL plan · {value['request']}"))
+            for item in value["tools"]:
+                print(f"  {ui.pad(item['name'], 24)} {item['categoryLabel']:<18} "
+                      f"{'installed' if item['installed'] else item['install']}")
+        else:
+            _dump(value)
+    return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
+
+
+def cmd_intake(args: argparse.Namespace) -> int:
+    from .intake import run_intake, spec_text
+
+    value = run_intake(args.text or "", args.workspace, interactive=not args.defaults)
+    if args.wish:
+        from .wish import run_wish
+        value["wish"] = run_wish(spec_text(value), args.workspace, build=bool(args.build), mode="wish")
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("Hardware intake"))
+        print(spec_text(value))
+        print(ui.kv("saved", value["path"], key_width=8))
+    return EXIT_OK
+
+
+def cmd_mcp_servers(args: argparse.Namespace) -> int:
+    import shlex
+
+    from .mcp_registry import add, load, remove
+
+    command = args.servers_command
+    try:
+        if command == "list":
+            value = {"ok": True, **load(args.workspace)}
+        elif command == "add":
+            if not args.name or not args.command:
+                ui.error("--name and --command are required")
+                return EXIT_ERROR
+            value = add(args.name, shlex.split(args.command), workspace=args.workspace)
+        else:
+            value = remove(args.name or "", workspace=args.workspace)
+    except ValueError as exc:
+        ui.error(str(exc))
+        return EXIT_ERROR
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK
 
 
 def cmd_autorepair(args: argparse.Namespace) -> int:
@@ -3103,12 +3184,41 @@ def build_parser() -> argparse.ArgumentParser:
     taxonomy.add_argument("--query", help="search the taxonomy")
     taxonomy.set_defaults(func=cmd_taxonomy)
 
+    hdl_parser = sub.add_parser("hdl", help="Python HDL/HLS/build/verification adapters")
+    _add_common(hdl_parser)
+    hdl_parser.add_argument("hdl_command", nargs="?", default="list", choices=["list", "plan", "run"])
+    hdl_parser.add_argument("query", nargs="?")
+    hdl_parser.add_argument("--tool")
+    hdl_parser.add_argument("--args", default="")
+    hdl_parser.add_argument("--workspace", default=".")
+    hdl_parser.add_argument("--confirm", action="store_true")
+    hdl_parser.set_defaults(func=cmd_hdl)
+
+    intake_parser = sub.add_parser("intake", help="Detailed hardware intake interview before generation")
+    _add_common(intake_parser)
+    intake_parser.add_argument("parts", nargs="*")
+    intake_parser.add_argument("--text")
+    intake_parser.add_argument("--defaults", action="store_true")
+    intake_parser.add_argument("--wish", action="store_true")
+    intake_parser.add_argument("--build", action="store_true")
+    intake_parser.add_argument("--workspace", default=".")
+    intake_parser.set_defaults(func=cmd_intake)
+
+    servers_parser = sub.add_parser("mcp-servers", help="Show/add/remove external MCP servers")
+    _add_common(servers_parser)
+    servers_parser.add_argument("servers_command", nargs="?", default="list", choices=["list", "add", "remove"])
+    servers_parser.add_argument("name", nargs="?")
+    servers_parser.add_argument("--command")
+    servers_parser.add_argument("--workspace", default=".")
+    servers_parser.set_defaults(func=cmd_mcp_servers)
+
     agents_parser = sub.add_parser("agents", help="Bind opencode / piagent / freebuff code agents")
     _add_common(agents_parser)
     agents_parser.add_argument("agents_command", nargs="?", default="list", choices=["list", "bind", "unbind"])
     agents_parser.add_argument("name", nargs="?")
     agents_parser.add_argument("--command")
     agents_parser.add_argument("--color")
+    agents_parser.add_argument("--models", help="comma-separated model ids")
     agents_parser.add_argument("--workspace", default=".")
     agents_parser.set_defaults(func=cmd_agents)
 

@@ -122,6 +122,9 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__hdl_list": "List Python HDL/HLS/build/verification adapters and whether each is installed.",
+            "__hdl_plan": "Map a hardware request to suitable Python HDL/HLS tools.",
+            "__hdl_run": "Run an installed HDL tool's CLI with explicit arguments and confirmation.",
             "__service_status": "Report the embedded local background service.",
             "__mcp_bridge_list": "List an external stdio MCP server and its tools from .hw-audit/mcp-servers.json.",
             "__mcp_bridge_call": "Call a tool on an external stdio MCP server (CAD/CAM/slicer/supply).",
@@ -371,6 +374,22 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "hdl_list":
+                from .hdl import list_tools
+
+                return json.dumps({"ok": True, "tools": list_tools()}, ensure_ascii=False, default=str), False
+            if name == "hdl_plan":
+                from .hdl import plan
+
+                return json.dumps(plan(str(args.get("request"))), ensure_ascii=False, default=str), False
+            if name == "hdl_run":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation"}, ensure_ascii=False), True
+                from .hdl import run
+
+                value = run(str(args.get("tool")), str(args.get("args") or "").split(), workspace=self.workspace,
+                            confirm=True)
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
             if name == "service_status":
                 from .harness import SERVICE
 
@@ -549,6 +568,10 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "hdl_list": ("__hdl_list", _schema({}, []), read),
+        "hdl_plan": ("__hdl_plan", _schema({"request": {"type": "string"}}, ["request"]), read),
+        "hdl_run": ("__hdl_run", _schema({"tool": {"type": "string"}, "args": {"type": "string"},
+                                           "confirm": {"type": "boolean"}}, ["tool", "confirm"]), write),
         "service_status": ("__service_status", _schema({}, []), read),
         "mcp_bridge_list": ("__mcp_bridge_list", _schema({"server": {"type": "string"}}, ["server"]), read),
         "mcp_bridge_call": ("__mcp_bridge_call", _schema({"server": {"type": "string"},
