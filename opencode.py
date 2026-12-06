@@ -24,21 +24,39 @@ from . import __version__
 from .jlc import find_binary
 from .modelconfig import load_state, merged_environment
 
-OPENCODE_PACKAGE = "opencode-ai"
-OPENCODE_VERSION = "1.19.6"
+OPENCODE_PACKAGE = "@opencode/cli"
+OPENCODE_VERSION = "2.4.5"
 CONFIG_DIR = ".opencode"
 CONFIG_NAME = "opencode.json"
+AGENT_NAME = "hardware-engineer"
+AGENT_TEMPLATE = Path(__file__).resolve().parent / "data" / "opencode" / "hardware-engineer.md"
 
 
-def find_opencode() -> Path | None:
+def find_opencode(workspace: str | Path | None = None) -> Path | None:
+    """Find a standalone OpenCode runtime without installing an npm package.
+
+    Packaged hw-audit EXEs carry ``opencode.exe`` inside the PyInstaller extraction directory. Source checkouts can use
+    ``packaging/vendor/opencode.exe`` or an explicitly installed command. npx is deliberately not considered here;
+    it is opt-in via ``--allow-npx``.
+    """
     found = shutil.which("opencode")
     if found:
         return Path(found)
+    roots: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        roots.append(Path(meipass))
+    roots.append(Path(__file__).resolve().parent.parent / "packaging" / "vendor")
+    if workspace:
+        roots.append(Path(workspace).expanduser().resolve() / ".hw-audit" / "opencode")
     if os.name == "nt":
-        for base in (Path(os.environ.get("APPDATA", "")) / "npm",
-                     Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "opencode"):
-            for name in ("opencode.cmd", "opencode.exe", "opencode"):
-                candidate = base / name
+        roots.extend([Path(os.environ.get("APPDATA", "")) / "npm",
+                      Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "opencode",
+                      Path(os.environ.get("LOCALAPPDATA", "")) / "hw-audit" / "opencode"])
+    for base in roots:
+        for name in ("opencode.exe", "opencode.cmd", "opencode"):
+            candidates = [base / name, base / "bin" / name, base / "node_modules" / ".bin" / name]
+            for candidate in candidates:
                 if candidate.is_file():
                     return candidate
     return None
@@ -59,6 +77,24 @@ def config_path(workspace: str | Path = ".") -> Path:
     return Path(workspace).expanduser().resolve() / CONFIG_DIR / CONFIG_NAME
 
 
+def agent_path(workspace: str | Path = ".") -> Path:
+    return Path(workspace).expanduser().resolve() / CONFIG_DIR / "agent" / f"{AGENT_NAME}.md"
+
+
+def write_agent(workspace: str | Path = ".") -> Path:
+    """Install the native HardwareEngineer primary agent into the project's OpenCode config."""
+    path = agent_path(workspace)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        text = AGENT_TEMPLATE.read_text(encoding="utf-8")
+    except OSError:
+        text = ("---\ndescription: HardwareEngineer\nmode: primary\n---\n\n"
+                "You are HardwareEngineer, an AI hardware engineer. Use the hw-audit and jlc MCP tools. "
+                "Always answer in the user's language; never claim results a tool did not return.\n")
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def _hw_audit_command(workspace: Path) -> list[str]:
     if getattr(sys, "frozen", False):
         return [sys.executable, "mcp", "--workspace", str(workspace)]
@@ -75,17 +111,17 @@ def _provider_block(state: Any) -> tuple[dict[str, Any], str | None]:
             continue
         env_name = f"HW_AUDIT_{provider.upper()}_API_KEY"
         providers[provider] = {
-            "npm": "@ai-sdk/openai-compatible",
-            "name": f"{provider} (hw-audit)",
+            "name": f"{provider} (HardwareEngineer)",
+            "package": "@ai-sdk/openai-compatible",
             "env": [env_name],
-            "options": {
+            "settings": {
                 "baseURL": profile.base_url,
                 "apiKey": "{env:" + env_name + "}",
             },
             "models": {
                 profile.model: {
                     "name": profile.model,
-                    "tool_call": True,
+                    "capabilities": {"tools": True},
                 }
             },
         }
@@ -102,25 +138,31 @@ def build_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str
     state = load_state(root)
     providers, model = _provider_block(state)
     jlc = find_binary()
-    mcp: dict[str, Any] = {
+    servers: dict[str, Any] = {
         "hw-audit": {
             "type": "local",
             "command": _hw_audit_command(root),
-            "enabled": True,
-            "timeout": 120000,
+            "disabled": False,
+            "protocol": "legacy",
+            "timeout": {"startup": 120000, "catalog": 120000, "execution": 600000},
         }
     }
     if jlc:
-        mcp["jlc"] = {
+        servers["jlc"] = {
             "type": "local",
             "command": [str(jlc), "--mcp", "stdio"],
-            "enabled": True,
-            "timeout": 180000,
+            "disabled": False,
+            "protocol": "legacy",
             "codemode": False,
+            "timeout": {"startup": 180000, "catalog": 180000, "execution": 600000},
         }
     config: dict[str, Any] = {
         "$schema": "https://opencode.ai/config.json",
-        "mcp": mcp,
+        "mcp": {"servers": servers},
+        "default_agent": AGENT_NAME,
+        "share": "disabled",
+        "update": "disable",
+        "username": "HardwareEngineer",
     }
     if providers:
         config["provider"] = providers
@@ -143,14 +185,20 @@ def write_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str
             existing = {}
     generated = build_config(root, lang=lang)
     merged = {**existing, **generated}
-    if isinstance(existing.get("mcp"), dict):
-        merged["mcp"] = {**existing["mcp"], **generated["mcp"]}
+    # v2 owns MCP under mcp.servers; drop a legacy top-level server record so the old shape cannot shadow it.
+    if isinstance(existing.get("mcp"), dict) and "servers" not in existing["mcp"]:
+        merged["mcp"] = generated["mcp"]
+    elif isinstance(existing.get("mcp"), dict):
+        merged["mcp"] = {"servers": {**existing["mcp"].get("servers", {}),
+                                        **generated["mcp"]["servers"]}}
     if isinstance(existing.get("provider"), dict) and isinstance(generated.get("provider"), dict):
         merged["provider"] = {**existing["provider"], **generated["provider"]}
     path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     agents = write_agents(root)
-    return {"config": str(path), "agents": str(agents), "mcp": list(merged.get("mcp") or {}),
-            "model": merged.get("model"), "binary": str(find_opencode() or find_npx() or "")}
+    agent = write_agent(root)
+    return {"config": str(path), "agents": str(agents), "agent": str(agent),
+            "mcp": list((merged.get("mcp") or {}).get("servers") or {}), "model": merged.get("model"),
+            "binary": str(find_opencode(root) or find_npx() or "")}
 
 
 AGENTS_BLOCK = """
@@ -185,18 +233,20 @@ def write_agents(workspace: str | Path = ".") -> Path:
     return path
 
 
-def _opencode_prefix() -> list[str] | None:
-    binary = find_opencode()
+def _opencode_prefix(workspace: str | Path = ".", *, allow_npx: bool = False) -> list[str] | None:
+    binary = find_opencode(workspace)
     if binary is not None:
         return [str(binary)]
-    npx = find_npx()
-    if npx is not None:
-        return [str(npx), "-y", f"{OPENCODE_PACKAGE}@{OPENCODE_VERSION}"]
+    if allow_npx:
+        npx = find_npx()
+        if npx is not None:
+            return [str(npx), "-y", f"{OPENCODE_PACKAGE}@{OPENCODE_VERSION}"]
     return None
 
 
 def launch(workspace: str | Path = ".", *, message: str | None = None, model: str | None = None,
-           auto: bool = False, pure: bool = False, install: bool = False) -> dict[str, Any]:
+           auto: bool = False, pure: bool = False, install: bool = False,
+           allow_npx: bool = False, agent: str | None = AGENT_NAME) -> dict[str, Any]:
     root = Path(workspace).expanduser().resolve()
     info = write_config(root)
     env = dict(os.environ)
@@ -204,24 +254,23 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
     state = load_state(root)
     env.update({key: value for key, value in merged_environment(root, state=state).items()
                 if key.startswith("HW_AUDIT_") and key.endswith("_API_KEY")})
-    command = _opencode_prefix()
+    command = _opencode_prefix(root, allow_npx=allow_npx)
     if command is None:
-        return {"ok": False, "error": "opencode and npx were not found; install Node.js or opencode-ai.",
+        return {"ok": False,
+                "error": "bundled/local OpenCode runtime not found; use the packaged EXE or pass --allow-npx explicitly.",
                 "config": info}
     if message:
-        command += ["run", message, "--dir", str(root)]
+        command += ["run", message]
         if model:
             command += ["--model", model]
+        if agent:
+            command += ["--agent", agent]
         if auto:
             command += ["--auto"]
-        if pure:
-            command += ["--pure"]
     else:
+        # OpenCode v2 has no --agent/--model/--pure global flags for the TUI. The project config's
+        # default_agent = hardware-engineer selects the HardwareEngineer prompt, tools and identity.
         command += [str(root)]
-        if model:
-            command += ["--model", model]
-        if pure:
-            command += ["--pure"]
     try:
         completed = subprocess.run(command, cwd=root, env=env)
     except OSError as exc:
@@ -229,12 +278,12 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
     return {"ok": completed.returncode == 0, "exitCode": completed.returncode, "command": command, "config": info}
 
 
-def mcp_list(workspace: str | Path = ".") -> dict[str, Any]:
-    """Ask the real opencode binary to list configured MCP servers (no model required)."""
+def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[str, Any]:
+    """Ask the real OpenCode binary to list configured MCP servers (no npm install by default)."""
     root = Path(workspace).expanduser().resolve()
-    command = _opencode_prefix()
+    command = _opencode_prefix(root, allow_npx=allow_npx)
     if command is None:
-        return {"ok": False, "error": "opencode and npx were not found"}
+        return {"ok": False, "error": "bundled/local OpenCode runtime not found; pass --allow-npx explicitly to use npx"}
     env = dict(os.environ)
     env.setdefault("OPENCODE_DB", str(root / ".hw-audit" / "opencode-status.db"))
     try:
@@ -246,5 +295,5 @@ def mcp_list(workspace: str | Path = ".") -> dict[str, Any]:
             "exitCode": proc.returncode}
 
 
-__all__ = ["build_config", "config_path", "find_npx", "find_opencode", "launch", "mcp_list", "write_agents",
-           "write_config"]
+__all__ = ["AGENT_NAME", "build_config", "config_path", "find_npx", "find_opencode", "launch", "mcp_list",
+           "write_agent", "write_agents", "write_config"]

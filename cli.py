@@ -1758,7 +1758,7 @@ def cmd_opencode(args: argparse.Namespace) -> int:
 
     workspace = Path(args.workspace).expanduser().resolve()
     if args.mcp_list:
-        value = mcp_list(workspace)
+        value = mcp_list(workspace, allow_npx=bool(args.allow_npx))
         if _is_json(args):
             _dump(value)
         else:
@@ -1769,8 +1769,9 @@ def cmd_opencode(args: argparse.Namespace) -> int:
         if _is_json(args):
             _dump({"ok": True, "config": build_config(workspace, lang=_lang(args)), "paths": info})
         else:
-            print(ui.section("OpenCode configuration"))
+            print(ui.section("HardwareEngineer · OpenCode agent"))
             print(ui.kv("config", info["config"], key_width=10))
+            print(ui.kv("agent", info.get("agent") or "hardware-engineer", key_width=10))
             print(ui.kv("agents", info["agents"], key_width=10))
             print(ui.kv("mcp", ", ".join(info["mcp"]), key_width=10))
             print(ui.kv("model", info.get("model") or "not configured", key_width=10))
@@ -1780,7 +1781,7 @@ def cmd_opencode(args: argparse.Namespace) -> int:
         ui.warn("OpenCode TUI needs an interactive terminal; use --run \"...\" for one message")
         return EXIT_OK
     value = launch(workspace, message=args.run, model=args.model, auto=bool(args.auto),
-                   pure=bool(args.pure))
+                   pure=bool(args.pure), allow_npx=bool(args.allow_npx))
     if _is_json(args):
         _dump(value)
     elif not value.get("ok"):
@@ -2130,6 +2131,8 @@ def build_parser() -> argparse.ArgumentParser:
     opencode.add_argument("--auto", action="store_true", help="auto-approve non-denied permissions")
     opencode.add_argument("--pure", action="store_true", help="disable external plugins")
     opencode.add_argument("--mcp-list", action="store_true", help="ask OpenCode to list MCP servers")
+    opencode.add_argument("--allow-npx", action="store_true",
+                          help="explicitly allow npx download; default uses only bundled/local OpenCode")
     opencode.set_defaults(func=cmd_opencode)
 
     tools = sub.add_parser("tools", help="List or run registered tools")
@@ -2257,6 +2260,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         ui.set_color(False)
     if getattr(args, "command", None) is None:
         if sys.stdin.isatty() and sys.stdout.isatty():
+            # The packaged EXE carries the OpenCode runtime. Open it directly so the primary UI is one prompt box;
+            # source checkouts without a bundled runtime fall back to the hardwareengineer dashboard.
+            from .opencode import find_opencode, launch
+
+            workspace = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
+            if find_opencode(workspace) is not None:
+                value = launch(workspace, allow_npx=False)
+                return EXIT_OK if value.get("ok") else EXIT_BRIDGE
             from .shell import dashboard
 
             return dashboard(".")
@@ -2264,7 +2275,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print()
         parser.print_help()
         print()
-        print(ui.hint("start the terminal workbench with `hw-audit studio` or `hw-audit shell`"))
+        print(ui.hint("start OpenCode with `hw-audit opencode`, or the offline fallback with `hw-audit studio`"))
         return EXIT_OK
     try:
         return int(args.func(args))

@@ -188,6 +188,137 @@ def _comparator(text: str) -> tuple[CircuitSpec, dict[str, Any]]:
     return spec, analysis
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# analog: non-inverting op-amp amplifier (LM358)
+# ---------------------------------------------------------------------------------------------------------------
+def _opamp_noninv(text: str) -> tuple[CircuitSpec, dict[str, Any]]:
+    parts = [
+        Part("J1", "IN 2P", "HDR-2P_2.54mm", "hdr2", {"1": "IN", "2": "GND"}, 140, 600, 260, 600),
+        Part("R1", "10k", "R0603", "res", {"1": "IN", "2": "INP"}, 350, 590, 520, 590),
+        Part("U1", "LM358", "SOIC-8", "ic8",
+             {"1": "OUT", "2": "FB", "3": "INP", "4": "GND", "5": "GND", "6": "GND",
+              "7": "", "8": "VCC"}, 600, 600, 900, 600),
+        Part("R2", "100k", "R0603", "res", {"1": "OUT", "2": "FB"}, 800, 700, 1050, 700),
+        Part("R3", "10k", "R0603", "res", {"1": "FB", "2": "GND"}, 700, 500, 1050, 500),
+        Part("R4", "330Ω", "R0603", "res", {"1": "OUT", "2": "LED_A"}, 900, 500, 1150, 500),
+        Part("D1", "RED", "LED0603", "led", {"1": "LED_A", "2": "GND"}, 1000, 500, 1250, 500),
+        Part("C1", "100nF", "C0603", "cap", {"1": "VCC", "2": "GND"}, 400, 750, 520, 850),
+        Part("J2", "OUT 2P", "HDR-2P_2.54mm", "hdr2", {"1": "OUT", "2": "GND"}, 1200, 600, 1320, 600),
+    ]
+    wires = []
+    powers = [
+        _flag("IN", 110, 600, "up"), _flag("GND", 170, 600, "down"),
+        _flag("IN", 330, 590, "up"), _flag("INP", 370, 590, "up"),
+        _flag("OUT", 570, 630, "up"), _flag("FB", 570, 610, "up"),
+        _flag("INP", 570, 590, "up"), _flag("GND", 570, 570, "down"),
+        _flag("GND", 630, 570, "down"), _flag("GND", 630, 590, "down"),
+        _flag("VCC", 630, 630, "up"),
+        _flag("OUT", 780, 700, "up"), _flag("FB", 820, 700, "up"),
+        _flag("FB", 680, 500, "up"), _flag("GND", 720, 500, "down"),
+        _flag("OUT", 880, 500, "up"), _flag("LED_A", 920, 500, "up"),
+        _flag("LED_A", 980, 500, "up"), _flag("GND", 1020, 500, "down"),
+        _flag("VCC", 380, 750, "up"), _flag("GND", 420, 750, "down"),
+        _flag("OUT", 1170, 600, "up"), _flag("GND", 1230, 600, "down"),
+    ]
+    analysis = {"type": "non_inverting_opamp", "device": "LM358", "gain": 11,
+                "formula": "G = 1 + R2/R3", "r_in": "10k", "r_feedback": "100k",
+                "supply": "single supply; verify input common-mode and output swing"}
+    spec = _spec("ANALOG_OPAMP_NONINV", "Non-inverting amplifier (LM358, G=11)", parts, powers, wires,
+                 notes=["LM358 dual op-amp, channel A", "G = 1 + 100k/10k = 11",
+                        "Single-supply: bias the input or use a split supply", "Unused channel inputs grounded"],
+                 board=(1800.0, 1100.0))
+    return spec, analysis
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# analog: NE555 astable oscillator
+# ---------------------------------------------------------------------------------------------------------------
+def _ne555_astable(text: str) -> tuple[CircuitSpec, dict[str, Any]]:
+    parts = [
+        Part("J1", "VCC 2P", "HDR-2P_2.54mm", "hdr2", {"1": "VCC", "2": "GND"}, 140, 700, 260, 700),
+        Part("U1", "NE555", "SOIC-8", "ic8",
+             {"1": "GND", "2": "THR", "3": "OUT", "4": "VCC", "5": "CTRL", "6": "THR",
+              "7": "DIS", "8": "VCC"}, 600, 600, 900, 600),
+        Part("R1", "10k", "R0603", "res", {"1": "VCC", "2": "DIS"}, 800, 720, 1050, 720),
+        Part("R2", "100k", "R0603", "res", {"1": "DIS", "2": "THR"}, 800, 620, 1050, 620),
+        Part("C1", "10uF", "C0603", "cap", {"1": "THR", "2": "GND"}, 900, 450, 1050, 450),
+        Part("C2", "10nF", "C0603", "cap", {"1": "CTRL", "2": "GND"}, 800, 450, 1050, 450),
+        Part("R3", "330Ω", "R0603", "res", {"1": "OUT", "2": "LED_A"}, 400, 350, 650, 350),
+        Part("D1", "RED", "LED0603", "led", {"1": "LED_A", "2": "GND"}, 500, 350, 750, 350),
+    ]
+    wires = []
+    powers = [
+        _flag("VCC", 110, 700, "up"), _flag("GND", 170, 700, "down"),
+        _flag("GND", 570, 630, "down"), _flag("THR", 570, 610, "up"),
+        _flag("OUT", 570, 590, "up"), _flag("VCC", 570, 570, "up"),
+        _flag("CTRL", 630, 570, "up"), _flag("THR", 630, 590, "up"),
+        _flag("DIS", 630, 610, "up"), _flag("VCC", 630, 630, "up"),
+        _flag("VCC", 780, 720, "up"), _flag("DIS", 820, 720, "up"),
+        _flag("DIS", 780, 620, "up"), _flag("THR", 820, 620, "up"),
+        _flag("THR", 880, 450, "up"), _flag("GND", 920, 450, "down"),
+        _flag("CTRL", 780, 450, "up"), _flag("GND", 820, 450, "down"),
+        _flag("OUT", 380, 350, "up"), _flag("LED_A", 420, 350, "up"),
+        _flag("LED_A", 480, 350, "up"), _flag("GND", 520, 350, "down"),
+    ]
+    analysis = {"type": "ne555_astable", "device": "NE555", "r1_ohm": 10000, "r2_ohm": 100000,
+                "c_f": 10e-6, "frequency_hz": 1.44 / ((10000 + 2 * 100000) * 10e-6),
+                "duty": ">50% (R1+R2 charge, R2 discharge)"}
+    spec = _spec("ANALOG_NE555_ASTABLE", "NE555 astable oscillator", parts, powers, wires,
+                 notes=["NE555 astable, R1=10k, R2=100k, C1=10uF", "f ≈ 0.68 Hz with these values",
+                        "C2 10nF on CTRL", "OUT → 330Ω → LED → GND"], board=(1600.0, 1100.0))
+    return spec, analysis
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# digital: 74HC595 shift register with four LEDs
+# ---------------------------------------------------------------------------------------------------------------
+def _shift_register(text: str) -> tuple[CircuitSpec, dict[str, Any]]:
+    parts = [
+        Part("J1", "SER 2P", "HDR-2P_2.54mm", "hdr2", {"1": "SER", "2": "GND"}, 140, 800, 260, 800),
+        Part("J2", "SRCLK 2P", "HDR-2P_2.54mm", "hdr2", {"1": "SRCLK", "2": "GND"}, 140, 650, 260, 650),
+        Part("J3", "RCLK 2P", "HDR-2P_2.54mm", "hdr2", {"1": "RCLK", "2": "GND"}, 140, 500, 260, 500),
+        Part("U1", "74HC595", "DIP-16", "ic16",
+             {"1": "QB", "2": "QC", "3": "QD", "4": "", "5": "", "6": "", "7": "",
+              "8": "GND", "9": "", "10": "VCC", "11": "SRCLK", "12": "RCLK",
+              "13": "GND", "14": "SER", "15": "QA", "16": "VCC"}, 700, 700, 700, 700),
+        Part("R1", "330Ω", "R0603", "res", {"1": "QA", "2": "LED_A"}, 950, 800, 1150, 800),
+        Part("R2", "330Ω", "R0603", "res", {"1": "QB", "2": "LED_B"}, 950, 700, 1150, 700),
+        Part("R3", "330Ω", "R0603", "res", {"1": "QC", "2": "LED_C"}, 950, 600, 1150, 600),
+        Part("R4", "330Ω", "R0603", "res", {"1": "QD", "2": "LED_D"}, 950, 500, 1150, 500),
+        Part("D1", "RED", "LED0603", "led", {"1": "LED_A", "2": "GND"}, 1050, 800, 1300, 800),
+        Part("D2", "GREEN", "LED0603", "led", {"1": "LED_B", "2": "GND"}, 1050, 700, 1300, 700),
+        Part("D3", "BLUE", "LED0603", "led", {"1": "LED_C", "2": "GND"}, 1050, 600, 1300, 600),
+        Part("D4", "YELLOW", "LED0603", "led", {"1": "LED_D", "2": "GND"}, 1050, 500, 1300, 500),
+    ]
+    powers = [
+        _flag("SER", 110, 800, "up"), _flag("GND", 170, 800, "down"),
+        _flag("SRCLK", 110, 650, "up"), _flag("GND", 170, 650, "down"),
+        _flag("RCLK", 110, 500, "up"), _flag("GND", 170, 500, "down"),
+        _flag("QB", 670, 770, "up"), _flag("QC", 670, 750, "up"),
+        _flag("QD", 670, 730, "up"), _flag("GND", 670, 630, "down"),
+        _flag("VCC", 730, 770, "up"), _flag("QA", 730, 750, "up"),
+        _flag("SER", 730, 730, "up"), _flag("GND", 730, 710, "down"),
+        _flag("RCLK", 730, 690, "up"), _flag("SRCLK", 730, 670, "up"),
+        _flag("VCC", 730, 650, "up"),
+        _flag("QA", 930, 800, "up"), _flag("LED_A", 970, 800, "up"),
+        _flag("QB", 930, 700, "up"), _flag("LED_B", 970, 700, "up"),
+        _flag("QC", 930, 600, "up"), _flag("LED_C", 970, 600, "up"),
+        _flag("QD", 930, 500, "up"), _flag("LED_D", 970, 500, "up"),
+        _flag("LED_A", 1030, 800, "up"), _flag("GND", 1070, 800, "down"),
+        _flag("LED_B", 1030, 700, "up"), _flag("GND", 1070, 700, "down"),
+        _flag("LED_C", 1030, 600, "up"), _flag("GND", 1070, 600, "down"),
+        _flag("LED_D", 1030, 500, "up"), _flag("GND", 1070, 500, "down"),
+    ]
+    analysis = {"type": "shift_register", "device": "74HC595", "bits": 8, "driven": 4,
+                "interface": "SER / SRCLK / RCLK", "outputs": ["QA", "QB", "QC", "QD"],
+                "note": "Unused QE-QH and QH' left unconnected; OE tied low, SRCLR tied high."}
+    spec = _spec("DIGITAL_SHIFT_REGISTER", "74HC595 shift register with 4 LEDs", parts, powers, [],
+                 notes=["74HC595 8-bit serial-in/parallel-out", "QA-QD drive 330Ω + LEDs",
+                        "SER/SRCLK/RCLK are 3.3-5 V logic inputs", "OE low, SRCLR high"],
+                 board=(1900.0, 1150.0))
+    return spec, analysis
+
+
 ENGINES: dict[str, Engine] = {
     "analog.led": Engine("analog.led", "analog", {"zh": "LED 指示灯", "en": "LED indicator"},
                          {"zh": "限流电阻 + LED，支持串联/并联/多颗。", "en": "Series resistor + LED; series/parallel arrays."},
@@ -198,9 +329,25 @@ ENGINES: dict[str, Engine] = {
     "analog.ldo": Engine("analog.ldo", "analog", {"zh": "LDO 稳压", "en": "LDO regulator"},
                          {"zh": "5 V → 3.3 V AMS1117，输入/输出电容。", "en": "5 V → 3.3 V AMS1117 with input/output capacitors."},
                          ("ldo", "regulator", "稳压", "ams1117", "3.3v", "3v3"), _ldo),
+    "analog.opamp_noninv": Engine(
+        "analog.opamp_noninv", "analog", {"zh": "运放同相放大", "en": "Non-inverting op-amp"},
+        {"zh": "LM358 同相放大，G=11，反馈/去耦/指示。", "en": "LM358 non-inverting amplifier, G=11, feedback, decoupling and LED."},
+        ("opamp", "op-amp", "运放", "amplifier", "放大", "lm358", "non-inverting"), _opamp_noninv,
+        status="experimental"),
+    "analog.ne555_astable": Engine(
+        "analog.ne555_astable", "analog", {"zh": "555 无稳态振荡", "en": "NE555 astable oscillator"},
+        {"zh": "NE555 无稳态多谐振荡器 + LED。", "en": "NE555 astable multivibrator with LED."},
+        ("555", "ne555", "astable", "oscillator", "振荡", "方波"), _ne555_astable,
+        status="experimental"),
     "digital.and": Engine("digital.and", "digital", {"zh": "数字与门", "en": "Digital AND gate"},
                           {"zh": "74LVC1G08 与门 + LED 指示。", "en": "74LVC1G08 AND gate with LED indicator."},
                           ("and gate", "and-gate", "逻辑", "与门", "74lvc", "digital logic"), _and_gate),
+    "digital.shift_register": Engine(
+        "digital.shift_register", "digital", {"zh": "74HC595 移位寄存器", "en": "74HC595 shift register"},
+        {"zh": "8 位串入并出移位寄存器，4 路 LED 输出，SER/SRCLK/RCLK 接口。",
+         "en": "8-bit serial-in/parallel-out shift register driving four LEDs via SER/SRCLK/RCLK."},
+        ("595", "74hc595", "shift register", "移位寄存器", "串转并", "led driver", "spi output"),
+        _shift_register, status="experimental"),
     "mixed.comparator": Engine("mixed.comparator", "mixed", {"zh": "混合信号比较器", "en": "Mixed-signal comparator"},
                                {"zh": "LM393 比较器 + 分压基准 + LED。", "en": "LM393 comparator with divider reference and LED."},
                                ("comparator", "比较器", "lm393", "threshold", "阈值"), _comparator),

@@ -41,7 +41,10 @@ TAXONOMY: dict[str, Any] = {
         "analog.led": "implemented",
         "analog.rc_lowpass": "implemented",
         "analog.ldo": "implemented",
+        "analog.opamp_noninv": "experimental",
+        "analog.ne555_astable": "experimental",
         "digital.and": "implemented",
+        "digital.shift_register": "experimental",
         "mixed.comparator": "implemented",
     },
 }
