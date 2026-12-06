@@ -1,4 +1,4 @@
-"""Minimal Model Context Protocol (MCP) stdio server for hw-audit.
+﻿"""Minimal Model Context Protocol (MCP) stdio server for hw-audit.
 
 The server deliberately exposes the same guarded tool registry the CLI uses, plus a small set of 嘉立创 EDA
 integration tools.  Write tools require an explicit ``confirm: true`` argument.  Protocol messages are
@@ -18,12 +18,12 @@ from .i18n import normalize_lang
 from .tools import READ, WRITE, ToolContext, registry, run_tool
 
 PROTOCOL = "2024-11-05"
-SERVER_NAME = "hw-audit"
+SERVER_NAME = "hardwareengineer"
 TOOL_PREFIX = "hw_audit_"
 
 
 def _log(message: str) -> None:
-    sys.stderr.write(f"[hw-audit mcp] {message}\n")
+    sys.stderr.write(f"[hardwareengineer mcp] {message}\n")
     sys.stderr.flush()
 
 
@@ -523,3 +523,4 @@ def serve(workspace: str | Path = ".", *, lang: str = "auto", project: str | Non
 
 
 __all__ = ["McpServer", "serve"]
+

@@ -1,4 +1,4 @@
-"""Terminal shell and dashboard: the IDE surface collapsed into one CLI process.
+﻿"""Terminal shell and dashboard: the IDE surface collapsed into one CLI process.
 
 Every capability the old web workbench exposed is reachable from here: file browsing, a small line editor, audits,
 finding triage, repair, LED/design generation, knowledge search, troubleshooting, model configuration, the agent chat
@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import __version__, ui
+from . import ui
 from .audit.report import report_dir_for
 from .audit.service import run_loaded_audit
 from .bridge.gateway import BridgeClient
@@ -735,3 +735,4 @@ def dashboard(workspace: str | Path = ".", *, lang: str = "auto", interactive: b
 
 
 __all__ = ["Shell", "dashboard"]
+

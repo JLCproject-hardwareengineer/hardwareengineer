@@ -234,28 +234,24 @@ def hr(char: str | None = None, *, size: int | None = None, color: str = "line")
 def banner(*, compact: bool = False, subtitle: str | None = None) -> str:
     """The product banner.  Uses a two-colour gradient computed per line."""
     logo = [
-        " ██╗  ██╗██╗    ██╗    ▄▄▄  ██╗   ██╗██████╗ ██╗████████╗",
-        " ██║  ██║██║    ██║   ██▀▀█ ██║   ██║██╔══██╗██║╚══██╔══╝",
-        " ███████║██║ █╗ ██║  ██▀▀▀█ ██║   ██║██║  ██║██║   ██║   ",
-        " ██╔══██║██║███╗██║  ██▄▄▄█ ██║   ██║██║  ██║██║   ██║   ",
-        " ██║  ██║╚███╔███╔╝  ╚════╝ ╚██████╔╝██████╔╝██║   ██║   ",
+        "╔══════════════════════════════════════════════════════════════╗",
+        "║                  H A R D W A R E E N G I N E E R             ║",
+        "╚══════════════════════════════════════════════════════════════╝",
     ]
     if not unicode_ok() or compact:
         logo = [
-            "  H   H  W   W       A   U   U D D  I T T",
-            "  H   H  W   W      A A  U   U D   D I  T ",
-            "  HHHHH  W W W     AAAAA U   U D   D I  T ",
-            "  H   H  WW WW     A   A U   U D   D I  T ",
-            "  H   H  W   W     A   A  UUU  DDDD  I  T",
+            "+--------------------------------------------------------------+",
+            "|                  HARDWAREENGINEER                            |",
+            "+--------------------------------------------------------------+",
         ]
     lines: list[str] = []
-    palette = ("#5EE7FF", "#71D7FF", "#8AC7FF", "#A3B8FF", "#B388FF")
+    palette = ("#2FD27A", "#42E38B", "#5DEF9C", "#76F7AD", "#8FFCBE")
     for index, line in enumerate(logo):
         lines.append(style(line, palette[min(index, len(palette) - 1)], bold=True))
-    tagline = subtitle or "AI hardware engineer · EasyEDA Pro · terminal-native"
+    tagline = subtitle or "autonomous hardware engineer · JLC ecosystem"
     lines.append("")
-    lines.append("  " + style("HW-AUDIT", "#5EE7FF", bold=True) + style("  " + tagline, "muted"))
-    lines.append("  " + style("audit · design · build · verify · repair · package", "grey", dim=True))
+    lines.append("  " + style("HARDWAREENGINEER", "#2FD27A", bold=True) + style("  " + tagline, "muted"))
+    lines.append("  " + style("design · supply · manufacture · mechanical · verify", "grey", dim=True))
     return "\n".join(lines)
 
 

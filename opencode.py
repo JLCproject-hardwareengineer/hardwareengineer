@@ -26,8 +26,6 @@ from . import modes
 from .jlc import find_binary
 from .modelconfig import load_state, merged_environment
 
-OPENCODE_PACKAGE = "@opencode/cli"
-OPENCODE_VERSION = "2.4.5"
 CONFIG_DIR = ".opencode"
 CONFIG_NAME = "opencode.json"
 AGENT_NAME = "hardwareengineer"
@@ -92,17 +90,6 @@ def _clean_env() -> dict[str, str]:
     env["OPENCODE_DISABLE_TELEMETRY"] = "1"
     env["OPENCODE_DISABLE_SHARE"] = "1"
     return env
-
-
-def find_npx() -> Path | None:
-    found = shutil.which("npx")
-    if found:
-        return Path(found)
-    if os.name == "nt":
-        candidate = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "nodejs" / "npx.cmd"
-        if candidate.is_file():
-            return candidate
-    return None
 
 
 def config_path(workspace: str | Path = ".") -> Path:
@@ -247,7 +234,7 @@ def write_config(workspace: str | Path = ".", *, lang: str = "auto",
     return {"config": str(path), "agents": str(agents), "agent": str(agent),
             "installed_agents": [str(item) for item in installed],
             "mcp": list((merged.get("mcp") or {}).get("servers") or {}), "model": merged.get("model"),
-            "binary": str(find_opencode(root) or find_npx() or "")}
+            "binary": str(find_opencode(root) or "")}
 
 
 AGENTS_BLOCK = """
@@ -284,13 +271,7 @@ def write_agents(workspace: str | Path = ".") -> Path:
 
 def _opencode_prefix(workspace: str | Path = ".", *, allow_npx: bool = False) -> list[str] | None:
     binary = find_opencode(workspace)
-    if binary is not None:
-        return [str(binary)]
-    if allow_npx:
-        npx = find_npx()
-        if npx is not None:
-            return [str(npx), "-y", f"{OPENCODE_PACKAGE}@{OPENCODE_VERSION}"]
-    return None
+    return [str(binary)] if binary is not None else None
 
 
 def launch(workspace: str | Path = ".", *, message: str | None = None, model: str | None = None,
@@ -314,7 +295,7 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
     command = _opencode_prefix(root, allow_npx=allow_npx)
     if command is None:
         return {"ok": False,
-                "error": "bundled/local OpenCode runtime not found; use the packaged EXE or pass --allow-npx explicitly.",
+                "error": "bundled/local HardwareEngineer runtime not found; no npm/npx download is allowed.",
                 "config": info}
     if message:
         command += ["run", message]
@@ -340,7 +321,7 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
     root = Path(workspace).expanduser().resolve()
     command = _opencode_prefix(root, allow_npx=allow_npx)
     if command is None:
-        return {"ok": False, "error": "bundled/local OpenCode runtime not found; pass --allow-npx explicitly to use npx"}
+        return {"ok": False, "error": "bundled/local HardwareEngineer runtime not found; no npm/npx download is allowed."}
     env = _clean_env()
     import tempfile
 
@@ -358,5 +339,5 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
             "exitCode": proc.returncode}
 
 
-__all__ = ["AGENT_NAME", "build_config", "config_path", "find_npx", "find_opencode", "launch", "mcp_list",
+__all__ = ["AGENT_NAME", "build_config", "config_path", "find_opencode", "launch", "mcp_list",
            "write_agent", "write_agents", "write_config"]

@@ -1,4 +1,4 @@
-"""Persistent HardwareEngineer settings and operating modes.
+﻿"""Persistent HardwareEngineer settings and operating modes.
 
 Settings live in ``.hw-audit/settings.json`` so the wish workflow, CLI and agent share one policy.  A mode is a named
 preset (wish / fast / balanced / deep / manufacture / offline / debug); explicit keys override the preset.  No secrets
@@ -37,7 +37,6 @@ DEFAULTS: dict[str, Any] = {
     "confirm_writes": True,
     "fallback_to_keywords": True,
     "allow_network": True,
-    "allow_npx": False,
 }
 
 MODES: dict[str, dict[str, Any]] = {
@@ -138,3 +137,4 @@ def apply_cli_overrides(settings: dict[str, Any], *, build: bool | None = None, 
 
 
 __all__ = ["DEFAULTS", "MODES", "apply_cli_overrides", "load", "modes", "path_for", "save", "set_value"]
+

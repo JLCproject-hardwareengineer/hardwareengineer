@@ -215,6 +215,12 @@ def run_wish(request: str = "", workspace: str | Path = ".", *, file: str | Path
     stages: list[dict[str, Any]] = []
     warnings: list[str] = []
     research_payload: dict[str, Any] | None = None
+    try:
+        from .team import run_team
+
+        team_payload: dict[str, Any] | None = run_team(text, root, flow=False)
+    except Exception as exc:  # noqa: BLE001
+        team_payload = {"ok": False, "error": str(exc)[:300]}
     engine_id, selection = select_engine(text, engine, llm)
     from .modes import allowed_engines
 
@@ -308,6 +314,7 @@ def run_wish(request: str = "", workspace: str | Path = ".", *, file: str | Path
         "project": (result.get("project") or {}),
         "analysis": analysis, "simulation": simulation, "research": research_payload,
         "source_file": source, "stages": stages, "warnings": warnings, "sourcing": sourcing,
+        "team": team_payload,
         "jlc": jlc, "artifacts": artifacts,
         "artifacts_summary": {key: artifacts.get(key) for key in
                               ("bom", "netlist", "schematic_png", "gerber", "pick_and_place", "step", "obj",

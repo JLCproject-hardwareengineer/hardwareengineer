@@ -1803,6 +1803,22 @@ def cmd_wish(args: argparse.Namespace) -> int:
     if not text and not args.file:
         ui.error("say what you wish to build, or pass --file <spec.pdf|md|json|csv>")
         return EXIT_ERROR
+    if args.team or args.flow:
+        from .team import run_team
+
+        value = run_team(text, args.workspace, flow=bool(args.flow), visible=bool(args.visible))
+        if _is_json(args):
+            _dump(value)
+        else:
+            print(ui.section("HardwareEngineer parallel team"))
+            for agent in value["agents"]:
+                print(ui.task_row(agent.get("agent", "?"), "ok" if agent.get("ok") else "warn",
+                                  agent.get("engine") or agent.get("binary") or "ready"))
+            if value.get("flow"):
+                pcb = value["flow"].get("pcb_result") or {}
+                print(ui.kv("JLC DRC", (pcb.get("drc") or {}).get("state"), key_width=10))
+                print(ui.kv("order URL", value["flow"].get("order_url"), key_width=10))
+        return EXIT_OK if value.get("ok") else EXIT_FINDINGS
     llm = _llm(args) if args.ai else None
     try:
         report = run_wish(text, workspace=args.workspace, file=args.file, engine=args.engine,
@@ -2021,6 +2037,29 @@ def cmd_mcp_bridge(args: argparse.Namespace) -> int:
     else:
         _dump(value)
     return EXIT_OK if value.get("ok") else EXIT_BRIDGE
+
+
+def cmd_team(args: argparse.Namespace) -> int:
+    from .team import run_team
+
+    text = (args.text or " ".join(args.parts or [])).strip()
+    if not text and not args.flow:
+        ui.error("give the team a request or pass --flow")
+        return EXIT_ERROR
+    modes = [item.strip() for item in (args.modes or "").split(",") if item.strip()] or None
+    value = run_team(text, args.workspace, modes=modes, flow=bool(args.flow), visible=bool(args.visible))
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("HardwareEngineer multi-agent team"))
+        for agent in value["agents"]:
+            print(ui.task_row(agent.get("agent", "?"), "ok" if agent.get("ok") else "warn",
+                              agent.get("engine") or agent.get("binary") or "ready"))
+        if value.get("flow"):
+            pcb = value["flow"].get("pcb_result") or {}
+            print(ui.kv("JLC DRC", (pcb.get("drc") or {}).get("state"), key_width=10))
+            print(ui.kv("order URL", value["flow"].get("order_url"), key_width=10))
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
 def cmd_flow(args: argparse.Namespace) -> int:
@@ -2506,6 +2545,10 @@ def build_parser() -> argparse.ArgumentParser:
     wish.add_argument("--open", action="store_true", help="open the generated project in JLCEDA")
     wish.add_argument("--library", action="store_true",
                       help="create a real JLC project from 嘉立创 library parts and open the editor")
+    wish.add_argument("--flow", action="store_true",
+                      help="run the JLC closed loop (project/LCSC/draw/3D/route/DRC/order)")
+    wish.add_argument("--team", action="store_true", help="run parallel research/code/pcb/supply agents first")
+    wish.add_argument("--visible", action="store_true")
     wish.add_argument("--agent-mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
                                               "supply", "verify", "research", "simulation", "emc", "thermal", "open"], default=None,
                       help="restrict the deterministic engine/tools to one HardwareEngineer mode")
@@ -2578,6 +2621,16 @@ def build_parser() -> argparse.ArgumentParser:
     splash_parser = sub.add_parser("splash", help="Full-screen chip background")
     _add_common(splash_parser)
     splash_parser.set_defaults(func=cmd_splash)
+
+    team_parser = sub.add_parser("team", help="Run parallel HardwareEngineer agents and optionally the JLC flow")
+    _add_common(team_parser)
+    team_parser.add_argument("parts", nargs="*")
+    team_parser.add_argument("--text")
+    team_parser.add_argument("--modes", help="comma-separated: orchestrator,research,code,pcb,supply")
+    team_parser.add_argument("--flow", action="store_true")
+    team_parser.add_argument("--visible", action="store_true")
+    team_parser.add_argument("--workspace", default=".")
+    team_parser.set_defaults(func=cmd_team)
 
     flow_parser = sub.add_parser("flow", help="One-call JLC flow: project, LCSC parts, draw, 3D, route, order")
     _add_common(flow_parser)
