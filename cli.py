@@ -2094,6 +2094,20 @@ def cmd_repo(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_codeagents(args: argparse.Namespace) -> int:
+    from .agents import load
+
+    agents = load(args.workspace)["agents"]
+    if _is_json(args):
+        _dump({"ok": True, "count": len(agents), "agents": agents})
+    else:
+        print(ui.section(f"Code-agent bindings · {len(agents)}"))
+        for name, spec in agents.items():
+            print(f"  {ui.pad(name, 18)} {'enabled' if spec.get('enabled') else 'available':<10} "
+                  f"{' '.join(spec.get('command') or [])}")
+    return EXIT_OK
+
+
 def cmd_models(args: argparse.Namespace) -> int:
     from .model_discovery import discover, load_cache
     from .modelconfig import load_state, model_catalog
@@ -3312,12 +3326,10 @@ def build_parser() -> argparse.ArgumentParser:
     repo_parser.add_argument("--confirm", action="store_true")
     repo_parser.set_defaults(func=cmd_repo)
 
-    models_parser = sub.add_parser("models", help="Show every available API-key model")
-    _add_common(models_parser)
-    models_parser.add_argument("--workspace", default=".")
-    models_parser.add_argument("--refresh", action="store_true")
-    models_parser.add_argument("--provider")
-    models_parser.set_defaults(func=cmd_models)
+    codeagents_parser = sub.add_parser("codeagents", help="List every supported code agent")
+    _add_common(codeagents_parser)
+    codeagents_parser.add_argument("--workspace", default=".")
+    codeagents_parser.set_defaults(func=cmd_codeagents)
 
     hdl_parser = sub.add_parser("hdl", help="Python HDL/HLS/build/verification adapters")
     _add_common(hdl_parser)
