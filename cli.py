@@ -3557,16 +3557,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .opencode import find_opencode, launch
 
             workspace = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
-            from .modelconfig import load_state
-
-            state = load_state(workspace)
-            connected = any(profile.api_key for profile in state.profiles.values())
-            if find_opencode(workspace) is not None and connected:
+            if find_opencode(workspace) is not None:
                 value = launch(workspace, allow_npx=False, mode=os.environ.get("HW_AUDIT_AGENT_MODE"))
                 if value.get("ok"):
                     return EXIT_OK
-            if not connected:
-                print(ui.warn("no model connected; opening the local shell. Use `hardwareengineer model setup` to connect."))
             from .shell import Shell
 
             return Shell(".", lang=_lang(args), project=getattr(args, "project", None),
