@@ -1,4 +1,4 @@
-﻿"""Minimal Model Context Protocol (MCP) stdio server for hw-audit.
+"""Minimal Model Context Protocol (MCP) stdio server for hw-audit.
 
 The server deliberately exposes the same guarded tool registry the CLI uses, plus a small set of 嘉立创 EDA
 integration tools.  Write tools require an explicit ``confirm: true`` argument.  Protocol messages are
@@ -114,6 +114,12 @@ class McpServer:
             "__mode_list": "List the 12 HardwareEngineer agent modes and their engines/tools.",
             "__docs_stats": "Report the bundled JLC documentation counts and cache location.",
             "__docs_library": "Search JLC library/device/EDA documentation by keyword.",
+            "__team_preflight": "Run the 12 HardwareEngineer agents in parallel for research/code/PCB/supply checks.",
+            "__model_status": "Return the API-key model status; there is no model picker.",
+            "__files_select": "Open the native folder picker and return the selected path.",
+            "__files_scan": "Scan a folder for project markers and supported hardware resources.",
+            "__files_create": "Create a HardwareEngineer project scaffold in a folder.",
+            "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__mcp_bridge_list": "List an external stdio MCP server and its tools from .hw-audit/mcp-servers.json.",
             "__mcp_bridge_call": "Call a tool on an external stdio MCP server (CAD/CAM/slicer/supply).",
             "__publish_package": "Build a validated open-source release package (schematic/BOM/Gerber/3D/license/"
@@ -317,6 +323,43 @@ class McpServer:
                 from .modes import list_modes
 
                 return json.dumps({"ok": True, "modes": list_modes()}, ensure_ascii=False, default=str), False
+            if name == "team_preflight":
+                from .team import run_team
+
+                value = run_team(str(args.get("request")), self.workspace, flow=False)
+                return json.dumps(value, ensure_ascii=False, default=str), False
+            if name == "files_select":
+                from .files import choose_folder
+
+                selected = choose_folder(args.get("initial"))
+                return json.dumps({"ok": bool(selected), "selected": selected}, ensure_ascii=False), False
+            if name == "files_scan":
+                from .files import scan_folder
+
+                return json.dumps(scan_folder(str(args.get("path"))), ensure_ascii=False), False
+            if name == "files_create":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to create the project scaffold"}, ensure_ascii=False), True
+                from .files import create_project
+
+                return json.dumps(create_project(str(args.get("path")), name=args.get("name")),
+                                  ensure_ascii=False), False
+            if name == "files_upload":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to upload resources"}, ensure_ascii=False), True
+                from .files import upload_resources
+
+                return json.dumps(upload_resources(str(args.get("path")),
+                                                   workspace=args.get("workspace") or self.workspace),
+                                  ensure_ascii=False), False
+            if name == "model_status":
+                from .cli import describe_active, status_rows
+
+                return json.dumps({"ok": True, "active": describe_active(self.workspace),
+                                   "providers": status_rows(self.workspace)}, ensure_ascii=False,
+                                  default=str), False
             if name == "docs_stats":
                 from .jlc import docs_stats
 
@@ -467,6 +510,18 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
         "docs_stats": ("__docs_stats", _schema({}, []), read),
         "docs_library": ("__docs_library", _schema({"query": {"type": "string"},
                                                      "limit": {"type": "integer"}}, ["query"]), read),
+        "team_preflight": ("__team_preflight", _schema({"request": {"type": "string"}}, ["request"]), read),
+        "model_status": ("__model_status", _schema({}, []), read),
+        "files_select": ("__files_select", _schema({"initial": {"type": "string"}}, []), write),
+        "files_scan": ("__files_scan", _schema({"path": {"type": "string"}}, ["path"]), read),
+        "files_create": ("__files_create", _schema({"path": {"type": "string"},
+                                                     "name": {"type": "string"},
+                                                     "confirm": {"type": "boolean"}},
+                                                    ["path", "confirm"]), write),
+        "files_upload": ("__files_upload", _schema({"path": {"type": "string"},
+                                                     "workspace": {"type": "string"},
+                                                     "confirm": {"type": "boolean"}},
+                                                    ["path", "confirm"]), write),
         "mcp_bridge_list": ("__mcp_bridge_list", _schema({"server": {"type": "string"}}, ["server"]), read),
         "mcp_bridge_call": ("__mcp_bridge_call", _schema({"server": {"type": "string"},
                                                           "tool": {"type": "string"},

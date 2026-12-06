@@ -870,7 +870,7 @@ def cmd_model(args: argparse.Namespace) -> int:
     lang = _lang(args)
     workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
     command = args.model_command
-    if command in ("list", "status"):
+    if command == "status":
         rows = status_rows(workspace)
         if _is_json(args):
             _dump({"ok": True, "active": describe_active(workspace), "providers": rows})
@@ -881,28 +881,7 @@ def cmd_model(args: argparse.Namespace) -> int:
             print()
             print(ui.kv("active", active.get("active") or "none", key_width=10) +
                   "  " + ui.kv("model", active.get("model") or "-", key_width=8))
-            print(ui.hint("configure: hw-audit model setup   ·   test: hw-audit model test"))
-            print(ui.hint("providers: " + ", ".join(_provider_names())))
-        return EXIT_OK
-    if command == "catalog":
-        items = model_catalog()
-        if _is_json(args):
-            _dump({"ok": True, "models": items})
-        else:
-            print(ui.section("Model catalog"))
-            print(ui.table(["PROVIDER", "MODEL", "NOTE"],
-                           [[item["provider"], item["model"], item["note"]]
-                            for item in items], aligns=["left", "left", "left"]))
-            print(ui.hint("setup: hardwareengineer model setup --provider <id> --model <model> --api-key <key>"))
-        return EXIT_OK
-    if command == "use":
-        provider = args.provider or ""
-        try:
-            set_active(provider, workspace)
-        except ValueError as exc:
-            ui.error(str(exc))
-            return EXIT_ERROR
-        print(ui.ok(f"active provider: {provider}"))
+            print(ui.hint("configure with API key only: hardwareengineer model setup --provider <id> --api-key <key>"))
         return EXIT_OK
     if command == "remove":
         provider = args.provider or ""
@@ -943,12 +922,12 @@ def cmd_model(args: argparse.Namespace) -> int:
         existing = load_state(workspace)
         if not provider:
             if not sys.stdin.isatty():
-                ui.error("non-interactive setup needs --provider (and --model, optionally --api-key)")
+                ui.error("non-interactive setup needs --provider and --api-key")
                 return EXIT_ERROR
-            print(ui.section("AI model setup · 我的 agent 模型框架"))
+            print(ui.section("AI model setup · API key only"))
             for index, name in enumerate(providers, start=1):
                 spec = existing.profiles[name]
-                print(f"  {index:>2}. {ui.pad(name, 10)} {ui.pad(spec.model or '-', 26)} "
+                print(f"  {index:>2}. {ui.pad(name, 10)} "
                       f"{ui.style('configured' if spec.api_key and spec.model else 'not configured',
                                   'ok' if spec.api_key and spec.model else 'muted')}")
             choice = "1"
@@ -966,26 +945,13 @@ def cmd_model(args: argparse.Namespace) -> int:
         spec = existing.profiles.get(provider)
         from .llm.providers import PROVIDERS
 
-        def ask(prompt: str, default: str = "") -> str:
-            if not sys.stdin.isatty():
-                return default
-            try:
-                value = input(ui.style(prompt + (" " if prompt else ""), "accent")).strip()
-            except (EOFError, KeyboardInterrupt):
-                return default
-            return value or default
-
-        model = (args.model or "").strip()
+        # No model picker: the provider's curated default is selected automatically.  The user only supplies a key.
+        model = _DEFAULT_MODELS.get(provider, "")
         if not model:
-            model = ask(f"model [{_DEFAULT_MODELS.get(provider, '')}] › ", _DEFAULT_MODELS.get(provider, ""))
-        model = model or _DEFAULT_MODELS.get(provider, "")
-        if not model:
-            ui.error("a model id is required")
+            ui.error(f"no built-in default model for {provider}")
             return EXIT_ERROR
         default_base = (spec.base_url if spec else "") or PROVIDERS[provider].default_base_url
         base = (args.base_url or "").strip()
-        if not base:
-            base = ask(f"base URL [{default_base}] › ", default_base)
         base = base or default_base
         key = args.api_key or ""
         if not key and sys.stdin.isatty():
@@ -2039,6 +2005,46 @@ def cmd_mcp_bridge(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_BRIDGE
 
 
+def cmd_files(args: argparse.Namespace) -> int:
+    from .files import choose_folder, create_project, scan_folder, upload_resources
+
+    command = args.files_command
+    path = args.path or ""
+    try:
+        if command == "select":
+            selected = choose_folder(args.initial or path or ".")
+            value = {"ok": bool(selected), "selected": selected}
+        elif command == "scan":
+            value = scan_folder(path or ".")
+        elif command == "create":
+            value = create_project(path or ".", name=args.name)
+        elif command == "upload":
+            value = upload_resources(path or ".", workspace=args.workspace)
+        elif command == "wizard":
+            selected = choose_folder(args.initial or path or ".")
+            if not selected:
+                value = {"ok": False, "status": "cancelled"}
+            else:
+                value = create_project(selected, name=args.name)
+        else:
+            value = {"ok": False, "error": f"unknown files command {command}"}
+    except Exception as exc:  # noqa: BLE001
+        ui.error(str(exc))
+        return EXIT_ERROR
+    if _is_json(args):
+        _dump(value)
+    else:
+        if command == "scan":
+            print(ui.section(f"Folder · {value.get('root')}"))
+            print(ui.kv("files", value.get("file_count"), key_width=8))
+            print(ui.kv("dirs", value.get("dir_count"), key_width=8))
+            print(ui.kv("bytes", value.get("bytes"), key_width=8))
+            print(ui.kv("kinds", value.get("kinds"), key_width=8))
+        else:
+            _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_team(args: argparse.Namespace) -> int:
     from .team import run_team
 
@@ -2098,6 +2104,21 @@ def cmd_docs(args: argparse.Namespace) -> int:
     elif command == "search":
         value = {"ok": True, **search_docs(args.query or "", args.workspace, limit=args.limit,
                                            library_only=bool(args.library))}
+    elif command in ("index", "all"):
+        from .jlc import docs_read_root
+
+        root = docs_read_root(args.workspace)
+        rows = []
+        for kind, filename in (("api", "api_surface.json"), ("format", "format_surface.json")):
+            try:
+                surface = json.loads((root / filename).read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                surface = {}
+            for item in surface.get("types") or []:
+                if isinstance(item, dict):
+                    rows.append({"kind": kind, "name": item.get("name"), "comment": item.get("comment")})
+        listing = sorted(rows, key=lambda item: (item["kind"], item["name"] or ""))[:args.limit]
+        value = {"ok": True, "total": len(rows), "types": listing}
     elif command == "show":
         from .jlc import docs_read_root
 
@@ -2119,6 +2140,12 @@ def cmd_docs(args: argparse.Namespace) -> int:
             print(ui.kv("API details", value.get("api_details_cached"), key_width=12))
             print(ui.kv("format details", value.get("format_details_cached"), key_width=12))
             print(ui.kv("bundled", value.get("bundled"), key_width=12))
+        elif command in ("index", "all"):
+            print(ui.section(f"All JLC documentation · {value.get('total')} types"))
+            print(ui.table(["KIND", "NAME", "COMMENT"],
+                           [[item.get("kind"), item.get("name"), item.get("comment") or ""]
+                            for item in value.get("types") or []],
+                           aligns=["left", "left", "left"]))
         elif command in ("library", "search"):
             print(ui.section(f"docs · {value.get('query')}"))
             print(ui.table(["KIND", "NAME", "COMMENT"],
@@ -2194,7 +2221,7 @@ def cmd_opencode(args: argparse.Namespace) -> int:
     if not sys.stdin.isatty() and not args.run:
         ui.warn("OpenCode TUI needs an interactive terminal; use --run \"...\" for one message")
         return EXIT_OK
-    value = launch(workspace, message=args.run, model=args.model, auto=bool(args.auto),
+    value = launch(workspace, message=args.run, model=None, auto=bool(args.auto),
                    pure=bool(args.pure), allow_npx=False, mode=agent_mode)
     if _is_json(args):
         _dump(value)
@@ -2332,30 +2359,21 @@ def build_parser() -> argparse.ArgumentParser:
     led.add_argument("--ai", action="store_true", help="use the configured agent model to extract parameters")
     led.set_defaults(func=cmd_led)
 
-    model = sub.add_parser("model", help="Configure the AI model framework (providers, models, routes)")
+    model = sub.add_parser("model", help="Set an API key; no model picker")
     model_sub = model.add_subparsers(dest="model_command", required=True)
-    for name in ("list", "status"):
-        node = model_sub.add_parser(name)
-        _add_common(node)
-        node.add_argument("--workspace", default=".")
+    status = model_sub.add_parser("status")
+    _add_common(status)
+    status.add_argument("--workspace", default=".")
     setup = model_sub.add_parser("setup")
     _add_common(setup)
     setup.add_argument("--workspace", default=".")
-    setup.add_argument("--provider")
-    setup.add_argument("--model")
+    setup.add_argument("--provider", required=True)
     setup.add_argument("--api-key", help="API key (avoid shell history; blank prompts)")
     setup.add_argument("--base-url")
     setup.add_argument("--structured", choices=["json_object", "json_schema"])
     setup.add_argument("--no-activate", action="store_true")
     setup.add_argument("--no-save-key", action="store_true", help="do not persist the key on disk")
     setup.add_argument("--no-test", action="store_true")
-    use = model_sub.add_parser("use")
-    _add_common(use)
-    use.add_argument("provider")
-    use.add_argument("--workspace", default=".")
-    cat = model_sub.add_parser("catalog")
-    _add_common(cat)
-    cat.add_argument("--workspace", default=".")
     remove = model_sub.add_parser("remove")
     _add_common(remove)
     remove.add_argument("provider")
@@ -2622,6 +2640,16 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(splash_parser)
     splash_parser.set_defaults(func=cmd_splash)
 
+    files_parser = sub.add_parser("files", help="/files: pick folder, scan, create project, upload resources")
+    _add_common(files_parser)
+    files_parser.add_argument("files_command", nargs="?", default="wizard",
+                              choices=["select", "scan", "create", "upload", "wizard"])
+    files_parser.add_argument("path", nargs="?")
+    files_parser.add_argument("--initial")
+    files_parser.add_argument("--name")
+    files_parser.add_argument("--workspace", default=".")
+    files_parser.set_defaults(func=cmd_files)
+
     team_parser = sub.add_parser("team", help="Run parallel HardwareEngineer agents and optionally the JLC flow")
     _add_common(team_parser)
     team_parser.add_argument("parts", nargs="*")
@@ -2642,7 +2670,7 @@ def build_parser() -> argparse.ArgumentParser:
     docs_parser = sub.add_parser("docs", help="JLC documentation area: API, format, library docs")
     _add_common(docs_parser)
     docs_parser.add_argument("docs_command", nargs="?", default="stats",
-                             choices=["stats", "search", "library", "show", "sync"])
+                             choices=["stats", "search", "library", "show", "sync", "index", "all"])
     docs_parser.add_argument("query", nargs="?")
     docs_parser.add_argument("--limit", type=int, default=30)
     docs_parser.add_argument("--library", action="store_true")
@@ -2674,7 +2702,6 @@ def build_parser() -> argparse.ArgumentParser:
     opencode.add_argument("workspace", nargs="?", default=".")
     opencode.add_argument("--config", action="store_true", help="write and print the configuration only")
     opencode.add_argument("--run", help="run one message instead of the TUI")
-    opencode.add_argument("--model", help="provider/model override")
     opencode.add_argument("--auto", action="store_true", help="auto-approve non-denied permissions")
     opencode.add_argument("--pure", action="store_true", help="disable external plugins")
     opencode.add_argument("--mcp-list", action="store_true", help="ask OpenCode to list MCP servers")

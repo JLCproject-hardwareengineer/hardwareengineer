@@ -1,4 +1,4 @@
-﻿"""Terminal shell and dashboard: the IDE surface collapsed into one CLI process.
+"""Terminal shell and dashboard: the IDE surface collapsed into one CLI process.
 
 Every capability the old web workbench exposed is reachable from here: file browsing, a small line editor, audits,
 finding triage, repair, LED/design generation, knowledge search, troubleshooting, model configuration, the agent chat
@@ -168,7 +168,8 @@ class Shell:
         print()
         print(ui.box("Commands", [
             "/open <path>        open a dropped .eprj3 folder / .epro2 file",
-            "/files [path]       browse workspace files",
+            "/files [path]       browse workspace files; /files select|create|upload|scan",
+            "/docs [query]       JLC documentation stats/library/search",
             "/cat <file>         read a text file with line numbers",
             "/edit <file>        line editor (replace/insert/delete/save)",
             "/audit [scan|crosscheck]  run the read-only audit",
@@ -221,6 +222,27 @@ class Shell:
         print(ui.hint("run /audit or /check"))
 
     def cmd_files(self, value: str) -> None:
+        from .files import choose_folder, create_project, scan_folder, upload_resources
+
+        parts = shlex.split(value.strip()) if value.strip() else []
+        action = parts[0].lower() if parts and parts[0].lower() in ("create", "upload", "scan", "select") else ""
+        if action:
+            target = parts[1] if len(parts) > 1 else ""
+            try:
+                if action == "select":
+                    chosen = choose_folder(target or self.workspace)
+                    print(ui.ok(f"selected: {chosen}") if chosen else ui.warn("no folder selected"))
+                    return
+                if action == "create":
+                    result = create_project(target or self.workspace, name=parts[2] if len(parts) > 2 else None)
+                elif action == "upload":
+                    result = upload_resources(target or self.workspace, workspace=self.workspace)
+                else:
+                    result = scan_folder(target or self.workspace)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+            except Exception as exc:  # noqa: BLE001
+                print(ui.error(str(exc)))
+            return
         target = (self.workspace / value.strip()).resolve() if value.strip() else self.workspace
         if not target.is_dir():
             print(ui.error(f"not a directory: {target}"))
@@ -232,6 +254,27 @@ class Shell:
             icon = "▸" if entry.is_dir() else "·"
             size = "" if entry.is_dir() else _human_size(entry.stat().st_size)
             print(f"  {ui.style(icon, 'accent')} {ui.pad(entry.name, 40)} {ui.style(size, 'muted')}")
+        print(ui.hint("/files create <folder> · /files upload <folder> · /files select · /files scan <folder>"))
+
+    def cmd_docs(self, value: str) -> None:
+        from .jlc import docs_stats, search_docs
+
+        parts = value.strip().split(maxsplit=1)
+        action = parts[0].lower() if parts else "stats"
+        query = parts[1] if len(parts) > 1 else ""
+        if action in ("stats", "status"):
+            stats = docs_stats(self.workspace)
+            print(ui.section("JLC documentation"))
+            print(ui.kv("API types", stats["api_types"], key_width=12))
+            print(ui.kv("format types", stats["format_types"], key_width=12))
+            print(ui.kv("API details", stats["api_details_cached"], key_width=12))
+            print(ui.kv("format details", stats["format_details_cached"], key_width=12))
+        else:
+            result = search_docs(query or "device", self.workspace, limit=20,
+                                 library_only=action in ("library", "device"))
+            print(ui.section(f"Docs · {result['query']}"))
+            for item in result["results"]:
+                print(f"  {ui.style(item['kind'], 'muted'):<8} {ui.pad(item['name'], 38)} {item.get('comment') or ''}")
 
     def cmd_cat(self, value: str) -> None:
         target = (self.workspace / value.strip()).resolve()
@@ -499,6 +542,8 @@ class Shell:
             self.cmd_open(rest)
         elif command == "/files":
             self.cmd_files(rest)
+        elif command == "/docs":
+            self.cmd_docs(rest)
         elif command == "/cat":
             self.cmd_cat(rest)
         elif command == "/edit":
