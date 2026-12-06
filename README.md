@@ -20,7 +20,7 @@
 - **快速启动**：`dist/hardwareengineer/` 为 onedir 版，主 EXE 17 MB，冷启动约 2 秒（旧 onefile 约 6 秒）。
 - **后台服务嵌入**：`LocalService` 在本进程内启动 `127.0.0.1` 本地 HTTP 服务；无独立 daemon EXE、无 GUI。
 - **DSH 启发**：任务板 `decompose`、并行 `dispatch`、失败换策略的 `loop`；DeepSeek 为默认首选模型。
-- **60 个 MCP 工具 / 54 个命令 / 14 个 Agent**。
+- **63 个 MCP 工具 / 57 个命令 / 14 个 Agent**。
 
 <img src="packaging/icon-preview.png" width="96" alt="HardwareEngineer stone icon">
 
@@ -51,6 +51,12 @@
 | **开源发布包**：schematic/BOM/Gerber/3D/license/decision log + OSHWHub 人工审批上传 | `hardwareengineer publish <project> --confirm --open` |
 | **多语言**：中文、英文、日文、韩文及其他语言由模型理解；硬件 Agent 强制用用户语言回答 | 本地 agent runtime + mode agents |
 | **MCP 工具服务器**：审计、修复、引擎、JLC、LCSC、发布全部暴露给 Agent | `hardwareengineer mcp` |
+
+## Python HDL / HLS 适配器
+
+- 19 个 Python HDL/HLS/构建/验证适配器：`hardwareengineer hdl list`。
+- 只检测/调用已安装工具，不静默 pip 安装。
+- 详情：[docs/HDL.md](docs/HDL.md)。
 
 ## 14 个 Agent 模式
 
@@ -357,6 +363,8 @@ CLI/MCP 工具。
 - [电路引擎与分类](docs/ENGINES.md)
 - [本地 runtime](docs/HARNESS.md)
 - [LED 生成器](docs/LED.md)
+
+
 
 
 
