@@ -1,4 +1,4 @@
-"""OpenCode integration: use the open-source terminal agent as the main input box.
+﻿"""OpenCode integration: use the open-source terminal agent as the main input box.
 
 OpenCode (``anomalyco/opencode``) is a TypeScript/Bun terminal agent with a first-class MCP client.  This module
 writes a project-scoped ``.opencode/opencode.json`` that wires two local MCP servers into it:
@@ -56,7 +56,7 @@ def find_opencode(workspace: str | Path | None = None) -> Path | None:
                       Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "opencode",
                       Path(os.environ.get("LOCALAPPDATA", "")) / "hw-audit" / "opencode"])
     for base in roots:
-        for name in ("opencode.exe", "opencode.cmd", "opencode"):
+        for name in ("agent-runtime.exe", "hardwareengineer-runtime.exe", "opencode.exe", "opencode.cmd", "opencode"):
             candidates = [base / name, base / "bin" / name, base / "node_modules" / ".bin" / name]
             for candidate in candidates:
                 if candidate.is_file():
@@ -68,7 +68,7 @@ def find_opencode(workspace: str | Path | None = None) -> Path | None:
 
 def _materialize(source: Path) -> Path:
     target_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "HardwareEngineer" / "runtime"
-    target = target_dir / "opencode.exe"
+    target = target_dir / "agent-runtime.exe"
     try:
         if not target.is_file() or target.stat().st_size != source.stat().st_size:
             target_dir.mkdir(parents=True, exist_ok=True)
@@ -347,3 +347,4 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
 
 __all__ = ["AGENT_NAME", "build_config", "config_path", "find_opencode", "launch", "mcp_list",
            "write_agent", "write_agents", "write_config"]
+

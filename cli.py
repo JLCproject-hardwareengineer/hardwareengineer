@@ -778,7 +778,7 @@ def cmd_troubleshoot(args: argparse.Namespace) -> int:
     return EXIT_FINDINGS if value["summary"]["errors"] else EXIT_OK
 
 
-def cmd_agent(args: argparse.Namespace) -> int:
+def cmd_kernel(args: argparse.Namespace) -> int:
     from .agent.kernel import AgentKernel
     from .agent.memory import AgentMemory
 
@@ -1329,6 +1329,43 @@ def cmd_splash(args: argparse.Namespace) -> int:
 
     splash()
     return EXIT_OK
+
+
+def cmd_commands(args: argparse.Namespace) -> int:
+    parser = build_parser()
+    entries = []
+    for action in parser._actions:
+        if isinstance(action, argparse._SubParsersAction):
+            for name, child in action.choices.items():
+                entries.append({"command": name, "help": child.description or child.prog})
+    if _is_json(args):
+        _dump({"ok": True, "count": len(entries), "commands": entries})
+    else:
+        print(ui.section(f"HardwareEngineer commands · {len(entries)}"))
+        for entry in entries:
+            print(f"  {ui.pad(entry['command'], 16)} {entry['help']}")
+    return EXIT_OK
+
+
+def cmd_project(args: argparse.Namespace) -> int:
+    from .files import create_project
+
+    value = create_project(args.path, name=args.name)
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_ERROR
+
+
+def cmd_start(args: argparse.Namespace) -> int:
+    from .harness import SERVICE
+    from .shell import Shell
+
+    workspace = Path(getattr(args, "workspace", ".")).expanduser().resolve()
+    SERVICE.start(str(workspace))
+    return Shell(workspace, lang=_lang(args), project=getattr(args, "project", None),
+                 bom=getattr(args, "bom", None), source=getattr(args, "source", "auto")).run()
 
 
 def cmd_shell(args: argparse.Namespace) -> int:
@@ -2246,35 +2283,28 @@ def cmd_taxonomy(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
-def cmd_opencode(args: argparse.Namespace) -> int:
-    from .opencode import build_config, launch, mcp_list, write_config
+def cmd_agent(args: argparse.Namespace) -> int:
+    from .opencode import build_config, launch, write_config
 
     workspace = Path(args.workspace).expanduser().resolve()
-    if args.mcp_list:
-        value = mcp_list(workspace, allow_npx=False)
-        if _is_json(args):
-            _dump(value)
-        else:
-            print(value.get("stdout") or value.get("error") or "")
-        return EXIT_OK if value.get("ok") else EXIT_BRIDGE
     agent_mode = args.mode or os.environ.get("HW_AUDIT_AGENT_MODE")
     info = write_config(workspace, lang=_lang(args), mode=agent_mode)
     if args.config:
         if _is_json(args):
             _dump({"ok": True, "config": build_config(workspace, lang=_lang(args), mode=agent_mode), "paths": info})
         else:
-            print(ui.section("HardwareEngineer · OpenCode agent"))
+            print(ui.section("HardwareEngineer · hidden agent runtime"))
             print(ui.kv("config", info["config"], key_width=10))
-            print(ui.kv("agent", info.get("agent") or "hardware-engineer", key_width=10))
-            print(ui.kv("agents", info["agents"], key_width=10))
+            print(ui.kv("agent", info.get("agent") or "hardwareengineer", key_width=10))
             print(ui.kv("mcp", ", ".join(info["mcp"]), key_width=10))
             print(ui.kv("model", info.get("model") or "not configured", key_width=10))
-            print(ui.hint("configure a provider with `hw-audit model setup`, then run `hw-audit opencode`"))
+            print(ui.hint("configure a provider with `hardwareengineer model setup --api-key ...`"))
         return EXIT_OK
-    if not sys.stdin.isatty() and not args.run:
-        ui.warn("OpenCode TUI needs an interactive terminal; use --run \"...\" for one message")
+    message = getattr(args, "run", None) or " ".join(getattr(args, "message", []) or [])
+    if not message:
+        ui.info("agent runs hidden; one-shot: hardwareengineer chat \"...\"; console: hardwareengineer start")
         return EXIT_OK
-    value = launch(workspace, message=args.run, model=None, auto=bool(args.auto),
+    value = launch(workspace, message=message, model=None, auto=bool(args.auto),
                    pure=bool(args.pure), allow_npx=False, mode=agent_mode)
     if _is_json(args):
         _dump(value)
@@ -2772,18 +2802,44 @@ def build_parser() -> argparse.ArgumentParser:
     taxonomy.add_argument("--query", help="search the taxonomy")
     taxonomy.set_defaults(func=cmd_taxonomy)
 
-    opencode = sub.add_parser("opencode", help="Configure/launch the open-source OpenCode agent UI")
-    _add_common(opencode)
-    opencode.add_argument("workspace", nargs="?", default=".")
-    opencode.add_argument("--config", action="store_true", help="write and print the configuration only")
-    opencode.add_argument("--run", help="run one message instead of the TUI")
-    opencode.add_argument("--auto", action="store_true", help="auto-approve non-denied permissions")
-    opencode.add_argument("--pure", action="store_true", help="disable external plugins")
-    opencode.add_argument("--mcp-list", action="store_true", help="ask OpenCode to list MCP servers")
-    opencode.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                             "supply", "verify", "research", "simulation", "emc", "thermal", "open"], default=None,
-                          help="HardwareEngineer agent mode")
-    opencode.set_defaults(func=cmd_opencode)
+    commands_parser = sub.add_parser("commands", help="List every HardwareEngineer command")
+    _add_common(commands_parser)
+    commands_parser.set_defaults(func=cmd_commands)
+
+    project_parser = sub.add_parser("project", help="Create a HardwareEngineer project scaffold")
+    _add_common(project_parser)
+    project_parser.add_argument("path", nargs="?", default=".")
+    project_parser.add_argument("--name")
+    project_parser.set_defaults(func=cmd_project)
+
+    start = sub.add_parser("start", help="Start the fast HardwareEngineer terminal console")
+    _add_common(start)
+    start.add_argument("--workspace", default=".")
+    start.add_argument("--project")
+    start.add_argument("--bom")
+    start.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    start.set_defaults(func=cmd_start)
+
+    agent = sub.add_parser("agent", help="Run one hidden agent command (no agent UI)")
+    _add_common(agent)
+    agent.add_argument("workspace", nargs="?", default=".")
+    agent.add_argument("--config", action="store_true", help="write and print the hidden runtime config")
+    agent.add_argument("--run", help="run one message in the background runtime")
+    agent.add_argument("--auto", action="store_true")
+    agent.add_argument("--pure", action="store_true")
+    agent.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
+                                          "supply", "verify", "research", "simulation", "emc", "thermal", "open"],
+                       default=None, help="HardwareEngineer agent mode")
+    agent.set_defaults(func=cmd_agent)
+
+    chat = sub.add_parser("chat", help="One hidden agent request")
+    _add_common(chat)
+    chat.add_argument("message", nargs="+")
+    chat.add_argument("--workspace", default=".")
+    chat.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
+                                         "supply", "verify", "research", "simulation", "emc", "thermal", "open"],
+                      default=None)
+    chat.set_defaults(func=cmd_agent)
 
     tools = sub.add_parser("tools", help="List or run registered tools")
     tools_sub = tools.add_subparsers(dest="tools_command", required=True)
@@ -2818,7 +2874,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("workspace", nargs="?", default=".")
     doctor.set_defaults(func=cmd_doctor)
 
-    chat = sub.add_parser("chat", help="Ask the offline/LLM agent one question")
+    chat = sub.add_parser("ask", help="Ask the offline/LLM agent one question")
     _add_common(chat)
     chat.add_argument("message")
     chat.add_argument("--workspace", default=".")
@@ -2879,7 +2935,7 @@ def build_parser() -> argparse.ArgumentParser:
     troubleshoot.add_argument("--db")
     troubleshoot.set_defaults(func=cmd_troubleshoot)
 
-    agent = sub.add_parser("agent", help="Run the guarded agent kernel (one-shot or interactive)")
+    agent = sub.add_parser("kernel", help="Run the guarded deterministic agent kernel")
     _add_common(agent)
     agent.add_argument("message", nargs="?", help="one-shot message; omit for interactive mode")
     agent.add_argument("--workspace", default=".")
@@ -2889,7 +2945,7 @@ def build_parser() -> argparse.ArgumentParser:
     agent.add_argument("--session", help="persist this session under .hw-audit/agent-sessions")
     agent.add_argument("--offline", action="store_true", help="use only the deterministic router")
     agent.add_argument("--max-steps", type=int, default=6)
-    agent.set_defaults(func=cmd_agent)
+    agent.set_defaults(func=cmd_kernel)
 
     return parser
 
@@ -2917,23 +2973,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         ui.set_color(False)
     if getattr(args, "command", None) is None:
         if sys.stdin.isatty() and sys.stdout.isatty():
-            # The packaged EXE carries the OpenCode runtime. Open it directly so the primary UI is one prompt box;
-            # source checkouts without a bundled runtime fall back to the hardwareengineer dashboard.
-            from .opencode import find_opencode, launch
+            from .shell import Shell
 
-            workspace = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
-            if find_opencode(workspace) is not None:
-                value = launch(workspace, allow_npx=False, mode=os.environ.get("HW_AUDIT_AGENT_MODE"))
-                return EXIT_OK if value.get("ok") else EXIT_BRIDGE
-            from .shell import dashboard
+            return Shell(".", lang=_lang(args), project=getattr(args, "project", None),
+                         bom=getattr(args, "bom", None), source=getattr(args, "source", "auto")).run()
+        from .shell import dashboard
 
-            return dashboard(".")
-        print(ui.banner())
-        print()
-        parser.print_help()
-        print()
-        print(ui.hint("start OpenCode with `hw-audit opencode`, or the offline fallback with `hw-audit studio`"))
-        return EXIT_OK
+        return dashboard(".")
     try:
         return int(args.func(args))
     except HwAuditError as exc:
@@ -2949,5 +2995,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+
+
 
 
