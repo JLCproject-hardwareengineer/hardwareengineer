@@ -2973,6 +2973,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         ui.set_color(False)
     if getattr(args, "command", None) is None:
         if sys.stdin.isatty() and sys.stdout.isatty():
+            from .opencode import find_opencode, launch
+
+            workspace = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
+            if find_opencode(workspace) is not None:
+                value = launch(workspace, allow_npx=False, mode=os.environ.get("HW_AUDIT_AGENT_MODE"))
+                if value.get("ok"):
+                    return EXIT_OK
             from .shell import Shell
 
             return Shell(".", lang=_lang(args), project=getattr(args, "project", None),

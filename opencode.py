@@ -101,6 +101,35 @@ def agent_path(workspace: str | Path = ".", mode: str | None = None) -> Path:
             f"{modes.agent_name(mode)}.md")
 
 
+def catalog_path(workspace: str | Path = ".") -> Path:
+    return Path(workspace).expanduser().resolve() / CONFIG_DIR / "models-catalog.json"
+
+
+def write_catalog(workspace: str | Path = ".") -> Path:
+    """Write a local catalog with only the 12 direct API-key providers (no free/aggregator models)."""
+    from .llm.providers import PROVIDERS
+    from .modelconfig import MODEL_CATALOG
+
+    selected: dict[str, dict[str, Any]] = {}
+    for item in MODEL_CATALOG:
+        provider = item["provider"]
+        spec = PROVIDERS[provider]
+        selected.setdefault(provider, {"id": provider, "name": spec.name_en,
+                                       "env": [f"{spec.env_prefix}_API_KEY"],
+                                       "npm": "@ai-sdk/openai-compatible",
+                                       "api": spec.default_base_url, "models": {}})
+        selected[provider]["models"][item["model"]] = {
+            "id": item["model"], "name": item["model"], "release_date": "2026-01-01",
+            "tool_call": True, "reasoning": False, "temperature": True,
+            "modalities": {"input": ["text"], "output": ["text"]},
+            "provider": {"npm": "@ai-sdk/openai-compatible", "api": spec.default_base_url},
+        }
+    path = catalog_path(workspace)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return path
+
+
 def write_agent(workspace: str | Path = ".", mode: str | None = None) -> Path:
     """Install one native HardwareEngineer primary agent for the requested mode."""
     path = agent_path(workspace, mode)
@@ -230,9 +259,10 @@ def write_config(workspace: str | Path = ".", *, lang: str = "auto",
     path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     agents = write_agents(root)
     installed = write_all_agents(root)
+    catalog = write_catalog(root)
     agent = write_agent(root, mode)
     return {"config": str(path), "agents": str(agents), "agent": str(agent),
-            "installed_agents": [str(item) for item in installed],
+            "installed_agents": [str(item) for item in installed], "catalog": str(catalog),
             "mcp": list((merged.get("mcp") or {}).get("servers") or {}), "model": merged.get("model"),
             "binary": str(find_opencode(root) or "")}
 
@@ -288,6 +318,7 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
         env["OPENCODE_CONFIG_CONTENT"] = config_path(root).read_text(encoding="utf-8")
     except OSError:
         pass
+    env["OPENCODE_MODELS_PATH"] = str(catalog_path(root))
     # Let OpenCode's provider config resolve {env:...} without copying secrets into the JSON.
     state = load_state(root)
     env.update({key: value for key, value in merged_environment(root, state=state).items()
@@ -336,6 +367,7 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
         env["OPENCODE_CONFIG_CONTENT"] = config_path(root).read_text(encoding="utf-8")
     except OSError:
         pass
+    env["OPENCODE_MODELS_PATH"] = str(catalog_path(root))
     try:
         proc = subprocess.run([*command, "mcp", "list"], cwd=root, env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=120)
@@ -347,4 +379,5 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
 
 __all__ = ["AGENT_NAME", "build_config", "config_path", "find_opencode", "launch", "mcp_list",
            "write_agent", "write_agents", "write_config"]
+
 
