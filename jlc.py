@@ -191,6 +191,16 @@ class JlcClient:
             raise JlcError("open_failed", "EasyEDA did not return a session id", detail=value)
         return str(session)
 
+    def open_bare(self, *, headless: bool = False) -> str:
+        """Open a bare editor (no project) so API-created projects use the personal workspace."""
+        payload = self.run(["open", "--headless", "true" if headless else "false"],
+                           timeout=max(self.timeout, 180.0))
+        value = payload.get("value") or {}
+        session = value.get("sessionId") or value.get("session")
+        if not session:
+            raise JlcError("open_failed", "EasyEDA did not return a bare session id", detail=value)
+        return str(session)
+
     def close(self, session: str, *, destroy: bool = True) -> dict[str, Any]:
         args = ["session", "close", "--session", session]
         if destroy:

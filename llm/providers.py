@@ -92,6 +92,41 @@ PROVIDERS: dict[str, ProviderSpec] = {
         default_structured="json_schema",
         strict_schema=True,
     ),
+    "openrouter": ProviderSpec(
+        id="openrouter", name_zh="OpenRouter（含免费模型）", name_en="OpenRouter (free models)",
+        env_prefix="HW_AUDIT_OPENROUTER", default_base_url="https://openrouter.ai/api/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "groq": ProviderSpec(
+        id="groq", name_zh="Groq（免费额度）", name_en="Groq (free tier)",
+        env_prefix="HW_AUDIT_GROQ", default_base_url="https://api.groq.com/openai/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "mistral": ProviderSpec(
+        id="mistral", name_zh="Mistral", name_en="Mistral",
+        env_prefix="HW_AUDIT_MISTRAL", default_base_url="https://api.mistral.ai/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "siliconflow": ProviderSpec(
+        id="siliconflow", name_zh="硅基流动", name_en="SiliconFlow",
+        env_prefix="HW_AUDIT_SILICONFLOW", default_base_url="https://api.siliconflow.cn/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "together": ProviderSpec(
+        id="together", name_zh="Together AI", name_en="Together AI",
+        env_prefix="HW_AUDIT_TOGETHER", default_base_url="https://api.together.xyz/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "xai": ProviderSpec(
+        id="xai", name_zh="xAI Grok", name_en="xAI Grok",
+        env_prefix="HW_AUDIT_XAI", default_base_url="https://api.x.ai/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "openai": ProviderSpec(
+        id="openai", name_zh="OpenAI", name_en="OpenAI",
+        env_prefix="HW_AUDIT_OPENAI", default_base_url="https://api.openai.com/v1",
+        default_structured="json_schema", strict_schema=True,
+    ),
 }
 
 

@@ -101,6 +101,15 @@ class McpServer:
                            "PnP/STEP/OBJ/3D preview and return the component order URL.",
             "__jlc_open": "Open an .eprj3/.epro2 project in a visible or headless editor session.",
             "__jlc_api_call": "Invoke any eda.* API method in a live session with JSON arguments.",
+            "__jlc_cli": "Pass a raw command to the official 嘉立创 EDA CLI.",
+            "__jlc_3d": "Build a project and return the real 3D preview/STEP/OBJ artifacts.",
+            "__jlc_purchase": "Build a project, get the 嘉立创 component order URL and optionally open it.",
+            "__jlc_library_search": "Search the real 嘉立创 device library by keyword or LCSC id.",
+            "__jlc_library_project": "Create a real 嘉立创 project from library parts (LED + resistor), place, wire, "
+                                     "import to PCB, auto-layout/route and DRC, then leave the editor open.",
+            "__wish_run": "One-sentence/uploaded-file wish: research when needed, choose an engine, generate the "
+                          "EasyEDA project, run analytic checks and optionally the real JLC import/route/DRC/export flow.",
+            "__research_web": "Search local JLC docs, the web and GitHub for an unknown part/topology/API.",
             "__circuit_engines": "List the analog/digital/mixed-signal circuit engines and their capabilities.",
             "__circuit_taxonomy": "Read/search the analog/digital/mixed-signal and chip taxonomy.",
             "__circuit_generate": "Generate a deterministic circuit project with the chosen engine; writes require "
@@ -115,6 +124,46 @@ class McpServer:
             out.append({"name": name, "description": description, "inputSchema": schema,
                         "annotations": {"readOnlyHint": risk == READ}})
         return out
+
+    def self_test(self) -> dict[str, Any]:
+        """Call every exposed tool once with safe arguments; writes stay pending, reads report their status."""
+        rows: list[dict[str, Any]] = []
+        for name, (internal, _schema, risk) in sorted(self.tools.items()):
+            args: dict[str, Any] = {}
+            if internal == "__jlc_docs_search":
+                args = {"query": "Drc"}
+            elif internal == "__jlc_library_search":
+                args = {"lcsc": "C2286"}
+            elif internal == "__research_web":
+                args = {"query": "EasyEDA Pro PCB DRC"}
+            elif internal == "__circuit_taxonomy":
+                args = {"query": "LDO"}
+            elif internal == "__wish_run":
+                args = {"text": "wish self-test", "build": False, "research": False}
+            required = list(_schema.get("required") or [])
+            if risk == READ and any(key not in args for key in required):
+                rows.append({"tool": name, "risk": risk, "status": "needs_args", "error": None,
+                             "message": "required arguments: " + ", ".join(required)})
+                continue
+            try:
+                text, is_error = self._call(name, dict(args))
+                try:
+                    payload = json.loads(text)
+                except ValueError:
+                    payload = {"raw": text[:300]}
+                status = "pending_confirmation" if payload.get("status") == "pending_confirmation" else (
+                    "ok" if not is_error else "error")
+                if is_error and "missing" in str(payload.get("error") or "").lower():
+                    status = "needs_args"
+                rows.append({"tool": name, "risk": risk, "status": status,
+                             "error": payload.get("error"), "message": payload.get("message")})
+            except Exception as exc:  # noqa: BLE001
+                rows.append({"tool": name, "risk": risk, "status": "error", "error": str(exc)[:300]})
+        counts: dict[str, int] = {}
+        for row in rows:
+            counts[row["status"]] = counts.get(row["status"], 0) + 1
+        return {"ok": counts.get("error", 0) == 0, "schema": "hw-audit.mcp-self-test/v1",
+                "total": len(rows), "counts": counts, "tools": rows}
 
     def _call(self, name: str, args: dict[str, Any]) -> tuple[str, bool]:
         internal, _schema, risk = self.tools[name]
@@ -179,6 +228,88 @@ class McpServer:
                 value = JlcClient().call(session, str(args.get("class") or ""),
                                          str(args.get("method") or ""), args.get("args") or [])
                 return json.dumps({"ok": True, "value": value}, ensure_ascii=False, default=str), False
+            if name == "jlc_cli":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "raw CLI calls require confirm=true"}, ensure_ascii=False), True
+                raw = [str(item) for item in (args.get("args") or [])]
+                if not raw:
+                    raise ValueError("args is required")
+                value = JlcClient().run(raw)
+                return json.dumps({"ok": True, "value": value}, ensure_ascii=False, default=str), False
+            if name == "jlc_3d":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to build and render 3D"}, ensure_ascii=False), True
+                project = args.get("project") or self.project
+                if not project:
+                    raise ValueError("project is required")
+                result = JlcClient(timeout=240).build(project, headless=True, keep=False, purchase=False,
+                                                      route=True)
+                artifacts = result.get("artifacts") or {}
+                value = {"ok": result.get("ok"), "project": project,
+                         "preview_3d": artifacts.get("preview_3d"), "step": artifacts.get("step"),
+                         "obj": artifacts.get("obj"), "drc": (artifacts.get("drc_pcb") or {}).get("state"),
+                         "errors": artifacts.get("errors") or []}
+                if args.get("open") and value.get("preview_3d"):
+                    import webbrowser
+
+                    webbrowser.open(Path(value["preview_3d"]).as_uri())
+                return json.dumps(value, ensure_ascii=False, default=str), not value["ok"]
+            if name == "jlc_purchase":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to build and get an order URL"}, ensure_ascii=False), True
+                project = args.get("project") or self.project
+                if not project:
+                    raise ValueError("project is required")
+                result = JlcClient(timeout=240).build(project, headless=True, keep=False,
+                                                      purchase=not bool(args.get("no_open")), route=True)
+                artifacts = result.get("artifacts") or {}
+                return json.dumps({"ok": result.get("ok"), "project": project,
+                                   "order_url": artifacts.get("order_url"),
+                                   "drc": (artifacts.get("drc_pcb") or {}).get("state"),
+                                   "errors": artifacts.get("errors") or []},
+                                  ensure_ascii=False, default=str), not result.get("ok")
+            if name == "jlc_library_search":
+                from .jlc_library import library_search
+
+                client = JlcClient(timeout=180)
+                session = client.open_bare(headless=True)
+                try:
+                    values = library_search(client, session, args.get("query"), lcsc=args.get("lcsc"),
+                                            limit=int(args.get("limit") or 10))
+                finally:
+                    client.close(session, destroy=True)
+                return json.dumps({"ok": True, "devices": values}, ensure_ascii=False, default=str), False
+            if name == "jlc_library_project":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to create a project in 嘉立创 EDA"}, ensure_ascii=False), True
+                from .jlc_library import create_library_led_project
+
+                value = create_library_led_project(friendly_name=args.get("name"),
+                                                   headless=bool(args.get("headless", True)),
+                                                   route=not bool(args.get("no_route")))
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "wish_run":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to generate/write the wish project"}, ensure_ascii=False), True
+                from .wish import run_wish
+
+                value = run_wish(str(args.get("text") or ""), self.workspace,
+                                 file=args.get("file"), engine=args.get("engine"), mode=args.get("mode") or "wish",
+                                 build=args.get("build"), purchase=args.get("purchase"),
+                                 research_enabled=args.get("research"), out=args.get("out"),
+                                 overwrite=args.get("overwrite"), library=bool(args.get("library")), llm=None)
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "research_web":
+                from .research import research
+
+                value = research(str(args.get("query") or ""), self.workspace,
+                                 limit=int(args.get("limit") or 5), fetch=bool(args.get("fetch")))
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
             if name == "circuit_engines":
                 from .circuits.engines import list_engines
 
@@ -242,6 +373,31 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                                     "args": {"type": "array"},
                                                     "confirm": {"type": "boolean"}},
                                                    ["session", "class", "method", "confirm"]), write),
+        "jlc_cli": ("__jlc_cli", _schema({"args": {"type": "array", "items": {"type": "string"}},
+                                           "confirm": {"type": "boolean"}}, ["args", "confirm"]), write),
+        "jlc_3d": ("__jlc_3d", _schema({"project": {"type": "string"}, "open": {"type": "boolean"},
+                                         "confirm": {"type": "boolean"}}, ["confirm"]), write),
+        "jlc_purchase": ("__jlc_purchase", _schema({"project": {"type": "string"},
+                                                     "no_open": {"type": "boolean"},
+                                                     "confirm": {"type": "boolean"}}, ["confirm"]), write),
+        "jlc_library_search": ("__jlc_library_search", _schema({"query": {"type": "string"},
+                                                               "lcsc": {"type": "string"},
+                                                               "limit": {"type": "integer"}}), read),
+        "jlc_library_project": ("__jlc_library_project", _schema({"name": {"type": "string"},
+                                                                  "headless": {"type": "boolean"},
+                                                                  "no_route": {"type": "boolean"},
+                                                                  "confirm": {"type": "boolean"}},
+                                                                 ["confirm"]), write),
+        "wish_run": ("__wish_run", _schema({"text": {"type": "string"}, "file": {"type": "string"},
+                                             "engine": {"type": "string"}, "mode": {"type": "string"},
+                                             "build": {"type": "boolean"}, "purchase": {"type": "boolean"},
+                                             "research": {"type": "boolean"}, "library": {"type": "boolean"},
+                                             "out": {"type": "string"},
+                                             "overwrite": {"type": "boolean"}, "confirm": {"type": "boolean"}},
+                                            ["confirm"]), write),
+        "research_web": ("__research_web", _schema({"query": {"type": "string"},
+                                                     "limit": {"type": "integer"},
+                                                     "fetch": {"type": "boolean"}}, ["query"]), read),
         "circuit_engines": ("__circuit_engines", _schema({}), read),
         "circuit_taxonomy": ("__circuit_taxonomy", _schema({"query": {"type": "string"}}), read),
         "circuit_generate": ("__circuit_generate", _schema({"text": {"type": "string"},

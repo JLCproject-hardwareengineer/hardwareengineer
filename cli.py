@@ -57,6 +57,7 @@ from .modelconfig import (
     environment_lines,
     load_state,
     merged_environment,
+    model_catalog,
     remove_provider,
     save_provider,
     set_active,
@@ -883,6 +884,17 @@ def cmd_model(args: argparse.Namespace) -> int:
             print(ui.hint("configure: hw-audit model setup   ·   test: hw-audit model test"))
             print(ui.hint("providers: " + ", ".join(_provider_names())))
         return EXIT_OK
+    if command == "catalog":
+        items = model_catalog(free_only=bool(getattr(args, "free", False)))
+        if _is_json(args):
+            _dump({"ok": True, "models": items})
+        else:
+            print(ui.section("Model catalog"))
+            print(ui.table(["PROVIDER", "MODEL", "FREE", "NOTE"],
+                           [[item["provider"], item["model"], "yes" if item["free"] else "no", item["note"]]
+                            for item in items], aligns=["left", "left", "left", "left"]))
+            print(ui.hint("setup: hw-audit model setup --provider <id> --model <model> --api-key <key>"))
+        return EXIT_OK
     if command == "use":
         provider = args.provider or ""
         try:
@@ -1520,6 +1532,51 @@ def cmd_jlc(args: argparse.Namespace) -> int:
 
                 webbrowser.open(url)
             return EXIT_OK
+        if command == "library-search":
+            from .jlc_library import library_search
+
+            client = JlcClient(timeout=180)
+            session = client.open_bare(headless=True)
+            try:
+                value = library_search(client, session, args.query or None, lcsc=args.lcsc, limit=args.limit)
+            finally:
+                client.close(session, destroy=True)
+            if _is_json(args):
+                _dump({"ok": True, "query": args.query, "lcsc": args.lcsc, "devices": value})
+            else:
+                print(ui.section("嘉立创 library search"))
+                print(ui.table(["NAME", "LCSC", "FOOTPRINT", "SYMBOL"],
+                               [[item.get("name"), item.get("supplierId"),
+                                 (item.get("footprint") or {}).get("name") or item.get("footprintName") or "",
+                                 item.get("symbolUuid")] for item in value],
+                               aligns=["left", "left", "left", "left"]))
+            return EXIT_OK
+        if command == "library-project":
+            from .jlc_library import create_library_led_project
+
+            try:
+                value = create_library_led_project(friendly_name=args.name, headless=bool(args.headless),
+                                                   route=not bool(args.no_route))
+            except Exception as exc:  # noqa: BLE001
+                ui.error(f"library project failed: {exc}")
+                return EXIT_BRIDGE
+            if _is_json(args):
+                _dump(value)
+            else:
+                print(ui.section("嘉立创 library project"))
+                print(ui.kv("project", value.get("project_name"), key_width=10))
+                print(ui.kv("path", value.get("project_path"), key_width=10))
+                print(ui.kv("session", value.get("session"), key_width=10))
+                for item in value.get("components") or []:
+                    print(f"  {ui.pad(item['designator'], 5)} {ui.pad(item['lcsc'], 10)} {item.get('mpn')}")
+                pcb = value.get("pcb_result") or {}
+                print(ui.kv("import", pcb.get("imported"), key_width=10))
+                print(ui.kv("outline", "ok" if not (pcb.get("outline") or {}).get("error") else "error",
+                            key_width=10))
+                print(ui.kv("route", pcb.get("routing"), key_width=10))
+                print(ui.kv("DRC", (pcb.get("drc") or {}).get("state"), key_width=10))
+                print(ui.hint("the visible session is left open; continue wiring in 嘉立创 EDA"))
+            return EXIT_OK if value.get("ok") else EXIT_FINDINGS
         if command == "docs":
             if args.jlc_docs_command == "sync":
                 if args.full:
@@ -1654,8 +1711,21 @@ def cmd_jlc(args: argparse.Namespace) -> int:
 
 
 def cmd_mcp(args: argparse.Namespace) -> int:
-    from .mcp import serve
+    from .mcp import McpServer, serve
 
+    if getattr(args, "self_test", False):
+        server = McpServer(args.workspace, lang=_lang(args), project=args.project, bom=args.bom,
+                           source=args.source)
+        payload = server.self_test()
+        if _is_json(args):
+            _dump(payload)
+        else:
+            print(ui.section(f"MCP self-test · {payload['total']} tools"))
+            print(ui.kv("counts", json.dumps(payload["counts"], ensure_ascii=False), key_width=8))
+            for row in payload["tools"]:
+                print(ui.task_row(row["tool"], "ok" if row["status"] in ("ok", "pending_confirmation")
+                                  else "warn", row["status"]))
+        return EXIT_OK if payload["ok"] else EXIT_FINDINGS
     return serve(args.workspace, lang=_lang(args), project=args.project, bom=args.bom, source=args.source)
 
 
@@ -1717,6 +1787,139 @@ def cmd_engine(args: argparse.Namespace) -> int:
         return EXIT_OK
     ui.error(f"unknown engine command {args.engine_command}")
     return EXIT_ERROR
+
+
+def cmd_wish(args: argparse.Namespace) -> int:
+    from .wish import run_wish
+
+    text = (args.text or " ".join(args.parts or [])).strip()
+    if not text and not args.file:
+        ui.error("say what you wish to build, or pass --file <spec.pdf|md|json|csv>")
+        return EXIT_ERROR
+    llm = _llm(args) if args.ai else None
+    try:
+        report = run_wish(text, workspace=args.workspace, file=args.file, engine=args.engine,
+                          build=args.build, purchase=args.purchase, research_enabled=args.research,
+                          mode=args.mode or "wish", out=args.out, overwrite=args.overwrite,
+                          open_after=bool(args.open), library=bool(args.library), llm=llm)
+    except (ValueError, OSError) as exc:
+        ui.error(str(exc))
+        return EXIT_ERROR
+    if _is_json(args):
+        _dump(report)
+    else:
+        print()
+        print(ui.section("HardwareEngineer wish"))
+        print(ui.kv("request", report["request"][:180], key_width=10))
+        print(ui.kv("mode", report.get("mode"), key_width=10))
+        print(ui.kv("engine", f"{report.get('engine')} ({report.get('selection', {}).get('method')})", key_width=10))
+        print(ui.kv("project", report.get("project", {}).get("project"), key_width=10))
+        print(ui.kv("report", report.get("report_path") or "-", key_width=10))
+        print()
+        for stage in report.get("stages") or []:
+            state = stage.get("status")
+            print(ui.task_row(str(stage.get("stage")), "ok" if state in ("ok", "analytic_only", "skipped")
+                              else "warn", str(stage.get("drc") or stage.get("engine") or stage.get("error") or "")))
+        sim = report.get("simulation") or {}
+        print()
+        print(ui.kv("simulation", sim.get("kind"), key_width=10))
+        for check in sim.get("checks") or []:
+            print(f"  {ui.pad(str(check.get('check')), 18)} {check.get('status')}  "
+                  f"{check.get('value_hz') or check.get('gain') or check.get('frequency_hz') or ''}")
+        artifacts = report.get("artifacts_summary") or {}
+        if artifacts:
+            print()
+            for key, value in artifacts.items():
+                print(ui.kv(key, value, key_width=10))
+        for warning in report.get("warnings") or []:
+            print(ui.warn(warning))
+        print()
+        print(ui.hint("next: " + " · ".join(report.get("next") or [])))
+    return EXIT_OK if report.get("ok") else EXIT_FINDINGS
+
+
+def cmd_settings(args: argparse.Namespace) -> int:
+    from . import settings
+
+    if args.settings_command == "modes":
+        payload = {"ok": True, "modes": settings.modes()}
+        if _is_json(args):
+            _dump(payload)
+        else:
+            print(ui.section("HardwareEngineer modes"))
+            for item in payload["modes"]:
+                print(f"  {ui.pad(item['id'], 14)} {json.dumps(item['values'], ensure_ascii=False)}")
+        return EXIT_OK
+    if args.settings_command == "get":
+        payload = settings.load(args.workspace)
+        key = args.key or getattr(args, "key_opt", None)
+        if key:
+            if key not in payload:
+                ui.error(f"unknown setting {key!r}")
+                return EXIT_ERROR
+            payload = {"ok": True, "key": key, "value": payload[key]}
+        if _is_json(args):
+            _dump(payload)
+        else:
+            for key, value in payload.items():
+                if key in ("workspace",):
+                    continue
+                print(f"  {ui.pad(key, 18)} {value}")
+        return EXIT_OK
+    if args.settings_command == "set":
+        try:
+            payload = settings.set_value(args.workspace, args.key, args.value)
+        except (ValueError, OSError) as exc:
+            ui.error(str(exc))
+            return EXIT_ERROR
+        if _is_json(args):
+            _dump(payload)
+        else:
+            print(ui.ok(f"{args.key} = {payload['value']}"))
+        return EXIT_OK
+    if args.settings_command == "reset":
+        path = settings.path_for(args.workspace)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            ui.error(str(exc))
+            return EXIT_ERROR
+        if _is_json(args):
+            _dump({"ok": True, "reset": str(path)})
+        else:
+            print(ui.ok(f"reset {path}"))
+        return EXIT_OK
+    ui.error(f"unknown settings command {args.settings_command}")
+    return EXIT_ERROR
+
+
+def cmd_research(args: argparse.Namespace) -> int:
+    from .research import research
+
+    try:
+        payload = research(args.query, args.workspace, limit=args.limit, fetch=bool(args.fetch),
+                           include_docs=not args.no_docs, include_github=not args.no_github)
+    except Exception as exc:  # noqa: BLE001
+        ui.error(f"research failed: {exc}")
+        return EXIT_BRIDGE
+    if _is_json(args):
+        _dump(payload)
+    else:
+        print(ui.section(f"Research · {args.query}"))
+        print(ui.kv("local docs", len(payload.get("local_docs") or []), key_width=12))
+        print(ui.kv("web", len(payload.get("web") or []), key_width=12))
+        print(ui.kv("github", len(payload.get("github") or []), key_width=12))
+        for item in (payload.get("web") or [])[: args.limit]:
+            print(f"  {ui.style(item['title'], 'accent')}\n    {item['url']}\n    {item.get('snippet', '')[:220]}")
+        for item in (payload.get("local_docs") or [])[:5]:
+            print(f"  {ui.style(str(item.get('name')), 'muted')} · {item.get('comment') or ''}")
+        for page in payload.get("pages") or []:
+            if page.get("ok") == "true":
+                print(ui.kv("fetched", page["url"], key_width=12))
+                print(page["text"][:1000])
+        if payload.get("web_error"):
+            print(ui.warn(payload["web_error"]))
+    return EXIT_OK
 
 
 def cmd_taxonomy(args: argparse.Namespace) -> int:
@@ -1939,6 +2142,10 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(use)
     use.add_argument("provider")
     use.add_argument("--workspace", default=".")
+    cat = model_sub.add_parser("catalog")
+    _add_common(cat)
+    cat.add_argument("--free", action="store_true", help="only free-tier presets")
+    cat.add_argument("--workspace", default=".")
     remove = model_sub.add_parser("remove")
     _add_common(remove)
     remove.add_argument("provider")
@@ -2053,6 +2260,16 @@ def build_parser() -> argparse.ArgumentParser:
     jpurchase.add_argument("--no-open", action="store_true")
     jsources = jlc_sub.add_parser("sources")
     _add_common(jsources)
+    jlibrary_search = jlc_sub.add_parser("library-search")
+    _add_common(jlibrary_search)
+    jlibrary_search.add_argument("query", nargs="?")
+    jlibrary_search.add_argument("--lcsc")
+    jlibrary_search.add_argument("--limit", type=int, default=10)
+    jlibrary_project = jlc_sub.add_parser("library-project")
+    _add_common(jlibrary_project)
+    jlibrary_project.add_argument("--name")
+    jlibrary_project.add_argument("--headless", action="store_true", help="hidden editor; default visible")
+    jlibrary_project.add_argument("--no-route", action="store_true")
     jgithub = jlc_sub.add_parser("github")
     _add_common(jgithub)
     jgithub.add_argument("query")
@@ -2097,7 +2314,60 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--project")
     mcp.add_argument("--bom")
     mcp.add_argument("--source", choices=["auto", "file", "live"], default="auto")
+    mcp.add_argument("--self-test", action="store_true", help="call every exposed tool once and report status")
     mcp.set_defaults(func=cmd_mcp)
+
+    wish = sub.add_parser("wish", help="Wish one sentence (or upload a spec) -> research -> circuit -> JLC build")
+    _add_common(wish)
+    wish.add_argument("parts", nargs="*", help="what you wish to build")
+    wish.add_argument("--text", help="request text (alternative to positional)")
+    wish.add_argument("--file", help="uploaded spec: pdf/docx/md/txt/json/csv/tsv")
+    wish.add_argument("--engine")
+    wish.add_argument("--mode", choices=["wish", "fast", "balanced", "deep", "manufacture", "offline", "debug"])
+    wish.add_argument("--build", action=argparse.BooleanOptionalAction, default=None,
+                      help="run the real JLCEDA import/route/DRC/export pipeline")
+    wish.add_argument("--purchase", action=argparse.BooleanOptionalAction, default=None,
+                      help="open the component order URL when a build produces one")
+    wish.add_argument("--research", action=argparse.BooleanOptionalAction, default=None,
+                      help="web/docs research fallback for unknown parts/APIs")
+    wish.add_argument("--out", default=None, help="parent directory for the generated project")
+    wish.add_argument("--overwrite", action=argparse.BooleanOptionalAction, default=None)
+    wish.add_argument("--open", action="store_true", help="open the generated project in JLCEDA")
+    wish.add_argument("--library", action="store_true",
+                      help="create a real JLC project from 嘉立创 library parts and open the editor")
+    wish.add_argument("--ai", action="store_true", help="use the configured model to choose the engine")
+    wish.add_argument("--workspace", default=".")
+    wish.set_defaults(func=cmd_wish)
+
+    settings_parser = sub.add_parser("settings", help="HardwareEngineer settings and operating modes")
+    settings_sub = settings_parser.add_subparsers(dest="settings_command", required=True)
+    sget = settings_sub.add_parser("get")
+    _add_common(sget)
+    sget.add_argument("key", nargs="?")
+    sget.add_argument("--key", dest="key_opt")
+    sget.add_argument("--workspace", default=".")
+    sset = settings_sub.add_parser("set")
+    _add_common(sset)
+    sset.add_argument("key")
+    sset.add_argument("value")
+    sset.add_argument("--workspace", default=".")
+    smodes = settings_sub.add_parser("modes")
+    _add_common(smodes)
+    smodes.add_argument("--workspace", default=".")
+    sreset = settings_sub.add_parser("reset")
+    _add_common(sreset)
+    sreset.add_argument("--workspace", default=".")
+    settings_parser.set_defaults(func=cmd_settings)
+
+    research_parser = sub.add_parser("research", help="Search JLC docs, the web and GitHub for unknown hardware")
+    _add_common(research_parser)
+    research_parser.add_argument("query")
+    research_parser.add_argument("--limit", type=int, default=5)
+    research_parser.add_argument("--fetch", action="store_true", help="fetch the top result pages")
+    research_parser.add_argument("--no-docs", action="store_true")
+    research_parser.add_argument("--no-github", action="store_true")
+    research_parser.add_argument("--workspace", default=".")
+    research_parser.set_defaults(func=cmd_research)
 
     engine = sub.add_parser("engine", help="Analog / digital / mixed-signal circuit engines")
     engine_sub = engine.add_subparsers(dest="engine_command", required=True)

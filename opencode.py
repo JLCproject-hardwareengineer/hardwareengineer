@@ -17,6 +17,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -35,14 +36,15 @@ AGENT_TEMPLATE = Path(__file__).resolve().parent / "data" / "opencode" / "hardwa
 def find_opencode(workspace: str | Path | None = None) -> Path | None:
     """Find a standalone OpenCode runtime without installing an npm package.
 
-    Packaged hw-audit EXEs carry ``opencode.exe`` inside the PyInstaller extraction directory. Source checkouts can use
-    ``packaging/vendor/opencode.exe`` or an explicitly installed command. npx is deliberately not considered here;
-    it is opt-in via ``--allow-npx``.
+    A runtime adjacent to the EXE is preferred (stable config/cwd behaviour); a PyInstaller-embedded copy is
+    materialized once under ``%LOCALAPPDATA%\\HardwareEngineer`` instead of being run from the onefile temp directory.
     """
     found = shutil.which("opencode")
     if found:
         return Path(found)
     roots: list[Path] = []
+    if getattr(sys, "frozen", False):
+        roots.append(Path(sys.executable).resolve().parent)
     meipass = getattr(sys, "_MEIPASS", None)
     if meipass:
         roots.append(Path(meipass))
@@ -58,8 +60,31 @@ def find_opencode(workspace: str | Path | None = None) -> Path | None:
             candidates = [base / name, base / "bin" / name, base / "node_modules" / ".bin" / name]
             for candidate in candidates:
                 if candidate.is_file():
+                    if meipass and str(candidate).startswith(str(Path(meipass).resolve())):
+                        return _materialize(candidate)
                     return candidate
     return None
+
+
+def _materialize(source: Path) -> Path:
+    target_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "HardwareEngineer" / "runtime"
+    target = target_dir / "opencode.exe"
+    try:
+        if not target.is_file() or target.stat().st_size != source.stat().st_size:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, target)
+        return target
+    except OSError:
+        return source
+
+
+def _clean_env() -> dict[str, str]:
+    env = dict(os.environ)
+    # Never let the embedded runtime/MCP child inherit a onefile extraction directory from the parent EXE.
+    for key in ("_PYI_APPLICATION_HOME_DIR", "_PYI_PARENT_PROCESS_LEVEL", "_MEIPASS2"):
+        env.pop(key, None)
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    return env
 
 
 def find_npx() -> Path | None:
@@ -144,6 +169,7 @@ def build_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str
             "command": _hw_audit_command(root),
             "disabled": False,
             "protocol": "legacy",
+            "environment": {"PYINSTALLER_RESET_ENVIRONMENT": "1"},
             "timeout": {"startup": 120000, "catalog": 120000, "execution": 600000},
         }
     }
@@ -193,6 +219,10 @@ def write_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str
                                         **generated["mcp"]["servers"]}}
     if isinstance(existing.get("provider"), dict) and isinstance(generated.get("provider"), dict):
         merged["provider"] = {**existing["provider"], **generated["provider"]}
+    if not generated.get("model"):
+        merged.pop("model", None)
+    if not generated.get("provider"):
+        merged.pop("provider", None)
     path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     agents = write_agents(root)
     agent = write_agent(root)
@@ -249,7 +279,11 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
            allow_npx: bool = False, agent: str | None = AGENT_NAME) -> dict[str, Any]:
     root = Path(workspace).expanduser().resolve()
     info = write_config(root)
-    env = dict(os.environ)
+    env = _clean_env()
+    try:
+        env["OPENCODE_CONFIG_CONTENT"] = config_path(root).read_text(encoding="utf-8")
+    except OSError:
+        pass
     # Let OpenCode's provider config resolve {env:...} without copying secrets into the JSON.
     state = load_state(root)
     env.update({key: value for key, value in merged_environment(root, state=state).items()
@@ -284,8 +318,14 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
     command = _opencode_prefix(root, allow_npx=allow_npx)
     if command is None:
         return {"ok": False, "error": "bundled/local OpenCode runtime not found; pass --allow-npx explicitly to use npx"}
-    env = dict(os.environ)
-    env.setdefault("OPENCODE_DB", str(root / ".hw-audit" / "opencode-status.db"))
+    env = _clean_env()
+    import tempfile
+
+    env["OPENCODE_DB"] = str(Path(tempfile.gettempdir()) / f"hw-audit-mcp-check-{os.getpid()}-{int(time.time())}.db")
+    try:
+        env["OPENCODE_CONFIG_CONTENT"] = config_path(root).read_text(encoding="utf-8")
+    except OSError:
+        pass
     try:
         proc = subprocess.run([*command, "mcp", "list"], cwd=root, env=env, capture_output=True, text=True,
                               encoding="utf-8", errors="replace", timeout=120)
