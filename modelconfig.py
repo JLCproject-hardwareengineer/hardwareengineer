@@ -29,19 +29,18 @@ SECRETS_NAME = "secrets.json"
 ROUTES = ("explain", "plan_generation", "repair_ranking", "agent_step")
 ROUTE_ENV = {task: f"HW_AUDIT_LLM_ROUTE_{task.upper()}" for task in ROUTES}
 
-# Curated API-key presets. Free entries still need the provider's (free-tier) API key; none is bundled or invented.
+# Curated API-key presets. HardwareEngineer v4 deliberately has no free-model presets: every model must be the user's
+# own API-key account. The catalog is a convenience list, not a bundled credential.
 MODEL_CATALOG: list[dict[str, Any]] = [
-    {"provider": "openrouter", "model": "meta-llama/llama-3.3-70b-instruct:free", "free": True,
-     "note": "OpenRouter free tier; tool calling depends on the model"},
-    {"provider": "openrouter", "model": "qwen/qwen3-coder:free", "free": True, "note": "OpenRouter free coding model"},
-    {"provider": "groq", "model": "llama-3.3-70b-versatile", "free": True, "note": "Groq free tier; fast inference"},
-    {"provider": "mistral", "model": "mistral-small-latest", "free": True, "note": "Mistral free tier when available"},
     {"provider": "deepseek", "model": "deepseek-chat", "free": False, "note": "low-cost JSON/tool model"},
     {"provider": "kimi", "model": "kimi-k2.5", "free": False, "note": "long context"},
     {"provider": "glm", "model": "glm-4.6", "free": False, "note": "bilingual"},
     {"provider": "qwen", "model": "qwen3-coder-plus", "free": False, "note": "coding/tool calls"},
     {"provider": "doubao", "model": "doubao-seed-1.6", "free": False, "note": "Volcano Ark endpoint id may differ"},
     {"provider": "minimax", "model": "MiniMax-M2", "free": False, "note": "long context"},
+    {"provider": "openrouter", "model": "openrouter/auto", "free": False, "note": "user-paid OpenRouter account"},
+    {"provider": "groq", "model": "llama-3.3-70b-versatile", "free": False, "note": "user-paid Groq account"},
+    {"provider": "mistral", "model": "mistral-small-latest", "free": False, "note": "user-paid Mistral account"},
     {"provider": "siliconflow", "model": "Qwen/Qwen3-235B-A22B", "free": False, "note": "OpenAI-compatible"},
     {"provider": "together", "model": "meta-llama/Llama-3.3-70B-Instruct-Turbo", "free": False,
      "note": "OpenAI-compatible"},

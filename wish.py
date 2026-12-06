@@ -163,7 +163,7 @@ def run_wish(request: str = "", workspace: str | Path = ".", *, file: str | Path
              engine: str | None = None, build: bool | None = None, purchase: bool | None = None,
              research_enabled: bool | None = None, mode: str | None = None, out: str | None = None,
              overwrite: bool | None = None, open_after: bool = False, library: bool = False,
-             llm: Any = None) -> dict[str, Any]:
+             agent_mode: str | None = None, llm: Any = None) -> dict[str, Any]:
     root = Path(workspace).expanduser().resolve()
     cfg = settings_module.load(root, mode=mode)
     if build is not None:
@@ -216,6 +216,15 @@ def run_wish(request: str = "", workspace: str | Path = ".", *, file: str | Path
     warnings: list[str] = []
     research_payload: dict[str, Any] | None = None
     engine_id, selection = select_engine(text, engine, llm)
+    from .modes import allowed_engines
+
+    allowed = allowed_engines(agent_mode) if agent_mode else []
+    if agent_mode and not allowed:
+        raise ValueError(f"agent mode {agent_mode!r} has no deterministic circuit engine; use the orchestrator/"
+                         f"code mode or connect a CAD/mechanical MCP server")
+    if allowed and engine_id not in allowed:
+        raise ValueError(f"engine {engine_id} is not allowed in agent mode {agent_mode!r}; "
+                         f"allowed: {', '.join(allowed)}")
     scores = selection.get("scores") if isinstance(selection.get("scores"), dict) else {}
     no_match = (selection.get("method") == "keywords" and scores and max(scores.values()) <= 0 and not engine)
     if no_match:

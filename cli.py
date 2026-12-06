@@ -1801,7 +1801,8 @@ def cmd_wish(args: argparse.Namespace) -> int:
         report = run_wish(text, workspace=args.workspace, file=args.file, engine=args.engine,
                           build=args.build, purchase=args.purchase, research_enabled=args.research,
                           mode=args.mode or "wish", out=args.out, overwrite=args.overwrite,
-                          open_after=bool(args.open), library=bool(args.library), llm=llm)
+                          open_after=bool(args.open), library=bool(args.library),
+                          agent_mode=args.agent_mode or os.environ.get("HW_AUDIT_AGENT_MODE"), llm=llm)
     except (ValueError, OSError) as exc:
         ui.error(str(exc))
         return EXIT_ERROR
@@ -1922,6 +1923,52 @@ def cmd_research(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_modes(args: argparse.Namespace) -> int:
+    from .modes import MODE_SPECS
+
+    payload = {"ok": True, "modes": [{"mode": key, **value} for key, value in MODE_SPECS.items()]}
+    if _is_json(args):
+        _dump(payload)
+    else:
+        print(ui.section("HardwareEngineer agent modes"))
+        print(ui.table(["MODE", "AGENT", "ENGINES", "TOOLS"],
+                       [[key, value["agent"], str(len(value["engines"])), ", ".join(value["tools"])]
+                        for key, value in MODE_SPECS.items()],
+                       aligns=["left", "left", "left", "left"]))
+        print(ui.hint("launch: hardwareengineer opencode --mode code   ·   aliases: hardwareengineercode.exe"))
+    return EXIT_OK
+
+
+def cmd_publish(args: argparse.Namespace) -> int:
+    from .publish import build_release
+
+    if not args.confirm:
+        ui.warn("publish writes a release package; pass --confirm to continue")
+        return EXIT_OK
+    try:
+        value = build_release(args.project, workspace=args.workspace, license_id=args.license, title=args.title)
+    except Exception as exc:  # noqa: BLE001
+        ui.error(f"publish package failed: {exc}")
+        return EXIT_ERROR
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("Open-source release package"))
+        print(ui.kv("package", value["package"], key_width=10))
+        print(ui.kv("zip", value["zip"], key_width=10))
+        print(ui.kv("license", value["license"], key_width=10))
+        print(ui.kv("upload", value["upload"]["status"], key_width=10))
+        print(ui.kv("url", value["url"], key_width=10))
+        if value["missing"]:
+            print(ui.warn("missing: " + ", ".join(value["missing"])))
+        print(ui.hint("the JLC open-source platform page is opened for explicit human approval; no API upload is faked"))
+    if args.open:
+        import webbrowser
+
+        webbrowser.open(value["url"])
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_taxonomy(args: argparse.Namespace) -> int:
     from .taxonomy import search, summary
 
@@ -1967,10 +2014,11 @@ def cmd_opencode(args: argparse.Namespace) -> int:
         else:
             print(value.get("stdout") or value.get("error") or "")
         return EXIT_OK if value.get("ok") else EXIT_BRIDGE
-    info = write_config(workspace, lang=_lang(args))
+    agent_mode = args.mode or os.environ.get("HW_AUDIT_AGENT_MODE")
+    info = write_config(workspace, lang=_lang(args), mode=agent_mode)
     if args.config:
         if _is_json(args):
-            _dump({"ok": True, "config": build_config(workspace, lang=_lang(args)), "paths": info})
+            _dump({"ok": True, "config": build_config(workspace, lang=_lang(args), mode=agent_mode), "paths": info})
         else:
             print(ui.section("HardwareEngineer · OpenCode agent"))
             print(ui.kv("config", info["config"], key_width=10))
@@ -1984,7 +2032,7 @@ def cmd_opencode(args: argparse.Namespace) -> int:
         ui.warn("OpenCode TUI needs an interactive terminal; use --run \"...\" for one message")
         return EXIT_OK
     value = launch(workspace, message=args.run, model=args.model, auto=bool(args.auto),
-                   pure=bool(args.pure), allow_npx=bool(args.allow_npx))
+                   pure=bool(args.pure), allow_npx=bool(args.allow_npx), mode=agent_mode)
     if _is_json(args):
         _dump(value)
     elif not value.get("ok"):
@@ -2017,8 +2065,8 @@ def _add_audit_common(parser: argparse.ArgumentParser) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="hw-audit", description="Bilingual EasyEDA Pro design-intent agent.")
-    parser.add_argument("--version", action="version", version=f"hw-audit {__version__}")
+    parser = argparse.ArgumentParser(prog="hardwareengineer", description="HardwareEngineer autonomous hardware agent.")
+    parser.add_argument("--version", action="version", version=f"HardwareEngineer {__version__}")
     parser.add_argument("--no-color", action="store_true", help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="command", required=False)
 
@@ -2335,6 +2383,9 @@ def build_parser() -> argparse.ArgumentParser:
     wish.add_argument("--open", action="store_true", help="open the generated project in JLCEDA")
     wish.add_argument("--library", action="store_true",
                       help="create a real JLC project from 嘉立创 library parts and open the editor")
+    wish.add_argument("--agent-mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
+                                              "supply", "verify", "research", "open"], default=None,
+                      help="restrict the deterministic engine/tools to one HardwareEngineer mode")
     wish.add_argument("--ai", action="store_true", help="use the configured model to choose the engine")
     wish.add_argument("--workspace", default=".")
     wish.set_defaults(func=cmd_wish)
@@ -2387,6 +2438,20 @@ def build_parser() -> argparse.ArgumentParser:
     egen.add_argument("--purchase", action="store_true")
     engine.set_defaults(func=cmd_engine)
 
+    publish_parser = sub.add_parser("publish", help="Build an open-source release package and open JLC OSHWHub")
+    _add_common(publish_parser)
+    publish_parser.add_argument("project")
+    publish_parser.add_argument("--license", default="CERN-OHL-S-2.0")
+    publish_parser.add_argument("--title")
+    publish_parser.add_argument("--workspace", default=".")
+    publish_parser.add_argument("--open", action="store_true")
+    publish_parser.add_argument("--confirm", action="store_true")
+    publish_parser.set_defaults(func=cmd_publish)
+
+    modes_parser = sub.add_parser("modes", help="HardwareEngineer multi-agent modes")
+    _add_common(modes_parser)
+    modes_parser.set_defaults(func=cmd_modes)
+
     taxonomy = sub.add_parser("taxonomy", help="Circuit/chip taxonomy and engine coverage")
     _add_common(taxonomy)
     taxonomy.add_argument("--query", help="search the taxonomy")
@@ -2401,6 +2466,9 @@ def build_parser() -> argparse.ArgumentParser:
     opencode.add_argument("--auto", action="store_true", help="auto-approve non-denied permissions")
     opencode.add_argument("--pure", action="store_true", help="disable external plugins")
     opencode.add_argument("--mcp-list", action="store_true", help="ask OpenCode to list MCP servers")
+    opencode.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
+                                             "supply", "verify", "research", "open"], default=None,
+                          help="HardwareEngineer agent mode")
     opencode.add_argument("--allow-npx", action="store_true",
                           help="explicitly allow npx download; default uses only bundled/local OpenCode")
     opencode.set_defaults(func=cmd_opencode)
@@ -2516,6 +2584,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     raw = list(sys.argv[1:] if argv is None else argv)
+    from .modes import MODE_SPECS
+
+    stem = Path(sys.argv[0]).stem.lower()
+    for key, spec in MODE_SPECS.items():
+        if stem == spec["id"]:
+            os.environ["HW_AUDIT_AGENT_MODE"] = key
+            break
     # Windows drag & drop (and a shell-quoted path pasted at the prompt) arrives as one bare argument.
     if len(raw) == 1 and not raw[0].startswith("-") and Path(raw[0]).expanduser().exists():
         try:
@@ -2536,7 +2611,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             workspace = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
             if find_opencode(workspace) is not None:
-                value = launch(workspace, allow_npx=False)
+                value = launch(workspace, allow_npx=False, mode=os.environ.get("HW_AUDIT_AGENT_MODE"))
                 return EXIT_OK if value.get("ok") else EXIT_BRIDGE
             from .shell import dashboard
 

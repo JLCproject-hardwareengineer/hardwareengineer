@@ -107,6 +107,8 @@ class McpServer:
             "__jlc_library_search": "Search the real 嘉立创 device library by keyword or LCSC id.",
             "__jlc_library_project": "Create a real 嘉立创 project from library parts (LED + resistor), place, wire, "
                                      "import to PCB, auto-layout/route and DRC, then leave the editor open.",
+            "__publish_package": "Build a validated open-source release package (schematic/BOM/Gerber/3D/license/"
+                                 "decision log) and open the JLC OSHWHub page for human-approved upload.",
             "__wish_run": "One-sentence/uploaded-file wish: research when needed, choose an engine, generate the "
                           "EasyEDA project, run analytic checks and optionally the real JLC import/route/DRC/export flow.",
             "__research_web": "Search local JLC docs, the web and GitHub for an unknown part/topology/API.",
@@ -292,6 +294,21 @@ class McpServer:
                                                    headless=bool(args.get("headless", True)),
                                                    route=not bool(args.get("no_route")))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "publish_package":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to build the open-source release package"},
+                                      ensure_ascii=False), True
+                from .publish import build_release
+
+                value = build_release(args.get("project"), workspace=self.workspace,
+                                      license_id=str(args.get("license") or "CERN-OHL-S-2.0"),
+                                      title=args.get("title"))
+                if args.get("open"):
+                    import webbrowser
+
+                    webbrowser.open(value["url"])
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
             if name == "wish_run":
                 if not args.get("confirm"):
                     return json.dumps({"ok": False, "status": "pending_confirmation",
@@ -302,7 +319,8 @@ class McpServer:
                                  file=args.get("file"), engine=args.get("engine"), mode=args.get("mode") or "wish",
                                  build=args.get("build"), purchase=args.get("purchase"),
                                  research_enabled=args.get("research"), out=args.get("out"),
-                                 overwrite=args.get("overwrite"), library=bool(args.get("library")), llm=None)
+                                 overwrite=args.get("overwrite"), library=bool(args.get("library")),
+                                 agent_mode=args.get("agent_mode"), llm=None)
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
             if name == "research_web":
                 from .research import research
@@ -388,11 +406,17 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                                                   "no_route": {"type": "boolean"},
                                                                   "confirm": {"type": "boolean"}},
                                                                  ["confirm"]), write),
+        "publish_package": ("__publish_package", _schema({"project": {"type": "string"},
+                                                           "license": {"type": "string"},
+                                                           "title": {"type": "string"},
+                                                           "open": {"type": "boolean"},
+                                                           "confirm": {"type": "boolean"}},
+                                                          ["project", "confirm"]), write),
         "wish_run": ("__wish_run", _schema({"text": {"type": "string"}, "file": {"type": "string"},
                                              "engine": {"type": "string"}, "mode": {"type": "string"},
                                              "build": {"type": "boolean"}, "purchase": {"type": "boolean"},
                                              "research": {"type": "boolean"}, "library": {"type": "boolean"},
-                                             "out": {"type": "string"},
+                                             "agent_mode": {"type": "string"}, "out": {"type": "string"},
                                              "overwrite": {"type": "boolean"}, "confirm": {"type": "boolean"}},
                                             ["confirm"]), write),
         "research_web": ("__research_web", _schema({"query": {"type": "string"},

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from . import __version__
+from . import modes
 from .jlc import find_binary
 from .modelconfig import load_state, merged_environment
 
@@ -29,8 +30,9 @@ OPENCODE_PACKAGE = "@opencode/cli"
 OPENCODE_VERSION = "2.4.5"
 CONFIG_DIR = ".opencode"
 CONFIG_NAME = "opencode.json"
-AGENT_NAME = "hardware-engineer"
-AGENT_TEMPLATE = Path(__file__).resolve().parent / "data" / "opencode" / "hardware-engineer.md"
+AGENT_NAME = "hardwareengineer"
+AGENT_DIR = Path(__file__).resolve().parent / "data" / "opencode" / "agents"
+AGENT_TEMPLATE = AGENT_DIR / f"{AGENT_NAME}.md"
 
 
 def find_opencode(workspace: str | Path | None = None) -> Path | None:
@@ -102,22 +104,28 @@ def config_path(workspace: str | Path = ".") -> Path:
     return Path(workspace).expanduser().resolve() / CONFIG_DIR / CONFIG_NAME
 
 
-def agent_path(workspace: str | Path = ".") -> Path:
-    return Path(workspace).expanduser().resolve() / CONFIG_DIR / "agent" / f"{AGENT_NAME}.md"
+def agent_path(workspace: str | Path = ".", mode: str | None = None) -> Path:
+    return (Path(workspace).expanduser().resolve() / CONFIG_DIR / "agent" /
+            f"{modes.agent_name(mode)}.md")
 
 
-def write_agent(workspace: str | Path = ".") -> Path:
-    """Install the native HardwareEngineer primary agent into the project's OpenCode config."""
-    path = agent_path(workspace)
+def write_agent(workspace: str | Path = ".", mode: str | None = None) -> Path:
+    """Install one native HardwareEngineer primary agent for the requested mode."""
+    path = agent_path(workspace, mode)
     path.parent.mkdir(parents=True, exist_ok=True)
+    template = AGENT_DIR / f"{modes.agent_name(mode)}.md"
     try:
-        text = AGENT_TEMPLATE.read_text(encoding="utf-8")
+        text = template.read_text(encoding="utf-8")
     except OSError:
         text = ("---\ndescription: HardwareEngineer\nmode: primary\n---\n\n"
                 "You are HardwareEngineer, an AI hardware engineer. Use the hw-audit and jlc MCP tools. "
                 "Always answer in the user's language; never claim results a tool did not return.\n")
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def write_all_agents(workspace: str | Path = ".") -> list[Path]:
+    return [write_agent(workspace, key) for key in modes.MODE_SPECS]
 
 
 def _hw_audit_command(workspace: Path) -> list[str]:
@@ -158,10 +166,12 @@ def _provider_block(state: Any) -> tuple[dict[str, Any], str | None]:
     return providers, model
 
 
-def build_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str, Any]:
+def build_config(workspace: str | Path = ".", *, lang: str = "auto",
+                 mode: str | None = None) -> dict[str, Any]:
     root = Path(workspace).expanduser().resolve()
     state = load_state(root)
     providers, model = _provider_block(state)
+    agent = modes.agent_name(mode)
     jlc = find_binary()
     servers: dict[str, Any] = {
         "hw-audit": {
@@ -185,7 +195,7 @@ def build_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str
     config: dict[str, Any] = {
         "$schema": "https://opencode.ai/config.json",
         "mcp": {"servers": servers},
-        "default_agent": AGENT_NAME,
+        "default_agent": agent,
         "share": "disabled",
         "update": "disable",
         "username": "HardwareEngineer",
@@ -197,7 +207,8 @@ def build_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str
     return config
 
 
-def write_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str, Any]:
+def write_config(workspace: str | Path = ".", *, lang: str = "auto",
+                 mode: str | None = None) -> dict[str, Any]:
     root = Path(workspace).expanduser().resolve()
     path = config_path(root)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -209,7 +220,7 @@ def write_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str
                 existing = value
         except ValueError:
             existing = {}
-    generated = build_config(root, lang=lang)
+    generated = build_config(root, lang=lang, mode=mode)
     merged = {**existing, **generated}
     # v2 owns MCP under mcp.servers; drop a legacy top-level server record so the old shape cannot shadow it.
     if isinstance(existing.get("mcp"), dict) and "servers" not in existing["mcp"]:
@@ -225,8 +236,10 @@ def write_config(workspace: str | Path = ".", *, lang: str = "auto") -> dict[str
         merged.pop("provider", None)
     path.write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     agents = write_agents(root)
-    agent = write_agent(root)
+    installed = write_all_agents(root)
+    agent = write_agent(root, mode)
     return {"config": str(path), "agents": str(agents), "agent": str(agent),
+            "installed_agents": [str(item) for item in installed],
             "mcp": list((merged.get("mcp") or {}).get("servers") or {}), "model": merged.get("model"),
             "binary": str(find_opencode(root) or find_npx() or "")}
 
@@ -276,9 +289,13 @@ def _opencode_prefix(workspace: str | Path = ".", *, allow_npx: bool = False) ->
 
 def launch(workspace: str | Path = ".", *, message: str | None = None, model: str | None = None,
            auto: bool = False, pure: bool = False, install: bool = False,
-           allow_npx: bool = False, agent: str | None = AGENT_NAME) -> dict[str, Any]:
+           allow_npx: bool = False, agent: str | None = None,
+           mode: str | None = None) -> dict[str, Any]:
     root = Path(workspace).expanduser().resolve()
-    info = write_config(root)
+    if mode is None:
+        mode = os.environ.get("HW_AUDIT_AGENT_MODE")
+    selected_agent = agent or modes.agent_name(mode)
+    info = write_config(root, mode=mode)
     env = _clean_env()
     try:
         env["OPENCODE_CONFIG_CONTENT"] = config_path(root).read_text(encoding="utf-8")
@@ -297,8 +314,8 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
         command += ["run", message]
         if model:
             command += ["--model", model]
-        if agent:
-            command += ["--agent", agent]
+        if selected_agent:
+            command += ["--agent", selected_agent]
         if auto:
             command += ["--auto"]
     else:
