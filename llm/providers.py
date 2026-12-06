@@ -148,6 +148,16 @@ PROVIDERS: dict[str, ProviderSpec] = {
         env_prefix="HW_AUDIT_YI", default_base_url="https://api.lingyiwanwu.com/v1",
         default_structured="json_object", strict_schema=False,
     ),
+    "ollama": ProviderSpec(
+        id="ollama", name_zh="Ollama 本地模型", name_en="Ollama (local)",
+        env_prefix="HW_AUDIT_OLLAMA", default_base_url="http://127.0.0.1:11434/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "custom": ProviderSpec(
+        id="custom", name_zh="自定义 OpenAI 兼容模型", name_en="Custom OpenAI-compatible",
+        env_prefix="HW_AUDIT_CUSTOM", default_base_url="http://127.0.0.1:8000/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
 }
 
 

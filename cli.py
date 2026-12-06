@@ -1,4 +1,4 @@
-﻿"""``hw-audit`` command line interface.
+"""``hw-audit`` command line interface.
 
 The CLI is a thin, testable shell over the same services the terminal workbench, the audit engine and the agent use:
 
@@ -842,9 +842,13 @@ def cmd_kernel(args: argparse.Namespace) -> int:
 # model framework / LED / check / fix / terminal workbench
 # ---------------------------------------------------------------------------------------------------------------
 _DEFAULT_MODELS = {
-    "deepseek": "deepseek-chat", "kimi": "moonshot-v1-8k", "glm": "glm-4-plus",
-    "minimax": "MiniMax-Text-01", "mimo": "mimo-7b-rl", "doubao": "doubao-seed-1-6",
-    "qwen": "qwen-plus",
+    "deepseek": "deepseek-chat", "kimi": "kimi-k2.5", "glm": "glm-4.6",
+    "minimax": "MiniMax-M2", "mimo": "mimo-v2-flash", "doubao": "doubao-seed-1.6",
+    "qwen": "qwen3-coder-plus", "mistral": "mistral-small-latest", "xai": "grok-4",
+    "openai": "gpt-5.1", "gemini": "gemini-2.5-pro", "cohere": "command-a-03-2025",
+    "stepfun": "step-2-16k", "baichuan": "Baichuan4", "hunyuan": "hunyuan-turbos-latest",
+    "ernie": "ernie-4.5-8k-preview", "spark": "4.0Ultra", "yi": "yi-large",
+    "ollama": "qwen2.5-coder:7b", "custom": "custom-model",
 }
 
 
@@ -1765,6 +1769,17 @@ def cmd_jlc(args: argparse.Namespace) -> int:
 def cmd_mcp(args: argparse.Namespace) -> int:
     from .mcp import McpServer, serve
 
+    if getattr(args, "list_tools", False):
+        server = McpServer(args.workspace, lang=_lang(args), project=args.project, bom=args.bom,
+                           source=args.source)
+        tools = server._tool_list()
+        if _is_json(args):
+            _dump({"ok": True, "count": len(tools), "tools": tools})
+        else:
+            print(ui.section(f"MCP tools · {len(tools)}"))
+            for item in tools:
+                print(f"  {ui.pad(item['name'], 34)} {item.get('description') or ''}")
+        return EXIT_OK
     if getattr(args, "self_test", False):
         server = McpServer(args.workspace, lang=_lang(args), project=args.project, bom=args.bom,
                            source=args.source)
@@ -1841,6 +1856,183 @@ def cmd_engine(args: argparse.Namespace) -> int:
     return EXIT_ERROR
 
 
+def cmd_repair(args: argparse.Namespace) -> int:
+
+    lang = _lang(args)
+
+    project_path = _project_arg(args)
+
+    bom_path = getattr(args, "bom", None)
+
+    loaded: LoadedSnapshot | None = None
+
+    finding: dict[str, Any] | None = None
+
+    used = "file"
+
+    try:
+
+        if getattr(args, "report", None):
+
+            data = json.loads(Path(args.report).expanduser().read_text(encoding="utf-8-sig"))
+
+            finding = next((item for item in data.get("findings") or [] if item.get("id") == args.finding), None)
+
+            if finding is None:
+
+                from .errors import FindingNotFoundError
+
+
+
+                raise FindingNotFoundError("error.finding_not_found", id=args.finding)
+
+            evidence_sources = (finding.get("evidence") or {}).get("source") or {}
+
+            used = "live" if any(value == "live" for value in evidence_sources.values()
+
+                                 if isinstance(value, str)) else "file"
+
+            if project_path:
+
+                # Load the project only to validate file-channel repairs and to re-run the audit afterwards.
+
+                report, loaded = run_loaded_audit(mode=args.mode, project=project_path, bom=bom_path,
+
+                                                  source="file", bridge=_client(args), lang=lang)
+
+        else:
+
+            report, loaded = run_loaded_audit(mode=args.mode, project=project_path, bom=bom_path,
+
+                                              source=args.source, bridge=_client(args), lang=lang)
+
+            used = loaded.used
+
+            finding = next((item for item in report.get("findings") or [] if item.get("id") == args.finding), None)
+
+            if finding is None:
+
+                from .errors import FindingNotFoundError
+
+
+
+                raise FindingNotFoundError("error.finding_not_found", id=args.finding)
+
+
+
+        channel = args.channel or ("live" if used == "live" else "file")
+
+        actions = plans_for_finding(finding, args.option, channel)
+
+        confirm = bool(args.confirm) and not bool(getattr(args, "dry_run", False))
+
+        backend = None
+
+        if confirm:
+
+            if channel == "live":
+
+                backend = LiveRepairBackend(_client(args), None)
+
+            else:
+
+                if not project_path:
+
+                    from .errors import ProjectNotFoundError
+
+
+
+                    raise ProjectNotFoundError("project_none_detected", path=str(Path.cwd()))
+
+                backend = FileRepairBackend(project_path, bom_path,
+
+                                            backup_dir=Path(project_path) / ".hw-audit" / "backups")
+
+
+
+        def revalidate() -> tuple[bool, dict[str, Any]]:
+
+            fresh, _ = run_loaded_audit(mode=args.mode, project=project_path if channel == "file" else None,
+
+                                        bom=bom_path if channel == "file" else None,
+
+                                        source="live" if channel == "live" else "file",
+
+                                        bridge=_client(args), lang=lang)
+
+            remaining = [item for item in fresh.get("findings") or [] if item.get("id") == args.finding]
+
+            return not remaining, {"findingRemoved": not remaining,
+
+                                   "remaining": len(fresh.get("findings") or []),
+
+                                   "source": fresh["source"]["used"]}
+
+
+
+        result = apply_repairs(actions, backend, confirm=confirm,
+
+                               journal_path=_journal(args, Path(loaded.project_path) if loaded and loaded.project_path
+
+                                                     else (Path(project_path) if project_path else None)),
+
+                               revalidate=revalidate if confirm else None)
+
+    except HwAuditError as exc:
+
+        return _fail(args, exc)
+
+    payload = result.to_dict()
+
+    payload["findingId"] = args.finding
+
+    payload["channel"] = channel
+
+    if getattr(args, "report", None):
+
+        payload["report"] = str(Path(args.report).expanduser())
+
+    if getattr(args, "dry_run", False):
+
+        payload["dryRunRequested"] = True
+
+    _emit(args, payload, _localized(payload, _lang(args)))
+
+    return EXIT_OK if payload.get("ok") else EXIT_REPAIR
+
+
+
+
+
+# ---------------------------------------------------------------------------------------------------------------
+
+# DRC
+
+# ---------------------------------------------------------------------------------------------------------------
+
+
+def cmd_autorepair(args: argparse.Namespace) -> int:
+    from .harness import loop_wish
+
+    text = (args.text or " ".join(args.parts or [])).strip()
+    if not text and not args.file:
+        ui.error("give a circuit request or --file")
+        return EXIT_ERROR
+    source = text
+    if args.file:
+        from .wish import read_request_file
+        source = read_request_file(args.file)
+    value = loop_wish(source, args.workspace, build=bool(args.build), rounds=args.rounds)
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("Auto-repair chain"))
+        for attempt in value["attempts"]:
+            print(ui.task_row(attempt["strategy"], "ok" if attempt["ok"] else "warn",
+                              "passed" if attempt["ok"] else (attempt.get("error") or "retry")))
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_wish(args: argparse.Namespace) -> int:
     from .wish import run_wish
 
@@ -1848,10 +2040,14 @@ def cmd_wish(args: argparse.Namespace) -> int:
     if not text and not args.file:
         ui.error("say what you wish to build, or pass --file <spec.pdf|md|json|csv>")
         return EXIT_ERROR
-    if args.team or args.flow:
+    if args.team or args.flow or getattr(args, "repair", False):
+        from .harness import loop_wish
         from .team import run_team
 
-        value = run_team(text, args.workspace, flow=bool(args.flow), visible=bool(args.visible))
+        if getattr(args, "repair", False):
+            value = loop_wish(text, args.workspace, build=True, rounds=3)
+        else:
+            value = run_team(text, args.workspace, flow=bool(args.flow), visible=bool(args.visible))
         if _is_json(args):
             _dump(value)
         else:
@@ -2716,6 +2912,7 @@ def build_parser() -> argparse.ArgumentParser:
     mcp.add_argument("--bom")
     mcp.add_argument("--source", choices=["auto", "file", "live"], default="auto")
     mcp.add_argument("--self-test", action="store_true", help="call every exposed tool once and report status")
+    mcp.add_argument("--list", dest="list_tools", action="store_true", help="list every MCP tool")
     mcp.set_defaults(func=cmd_mcp)
 
     wish = sub.add_parser("wish", help="Wish one sentence (or upload a spec) -> research -> circuit -> JLC build")
@@ -2738,6 +2935,7 @@ def build_parser() -> argparse.ArgumentParser:
                       help="create a real JLC project from 嘉立创 library parts and open the editor")
     wish.add_argument("--flow", action="store_true",
                       help="run the JLC closed loop (project/LCSC/draw/3D/route/DRC/order)")
+    wish.add_argument("--repair", action="store_true", help="auto-loop/repair chain")
     wish.add_argument("--team", action="store_true", help="run parallel research/code/pcb/supply agents first")
     wish.add_argument("--visible", action="store_true")
     wish.add_argument("--agent-mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
@@ -2825,6 +3023,16 @@ def build_parser() -> argparse.ArgumentParser:
     files_parser.add_argument("--name")
     files_parser.add_argument("--workspace", default=".")
     files_parser.set_defaults(func=cmd_files)
+
+    autorepair_parser = sub.add_parser("autorepair", help="Auto-repair chain: retry another design if a method fails")
+    _add_common(autorepair_parser)
+    autorepair_parser.add_argument("parts", nargs="*")
+    autorepair_parser.add_argument("--text")
+    autorepair_parser.add_argument("--file")
+    autorepair_parser.add_argument("--rounds", type=int, default=3)
+    autorepair_parser.add_argument("--build", action="store_true")
+    autorepair_parser.add_argument("--workspace", default=".")
+    autorepair_parser.set_defaults(func=cmd_autorepair)
 
     dispatch_parser = sub.add_parser("dispatch", help="DSH-inspired task decomposition + parallel agents")
     _add_common(dispatch_parser)

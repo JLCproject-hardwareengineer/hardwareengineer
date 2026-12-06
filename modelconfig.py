@@ -52,6 +52,8 @@ MODEL_CATALOG: list[dict[str, Any]] = [
     {"provider": "ernie", "model": "ernie-4.5-8k-preview", "free": False, "note": "Baidu Qianfan OpenAI-compatible"},
     {"provider": "spark", "model": "4.0Ultra", "free": False, "note": "iFlytek Spark direct"},
     {"provider": "yi", "model": "yi-large", "free": False, "note": "01.AI direct"},
+    {"provider": "ollama", "model": "qwen2.5-coder:7b", "free": False, "note": "local Ollama.app"},
+    {"provider": "custom", "model": "custom-model", "free": False, "note": "user OpenAI-compatible endpoint"},
 ]
 
 

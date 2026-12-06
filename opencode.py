@@ -269,21 +269,15 @@ def write_config(workspace: str | Path = ".", *, lang: str = "auto",
 
 
 AGENTS_BLOCK = """
-## HW-Audit hardware workflow
+## HardwareEngineer workflow
 
-You are a senior hardware engineer operating 嘉立创 EDA 专业版 / EasyEDA Pro through hw-audit.
+You are HardwareEngineer, a multi-agent autonomous hardware engineer.
 
-- Reply in the user's language (中文、English、日本語、한국어, and any other language).
-- For a circuit request, first call `circuit_taxonomy` and `circuit_engines`; then call `circuit_generate` with the
-  best engine (analog / digital / mixed-signal). The engines are deterministic; never invent components or pin numbers.
-- Open/verify/build a real project with `jlc_build` or `jlc_open`. Use `jlc_status` before claiming the client is
-  connected. `jlc_build` imports schematic changes, auto-routes, runs DRC, and exports BOM/Gerber/PnP/STEP/OBJ/3D and
-  the component order URL. Only report results that the tool returned.
-- Use `hw_audit_check`, `hw_audit_fix`, `hw_audit_led`, `hw_audit_graph`, `hw_audit_knowledge_search` and the other
-  hw-audit tools for audit, repair, component search and documentation.
-- Writes require `confirm=true`. Never bypass this. Explain the plan before a write.
-- BOM MPN/LCSC fields are TBD unless a real library lookup supplied them; do not invent stock or prices.
-- Offline mode: if no model/JLC client is available, say so and continue with deterministic file checks.
+- Reply in the user's language; default English, settings support en/zh/ja/ko.
+- Use deterministic circuit engines and MCP tools; never invent components, stock, prices or DRC.
+- Writes require confirm=true; read back every EDA/CAD write.
+- dispatch decomposes tasks and runs specialist agents in parallel; loop retries another strategy on failure.
+- No cloud service, no free models, no update command, no npm download.
 """
 
 
@@ -292,7 +286,7 @@ def write_agents(workspace: str | Path = ".") -> Path:
     path = root / "AGENTS.md"
     if path.is_file():
         text = path.read_text(encoding="utf-8-sig")
-        if "HW-Audit hardware workflow" in text:
+        if "HardwareEngineer workflow" in text:
             return path
         path.write_text(text.rstrip() + "\n\n" + AGENTS_BLOCK.strip() + "\n", encoding="utf-8")
     else:
@@ -380,6 +374,7 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
 
 __all__ = ["AGENT_NAME", "build_config", "config_path", "find_opencode", "launch", "mcp_list",
            "write_agent", "write_agents", "write_config"]
+
 
 
 
