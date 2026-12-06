@@ -82,10 +82,16 @@ class McpServer:
             if name not in self.tools:
                 return self._error(request_id, -32601, f"unknown tool: {name}")
             try:
-                text, is_error = self._call(name, arguments)
+                text, is_error = self._call(name, dict(arguments))
             except Exception as exc:  # noqa: BLE001 - report, never crash the server
                 text, is_error = json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"},
                                             ensure_ascii=False), True
+            try:
+                from .trace import record
+
+                record(self.workspace, name, arguments, ok=not is_error, result=text)
+            except Exception:  # noqa: BLE001 - trace never blocks a tool
+                pass
             return self._result(request_id, {"content": [{"type": "text", "text": text}], "isError": is_error})
         if method in ("resources/list", "prompts/list"):
             return self._result(request_id, {"resources": []} if method == "resources/list" else {"prompts": []})

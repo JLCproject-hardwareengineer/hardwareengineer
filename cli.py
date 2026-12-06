@@ -1810,6 +1810,14 @@ def cmd_engine(args: argparse.Namespace) -> int:
 
     if args.engine_command == "list":
         engines = list_engines()
+        from .hdl import list_tools as list_hdl_tools
+
+        for item in list_hdl_tools():
+            engines.append({"id": f"hdl.{item['id']}", "category": "hdl",
+                            "title": {"en": item["name"], "zh": item["name"]},
+                            "description": {"en": ", ".join(item["capabilities"]),
+                                            "zh": ", ".join(item["capabilities"])},
+                            "installed": item["installed"]})
         if _is_json(args):
             _dump({"ok": True, "engines": engines})
         else:
@@ -2020,6 +2028,49 @@ def cmd_repair(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------------------------------------------
 
 
+def cmd_trace(args: argparse.Namespace) -> int:
+    from .trace import path_for, tail
+
+    rows = tail(args.workspace, limit=args.limit, follow=args.follow)
+    if _is_json(args):
+        _dump({"ok": True, "path": str(path_for(args.workspace)), "calls": rows})
+    else:
+        print(ui.section(f"Transparent tool trace · {path_for(args.workspace)}"))
+        for row in rows:
+            print(f"  {row.get('ts')} {ui.pad(row.get('tool', ''), 34)} "
+                  f"{'ok' if row.get('ok') else 'error'}  {json.dumps(row.get('args') or {}, ensure_ascii=False)[:120]}")
+    return EXIT_OK
+
+
+def cmd_platform(args: argparse.Namespace) -> int:
+    import shutil
+    import webbrowser
+
+    platform = args.platform
+    if args.platform_command == "status":
+        token_env = "GH_TOKEN" if platform == "github" else "GITCODE_TOKEN"
+        value = {"ok": True, "platform": platform, "tokenConfigured": bool(os.environ.get(token_env)),
+                 "git": shutil.which("git"), "cli": shutil.which("gh") if platform == "github" else None,
+                 "tokenEnv": token_env}
+    else:
+        if platform == "github" and shutil.which("gh"):
+            value = {"ok": True, "platform": platform, "action": "run", "command": "gh auth login"}
+            if not args.no_open:
+                webbrowser.open("https://github.com/login/device")
+        else:
+            url = "https://github.com/login" if platform == "github" else "https://gitcode.com/login"
+            if not args.no_open:
+                webbrowser.open(url)
+            value = {"ok": True, "platform": platform, "url": url,
+                     "tokenEnv": "GH_TOKEN" if platform == "github" else "GITCODE_TOKEN",
+                     "message": "Set the token environment variable, then use repo connect/upload."}
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_ERROR
+
+
 def cmd_repo(args: argparse.Namespace) -> int:
     from .gitrepo import commit, connect, status, upload
 
@@ -2044,15 +2095,31 @@ def cmd_repo(args: argparse.Namespace) -> int:
 
 
 def cmd_models(args: argparse.Namespace) -> int:
-    from .modelconfig import model_catalog
+    from .model_discovery import discover, load_cache
+    from .modelconfig import load_state, model_catalog
 
+    refreshed = None
+    if getattr(args, "refresh", False):
+        state = load_state(args.workspace)
+        providers = [args.provider] if args.provider else list(state.profiles)
+        refreshed = [discover(provider, args.workspace) for provider in providers if provider]
     items = model_catalog()
+    seen = {(item["provider"], item["model"]) for item in items}
+    for provider, models in load_cache(args.workspace).items():
+        for model in models:
+            if (provider, model) not in seen:
+                items.append({"provider": provider, "model": model, "free": False, "note": "discovered"})
+                seen.add((provider, model))
     if _is_json(args):
-        _dump({"ok": True, "count": len(items), "models": items})
+        _dump({"ok": True, "count": len(items), "models": items, "refresh": refreshed})
     else:
         print(ui.section(f"All API-key models · {len(items)}"))
         for item in items:
             print(f"  {ui.pad(item['provider'], 12)} {ui.pad(item['model'], 42)} {item['note']}")
+        if refreshed:
+            for value in refreshed:
+                print(ui.ok(f"discovered {value.get('count', 0)} models from {value.get('provider')}")
+                      if value.get("ok") else ui.warn(f"{value.get('provider')}: {value.get('error')}"))
     return EXIT_OK
 
 
@@ -3220,6 +3287,20 @@ def build_parser() -> argparse.ArgumentParser:
     taxonomy.add_argument("--query", help="search the taxonomy")
     taxonomy.set_defaults(func=cmd_taxonomy)
 
+    trace_parser = sub.add_parser("trace", help="Show every MCP tool call (transparent trace)")
+    _add_common(trace_parser)
+    trace_parser.add_argument("--limit", type=int, default=50)
+    trace_parser.add_argument("--follow", action="store_true")
+    trace_parser.add_argument("--workspace", default=".")
+    trace_parser.set_defaults(func=cmd_trace)
+
+    for name in ("github", "gitcode"):
+        platform_parser = sub.add_parser(name, help=f"Login/status for {name}")
+        _add_common(platform_parser)
+        platform_parser.add_argument("platform_command", nargs="?", default="login", choices=["login", "status"])
+        platform_parser.add_argument("--no-open", action="store_true")
+        platform_parser.set_defaults(func=cmd_platform, platform=name)
+
     repo_parser = sub.add_parser("repo", help="GitHub / GitCode git connection and upload")
     _add_common(repo_parser)
     repo_parser.add_argument("repo_command", choices=["status", "connect", "commit", "upload"])
@@ -3233,6 +3314,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     models_parser = sub.add_parser("models", help="Show every available API-key model")
     _add_common(models_parser)
+    models_parser.add_argument("--workspace", default=".")
+    models_parser.add_argument("--refresh", action="store_true")
+    models_parser.add_argument("--provider")
     models_parser.set_defaults(func=cmd_models)
 
     hdl_parser = sub.add_parser("hdl", help="Python HDL/HLS/build/verification adapters")

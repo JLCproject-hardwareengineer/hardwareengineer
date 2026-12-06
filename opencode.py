@@ -125,6 +125,19 @@ def write_catalog(workspace: str | Path = ".") -> Path:
             "modalities": {"input": ["text"], "output": ["text"]},
             "provider": {"npm": "@ai-sdk/openai-compatible", "api": spec.default_base_url},
         }
+    from .model_discovery import load_cache
+
+    for provider, models in load_cache(workspace).items():
+        if provider not in selected:
+            continue
+        for model in models:
+            selected[provider]["models"].setdefault(model, {
+                "id": model, "name": model, "release_date": "2026-01-01", "tool_call": True,
+                "reasoning": False, "temperature": True,
+                "modalities": {"input": ["text"], "output": ["text"]},
+                "provider": {"npm": "@ai-sdk/openai-compatible",
+                             "api": selected[provider].get("api", "")},
+            })
     path = catalog_path(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -156,7 +169,7 @@ def _hw_audit_command(workspace: Path) -> list[str]:
     return [sys.executable, "-m", "hw_audit", "mcp", "--workspace", str(workspace)]
 
 
-def _provider_block(state: Any) -> tuple[dict[str, Any], str | None]:
+def _provider_block(state: Any, workspace: str | Path = ".") -> tuple[dict[str, Any], str | None]:
     from .llm.providers import PROVIDERS
     from .modelconfig import MODEL_CATALOG
 
@@ -185,6 +198,13 @@ def _provider_block(state: Any) -> tuple[dict[str, Any], str | None]:
         if provider in providers and profile.model:
             providers[provider]["models"][profile.model] = {"name": profile.model,
                                                             "capabilities": {"tools": True}}
+    from .model_discovery import load_cache
+
+    for provider, models in load_cache(workspace).items():
+        if provider not in providers:
+            continue
+        for model in models:
+            providers[provider]["models"].setdefault(model, {"name": model, "capabilities": {"tools": True}})
     model = None
     if active and state.profiles.get(active):
         model = f"{active}/{state.profiles[active].model}"
@@ -195,7 +215,7 @@ def build_config(workspace: str | Path = ".", *, lang: str = "auto",
                  mode: str | None = None) -> dict[str, Any]:
     root = Path(workspace).expanduser().resolve()
     state = load_state(root)
-    providers, model = _provider_block(state)
+    providers, model = _provider_block(state, root)
     agent = modes.agent_name(mode)
     jlc = find_binary()
     servers: dict[str, Any] = {
