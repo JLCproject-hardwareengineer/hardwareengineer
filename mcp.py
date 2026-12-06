@@ -120,6 +120,9 @@ class McpServer:
             "__files_scan": "Scan a folder for project markers and supported hardware resources.",
             "__files_create": "Create a HardwareEngineer project scaffold in a folder.",
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
+            "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
+            "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__service_status": "Report the embedded local background service.",
             "__mcp_bridge_list": "List an external stdio MCP server and its tools from .hw-audit/mcp-servers.json.",
             "__mcp_bridge_call": "Call a tool on an external stdio MCP server (CAD/CAM/slicer/supply).",
             "__publish_package": "Build a validated open-source release package (schematic/BOM/Gerber/3D/license/"
@@ -354,6 +357,24 @@ class McpServer:
                 return json.dumps(upload_resources(str(args.get("path")),
                                                    workspace=args.get("workspace") or self.workspace),
                                   ensure_ascii=False), False
+            if name == "dispatch_run":
+                from .harness import dispatch
+
+                value = dispatch(str(args.get("request")), self.workspace)
+                return json.dumps(value, ensure_ascii=False, default=str), False
+            if name == "loop_run":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to run the auto-loop"}, ensure_ascii=False), True
+                from .harness import loop_wish
+
+                value = loop_wish(str(args.get("request")), self.workspace,
+                                  build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "service_status":
+                from .harness import SERVICE
+
+                return json.dumps({"ok": True, **SERVICE.status}, ensure_ascii=False), False
             if name == "model_status":
                 from .cli import describe_active, status_rows
 
@@ -522,6 +543,13 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                                      "workspace": {"type": "string"},
                                                      "confirm": {"type": "boolean"}},
                                                     ["path", "confirm"]), write),
+        "dispatch_run": ("__dispatch_run", _schema({"request": {"type": "string"}}, ["request"]), read),
+        "loop_run": ("__loop_run", _schema({"request": {"type": "string"},
+                                             "build": {"type": "boolean"},
+                                             "rounds": {"type": "integer"},
+                                             "confirm": {"type": "boolean"}},
+                                            ["request", "confirm"]), write),
+        "service_status": ("__service_status", _schema({}, []), read),
         "mcp_bridge_list": ("__mcp_bridge_list", _schema({"server": {"type": "string"}}, ["server"]), read),
         "mcp_bridge_call": ("__mcp_bridge_call", _schema({"server": {"type": "string"},
                                                           "tool": {"type": "string"},

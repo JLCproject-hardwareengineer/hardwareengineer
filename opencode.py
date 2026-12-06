@@ -297,6 +297,12 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
         return {"ok": False,
                 "error": "bundled/local HardwareEngineer runtime not found; no npm/npx download is allowed.",
                 "config": info}
+    try:
+        from .harness import SERVICE
+
+        SERVICE.start(str(root))
+    except Exception:  # noqa: BLE001 - service is an enhancement, never block launch
+        pass
     if message:
         command += ["run", message]
         if model:

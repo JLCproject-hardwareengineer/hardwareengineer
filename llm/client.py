@@ -25,9 +25,9 @@ from .providers import PROVIDERS, ProviderConfig, provider_config, provider_stat
 from .schemas import NAMED_SCHEMAS
 
 DEFAULT_ROUTES: dict[str, tuple[str, ...]] = {
-    "explain": ("kimi", "qwen", "deepseek", "glm", "doubao", "minimax", "mimo"),
+    "explain": ("deepseek", "kimi", "qwen", "glm", "doubao", "minimax", "mimo"),
     "plan_generation": ("deepseek", "qwen", "kimi", "glm", "doubao", "minimax", "mimo"),
-    "repair_ranking": ("glm", "doubao", "deepseek", "qwen", "kimi", "minimax", "mimo"),
+    "repair_ranking": ("deepseek", "glm", "doubao", "qwen", "kimi", "minimax", "mimo"),
     "agent_step": ("deepseek", "qwen", "kimi", "glm", "doubao", "minimax", "mimo"),
 }
 

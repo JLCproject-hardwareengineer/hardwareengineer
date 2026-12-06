@@ -918,7 +918,7 @@ def cmd_model(args: argparse.Namespace) -> int:
         return EXIT_OK
     if command == "setup":
         providers = _provider_names()
-        provider = (args.provider or "").strip().lower()
+        provider = (args.provider or "deepseek").strip().lower()
         existing = load_state(workspace)
         if not provider:
             if not sys.stdin.isatty():
@@ -2045,6 +2045,59 @@ def cmd_files(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_dispatch(args: argparse.Namespace) -> int:
+    from .harness import dispatch
+
+    text = (args.text or " ".join(args.parts or [])).strip()
+    value = dispatch(text, args.workspace)
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("Task decomposition / dispatch"))
+        for task in value["plan"]["tasks"]:
+            print(f"  {ui.pad(task['id'], 4)} {ui.pad(task['agent'], 12)} {task['title']}  "
+                  f"← {', '.join(task['depends_on']) or '-'}")
+        print(ui.kv("agents", len(value.get("agents") or []), key_width=8))
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_loop(args: argparse.Namespace) -> int:
+    from .harness import loop_wish
+
+    text = (args.text or " ".join(args.parts or [])).strip()
+    value = loop_wish(text, args.workspace, build=bool(args.build), rounds=args.rounds)
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("Auto-loop test / failover"))
+        for attempt in value["attempts"]:
+            print(ui.task_row(attempt["strategy"], "ok" if attempt["ok"] else "warn",
+                              "passed" if attempt["ok"] else (attempt.get("error") or "retry")))
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_service(args: argparse.Namespace) -> int:
+    import time
+
+    from .harness import SERVICE
+
+    if args.service_command == "status":
+        _dump(SERVICE.status)
+        return EXIT_OK
+    info = SERVICE.start(args.workspace)
+    if _is_json(args):
+        _dump(info)
+    else:
+        _dump(info)
+        print(ui.hint("Ctrl+C to stop the embedded local service"))
+    try:
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        SERVICE.stop()
+        return EXIT_OK
+
+
 def cmd_team(args: argparse.Namespace) -> int:
     from .team import run_team
 
@@ -2367,7 +2420,7 @@ def build_parser() -> argparse.ArgumentParser:
     setup = model_sub.add_parser("setup")
     _add_common(setup)
     setup.add_argument("--workspace", default=".")
-    setup.add_argument("--provider", required=True)
+    setup.add_argument("--provider", default="deepseek")
     setup.add_argument("--api-key", help="API key (avoid shell history; blank prompts)")
     setup.add_argument("--base-url")
     setup.add_argument("--structured", choices=["json_object", "json_schema"])
@@ -2650,6 +2703,28 @@ def build_parser() -> argparse.ArgumentParser:
     files_parser.add_argument("--workspace", default=".")
     files_parser.set_defaults(func=cmd_files)
 
+    dispatch_parser = sub.add_parser("dispatch", help="DSH-inspired task decomposition + parallel agents")
+    _add_common(dispatch_parser)
+    dispatch_parser.add_argument("parts", nargs="*")
+    dispatch_parser.add_argument("--text")
+    dispatch_parser.add_argument("--workspace", default=".")
+    dispatch_parser.set_defaults(func=cmd_dispatch)
+
+    loop_parser = sub.add_parser("loop", help="Auto-loop/failover: try another engine when one fails")
+    _add_common(loop_parser)
+    loop_parser.add_argument("parts", nargs="*")
+    loop_parser.add_argument("--text")
+    loop_parser.add_argument("--rounds", type=int, default=2)
+    loop_parser.add_argument("--build", action="store_true")
+    loop_parser.add_argument("--workspace", default=".")
+    loop_parser.set_defaults(func=cmd_loop)
+
+    service_parser = sub.add_parser("service", help="Embedded local background service")
+    _add_common(service_parser)
+    service_parser.add_argument("service_command", nargs="?", default="status", choices=["start", "status"])
+    service_parser.add_argument("--workspace", default=".")
+    service_parser.set_defaults(func=cmd_service)
+
     team_parser = sub.add_parser("team", help="Run parallel HardwareEngineer agents and optionally the JLC flow")
     _add_common(team_parser)
     team_parser.add_argument("parts", nargs="*")
@@ -2874,4 +2949,5 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+
 
