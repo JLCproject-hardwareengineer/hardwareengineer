@@ -256,6 +256,16 @@ class Shell:
             print(f"  {ui.style(icon, 'accent')} {ui.pad(entry.name, 40)} {ui.style(size, 'muted')}")
         print(ui.hint("/files create <folder> · /files upload <folder> · /files select · /files scan <folder>"))
 
+    def cmd_codeagents(self, value: str = "") -> None:
+        from .agents import load
+
+        agents = load(self.workspace)["agents"]
+        print(ui.section(f"Code agents · {len(agents)}"))
+        for name, spec in agents.items():
+            print(f"  {ui.pad(name, 18)} {'enabled' if spec.get('enabled') else 'available':<10} "
+                  f"{' '.join(spec.get('command') or [])}")
+        print(ui.hint("bind: hardwareengineer agents bind <name> --command <cli>"))
+
     def cmd_docs(self, value: str) -> None:
         from .jlc import docs_stats, search_docs
 
@@ -524,6 +534,9 @@ class Shell:
         text = line.strip()
         if not text:
             return True
+        if text.strip().lower() in ("codeagent", "codeagents"):
+            self.cmd_codeagents("")
+            return True
         if not text.startswith("/"):
             # A dragged path is the most useful default action.
             candidate = Path(text.strip('"').strip("'")).expanduser()
@@ -542,6 +555,8 @@ class Shell:
             self.cmd_open(rest)
         elif command == "/files":
             self.cmd_files(rest)
+        elif command in ("/codeagents", "/codeagent", "/agents"):
+            self.cmd_codeagents(rest)
         elif command == "/docs":
             self.cmd_docs(rest)
         elif command == "/cat":

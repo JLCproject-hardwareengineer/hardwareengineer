@@ -3331,6 +3331,11 @@ def build_parser() -> argparse.ArgumentParser:
     codeagents_parser.add_argument("--workspace", default=".")
     codeagents_parser.set_defaults(func=cmd_codeagents)
 
+    codeagent_alias = sub.add_parser("codeagent", help="Alias of codeagents")
+    _add_common(codeagent_alias)
+    codeagent_alias.add_argument("--workspace", default=".")
+    codeagent_alias.set_defaults(func=cmd_codeagents)
+
     hdl_parser = sub.add_parser("hdl", help="Python HDL/HLS/build/verification adapters")
     _add_common(hdl_parser)
     hdl_parser.add_argument("hdl_command", nargs="?", default="list", choices=["list", "plan", "run"])
@@ -3552,10 +3557,16 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .opencode import find_opencode, launch
 
             workspace = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
-            if find_opencode(workspace) is not None:
+            from .modelconfig import load_state
+
+            state = load_state(workspace)
+            connected = any(profile.api_key for profile in state.profiles.values())
+            if find_opencode(workspace) is not None and connected:
                 value = launch(workspace, allow_npx=False, mode=os.environ.get("HW_AUDIT_AGENT_MODE"))
                 if value.get("ok"):
                     return EXIT_OK
+            if not connected:
+                print(ui.warn("no model connected; opening the local shell. Use `hardwareengineer model setup` to connect."))
             from .shell import Shell
 
             return Shell(".", lang=_lang(args), project=getattr(args, "project", None),
