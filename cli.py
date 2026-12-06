@@ -885,15 +885,15 @@ def cmd_model(args: argparse.Namespace) -> int:
             print(ui.hint("providers: " + ", ".join(_provider_names())))
         return EXIT_OK
     if command == "catalog":
-        items = model_catalog(free_only=bool(getattr(args, "free", False)))
+        items = model_catalog()
         if _is_json(args):
             _dump({"ok": True, "models": items})
         else:
             print(ui.section("Model catalog"))
-            print(ui.table(["PROVIDER", "MODEL", "FREE", "NOTE"],
-                           [[item["provider"], item["model"], "yes" if item["free"] else "no", item["note"]]
-                            for item in items], aligns=["left", "left", "left", "left"]))
-            print(ui.hint("setup: hw-audit model setup --provider <id> --model <model> --api-key <key>"))
+            print(ui.table(["PROVIDER", "MODEL", "NOTE"],
+                           [[item["provider"], item["model"], item["note"]]
+                            for item in items], aligns=["left", "left", "left"]))
+            print(ui.hint("setup: hardwareengineer model setup --provider <id> --model <model> --api-key <key>"))
         return EXIT_OK
     if command == "use":
         provider = args.provider or ""
@@ -1356,6 +1356,13 @@ def cmd_studio(args: argparse.Namespace) -> int:
 
     workspace = getattr(args, "workspace_opt", None) or args.workspace
     return dashboard(workspace, lang=_lang(args), interactive=None)
+
+
+def cmd_splash(args: argparse.Namespace) -> int:
+    from .chip_art import splash
+
+    splash()
+    return EXIT_OK
 
 
 def cmd_shell(args: argparse.Namespace) -> int:
@@ -1969,6 +1976,123 @@ def cmd_publish(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_ecosystem(args: argparse.Namespace) -> int:
+    from .ecosystem import permission_checklist, status
+
+    value = status()
+    if args.permissions:
+        value["permissions"] = permission_checklist()
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("嘉立创 ecosystem capabilities"))
+        print(ui.table(["CAPABILITY", "STATUS", "ENV", "NOTE"],
+                       [[row["name"], row["status"], ", ".join(row.get("env") or []), row.get("note") or ""]
+                        for row in value["capabilities"]], aligns=["left", "left", "left", "left"]))
+        if args.permissions:
+            print(ui.section("Human approval / permissions"))
+            for item in value["permissions"]["human_approval_required"]:
+                print("  • " + item)
+    return EXIT_OK
+
+
+def cmd_mcp_bridge(args: argparse.Namespace) -> int:
+    from .mcp_bridge import McpBridgeError, call_server, list_server, server_config
+
+    try:
+        if args.bridge_command == "list":
+            if args.server:
+                value = list_server(args.workspace, args.server)
+            else:
+                value = {"ok": True, "servers": sorted(server_config(args.workspace).keys())}
+        elif args.bridge_command == "call":
+            if not args.server or not args.tool:
+                ui.error("--server and --tool are required")
+                return EXIT_ERROR
+            value = {"ok": True, "result": call_server(args.workspace, args.server, args.tool,
+                                                       json.loads(args.args or "{}"))}
+        else:
+            value = {"ok": False, "error": f"unknown bridge command {args.bridge_command}"}
+    except (McpBridgeError, ValueError, KeyError) as exc:
+        ui.error(str(exc))
+        return EXIT_BRIDGE
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_BRIDGE
+
+
+def cmd_flow(args: argparse.Namespace) -> int:
+    from .jlc_library import create_library_led_project
+
+    value = create_library_led_project(friendly_name=args.name, headless=bool(args.headless),
+                                       route=not bool(args.no_route))
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("HardwareEngineer full JLC flow"))
+        print(ui.kv("project", value.get("project_name"), key_width=10))
+        print(ui.kv("path", value.get("project_path"), key_width=10))
+        print(ui.kv("components", len(value.get("components") or []), key_width=10))
+        pcb = value.get("pcb_result") or {}
+        print(ui.kv("PCB import", pcb.get("imported"), key_width=10))
+        print(ui.kv("route", pcb.get("routing"), key_width=10))
+        print(ui.kv("DRC", (pcb.get("drc") or {}).get("state"), key_width=10))
+        print(ui.kv("artifacts", (pcb.get("artifacts")), key_width=10))
+        print(ui.kv("order URL", value.get("order_url"), key_width=10))
+        print(ui.hint("the 3D preview/editor is left open in 嘉立创 EDA"))
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_docs(args: argparse.Namespace) -> int:
+    from .jlc import docs_stats, search_docs, sync_docs
+
+    command = getattr(args, "docs_command", "stats") or "stats"
+    if command == "sync":
+        value = sync_docs(args.workspace, full=bool(args.full), limit=args.limit)
+    elif command == "stats":
+        value = {"ok": True, **docs_stats(args.workspace)}
+    elif command == "library":
+        value = {"ok": True, **search_docs(args.query or "library", args.workspace, limit=args.limit,
+                                            library_only=True)}
+    elif command == "search":
+        value = {"ok": True, **search_docs(args.query or "", args.workspace, limit=args.limit,
+                                           library_only=bool(args.library))}
+    elif command == "show":
+        from .jlc import docs_read_root
+
+        root = docs_read_root(args.workspace)
+        matches = list(root.rglob(f"{args.query}.json"))
+        value = {"ok": bool(matches), "name": args.query,
+                 "document": json.loads(matches[0].read_text(encoding="utf-8-sig")) if matches else None,
+                 "path": str(matches[0]) if matches else None}
+    else:
+        value = {"ok": False, "error": f"unknown docs command {command}"}
+    if _is_json(args):
+        _dump(value)
+    else:
+        if command == "stats":
+            print(ui.section("嘉立创 documentation"))
+            print(ui.kv("root", value.get("root"), key_width=12))
+            print(ui.kv("API types", value.get("api_types"), key_width=12))
+            print(ui.kv("format types", value.get("format_types"), key_width=12))
+            print(ui.kv("API details", value.get("api_details_cached"), key_width=12))
+            print(ui.kv("format details", value.get("format_details_cached"), key_width=12))
+            print(ui.kv("bundled", value.get("bundled"), key_width=12))
+        elif command in ("library", "search"):
+            print(ui.section(f"docs · {value.get('query')}"))
+            print(ui.table(["KIND", "NAME", "COMMENT"],
+                           [[item.get("kind"), item.get("name"), item.get("comment") or ""]
+                            for item in value.get("results") or []],
+                           aligns=["left", "left", "left"]))
+        elif command == "show":
+            _dump(value)
+        else:
+            print(ui.ok("docs synced") if value.get("ok") else ui.error(str(value)))
+    return EXIT_OK if value.get("ok", True) else EXIT_ERROR
+
+
 def cmd_taxonomy(args: argparse.Namespace) -> int:
     from .taxonomy import search, summary
 
@@ -2008,7 +2132,7 @@ def cmd_opencode(args: argparse.Namespace) -> int:
 
     workspace = Path(args.workspace).expanduser().resolve()
     if args.mcp_list:
-        value = mcp_list(workspace, allow_npx=bool(args.allow_npx))
+        value = mcp_list(workspace, allow_npx=False)
         if _is_json(args):
             _dump(value)
         else:
@@ -2032,7 +2156,7 @@ def cmd_opencode(args: argparse.Namespace) -> int:
         ui.warn("OpenCode TUI needs an interactive terminal; use --run \"...\" for one message")
         return EXIT_OK
     value = launch(workspace, message=args.run, model=args.model, auto=bool(args.auto),
-                   pure=bool(args.pure), allow_npx=bool(args.allow_npx), mode=agent_mode)
+                   pure=bool(args.pure), allow_npx=False, mode=agent_mode)
     if _is_json(args):
         _dump(value)
     elif not value.get("ok"):
@@ -2192,7 +2316,6 @@ def build_parser() -> argparse.ArgumentParser:
     use.add_argument("--workspace", default=".")
     cat = model_sub.add_parser("catalog")
     _add_common(cat)
-    cat.add_argument("--free", action="store_true", help="only free-tier presets")
     cat.add_argument("--workspace", default=".")
     remove = model_sub.add_parser("remove")
     _add_common(remove)
@@ -2384,7 +2507,7 @@ def build_parser() -> argparse.ArgumentParser:
     wish.add_argument("--library", action="store_true",
                       help="create a real JLC project from 嘉立创 library parts and open the editor")
     wish.add_argument("--agent-mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                              "supply", "verify", "research", "open"], default=None,
+                                              "supply", "verify", "research", "simulation", "emc", "thermal", "open"], default=None,
                       help="restrict the deterministic engine/tools to one HardwareEngineer mode")
     wish.add_argument("--ai", action="store_true", help="use the configured model to choose the engine")
     wish.add_argument("--workspace", default=".")
@@ -2438,6 +2561,42 @@ def build_parser() -> argparse.ArgumentParser:
     egen.add_argument("--purchase", action="store_true")
     engine.set_defaults(func=cmd_engine)
 
+    eco_parser = sub.add_parser("ecosystem", help="嘉立创 API/ecosystem capability and permission status")
+    _add_common(eco_parser)
+    eco_parser.add_argument("--permissions", action="store_true")
+    eco_parser.set_defaults(func=cmd_ecosystem)
+
+    bridge_parser = sub.add_parser("mcp-bridge", help="Connect an external stdio MCP server (CAD/CAM/slicer)")
+    _add_common(bridge_parser)
+    bridge_parser.add_argument("bridge_command", choices=["list", "call"])
+    bridge_parser.add_argument("--server")
+    bridge_parser.add_argument("--tool")
+    bridge_parser.add_argument("--args", default="{}")
+    bridge_parser.add_argument("--workspace", default=".")
+    bridge_parser.set_defaults(func=cmd_mcp_bridge)
+
+    splash_parser = sub.add_parser("splash", help="Full-screen chip background")
+    _add_common(splash_parser)
+    splash_parser.set_defaults(func=cmd_splash)
+
+    flow_parser = sub.add_parser("flow", help="One-call JLC flow: project, LCSC parts, draw, 3D, route, order")
+    _add_common(flow_parser)
+    flow_parser.add_argument("--name")
+    flow_parser.add_argument("--headless", action="store_true")
+    flow_parser.add_argument("--no-route", action="store_true")
+    flow_parser.set_defaults(func=cmd_flow)
+
+    docs_parser = sub.add_parser("docs", help="JLC documentation area: API, format, library docs")
+    _add_common(docs_parser)
+    docs_parser.add_argument("docs_command", nargs="?", default="stats",
+                             choices=["stats", "search", "library", "show", "sync"])
+    docs_parser.add_argument("query", nargs="?")
+    docs_parser.add_argument("--limit", type=int, default=30)
+    docs_parser.add_argument("--library", action="store_true")
+    docs_parser.add_argument("--full", action="store_true")
+    docs_parser.add_argument("--workspace", default=".")
+    docs_parser.set_defaults(func=cmd_docs)
+
     publish_parser = sub.add_parser("publish", help="Build an open-source release package and open JLC OSHWHub")
     _add_common(publish_parser)
     publish_parser.add_argument("project")
@@ -2467,10 +2626,8 @@ def build_parser() -> argparse.ArgumentParser:
     opencode.add_argument("--pure", action="store_true", help="disable external plugins")
     opencode.add_argument("--mcp-list", action="store_true", help="ask OpenCode to list MCP servers")
     opencode.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                             "supply", "verify", "research", "open"], default=None,
+                                             "supply", "verify", "research", "simulation", "emc", "thermal", "open"], default=None,
                           help="HardwareEngineer agent mode")
-    opencode.add_argument("--allow-npx", action="store_true",
-                          help="explicitly allow npx download; default uses only bundled/local OpenCode")
     opencode.set_defaults(func=cmd_opencode)
 
     tools = sub.add_parser("tools", help="List or run registered tools")
@@ -2637,3 +2794,4 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+

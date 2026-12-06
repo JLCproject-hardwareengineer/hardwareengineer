@@ -107,6 +107,15 @@ class McpServer:
             "__jlc_library_search": "Search the real 嘉立创 device library by keyword or LCSC id.",
             "__jlc_library_project": "Create a real 嘉立创 project from library parts (LED + resistor), place, wire, "
                                      "import to PCB, auto-layout/route and DRC, then leave the editor open.",
+            "__jlc_full_flow": "One-call closed loop: open JLC, search/place LCSC parts, draw, import PCB, 3D preview, "
+                               "route, DRC, export Gerber/STEP/OBJ and return the component order URL.",
+            "__ecosystem_status": "Report which 嘉立创 ecosystem APIs/capabilities are actually wired, need credentials, "
+                                  "or require an external MCP server.",
+            "__mode_list": "List the 12 HardwareEngineer agent modes and their engines/tools.",
+            "__docs_stats": "Report the bundled JLC documentation counts and cache location.",
+            "__docs_library": "Search JLC library/device/EDA documentation by keyword.",
+            "__mcp_bridge_list": "List an external stdio MCP server and its tools from .hw-audit/mcp-servers.json.",
+            "__mcp_bridge_call": "Call a tool on an external stdio MCP server (CAD/CAM/slicer/supply).",
             "__publish_package": "Build a validated open-source release package (schematic/BOM/Gerber/3D/license/"
                                  "decision log) and open the JLC OSHWHub page for human-approved upload.",
             "__wish_run": "One-sentence/uploaded-file wish: research when needed, choose an engine, generate the "
@@ -294,6 +303,48 @@ class McpServer:
                                                    headless=bool(args.get("headless", True)),
                                                    route=not bool(args.get("no_route")))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "jlc_full_flow":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to run the full JLC closed loop"}, ensure_ascii=False), True
+                from .jlc_library import create_library_led_project
+
+                value = create_library_led_project(friendly_name=args.get("name"),
+                                                   headless=bool(args.get("headless", False)),
+                                                   route=not bool(args.get("no_route")))
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "mode_list":
+                from .modes import list_modes
+
+                return json.dumps({"ok": True, "modes": list_modes()}, ensure_ascii=False, default=str), False
+            if name == "docs_stats":
+                from .jlc import docs_stats
+
+                return json.dumps({"ok": True, **docs_stats(self.workspace)}, ensure_ascii=False), False
+            if name == "docs_library":
+                from .jlc import search_docs
+
+                value = search_docs(str(args.get("query")), self.workspace,
+                                    limit=int(args.get("limit") or 20), library_only=True)
+                return json.dumps({"ok": True, **value}, ensure_ascii=False), False
+            if name == "ecosystem_status":
+                from .ecosystem import status
+
+                return json.dumps({"ok": True, **status()}, ensure_ascii=False, default=str), False
+            if name == "mcp_bridge_list":
+                from .mcp_bridge import list_server
+
+                value = list_server(self.workspace, str(args.get("server")))
+                return json.dumps(value, ensure_ascii=False, default=str), False
+            if name == "mcp_bridge_call":
+                if not args.get("confirm"):
+                    return json.dumps({"ok": False, "status": "pending_confirmation",
+                                       "message": "set confirm=true to call the external MCP tool"}, ensure_ascii=False), True
+                from .mcp_bridge import call_server
+
+                value = call_server(self.workspace, str(args.get("server")), str(args.get("tool")),
+                                    dict(args.get("arguments") or {}))
+                return json.dumps({"ok": True, "result": value}, ensure_ascii=False, default=str), False
             if name == "publish_package":
                 if not args.get("confirm"):
                     return json.dumps({"ok": False, "status": "pending_confirmation",
@@ -406,6 +457,22 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                                                   "no_route": {"type": "boolean"},
                                                                   "confirm": {"type": "boolean"}},
                                                                  ["confirm"]), write),
+        "jlc_full_flow": ("__jlc_full_flow", _schema({"name": {"type": "string"},
+                                                       "headless": {"type": "boolean"},
+                                                       "no_route": {"type": "boolean"},
+                                                       "confirm": {"type": "boolean"}},
+                                                      ["confirm"]), write),
+        "ecosystem_status": ("__ecosystem_status", _schema({}, []), read),
+        "mode_list": ("__mode_list", _schema({}, []), read),
+        "docs_stats": ("__docs_stats", _schema({}, []), read),
+        "docs_library": ("__docs_library", _schema({"query": {"type": "string"},
+                                                     "limit": {"type": "integer"}}, ["query"]), read),
+        "mcp_bridge_list": ("__mcp_bridge_list", _schema({"server": {"type": "string"}}, ["server"]), read),
+        "mcp_bridge_call": ("__mcp_bridge_call", _schema({"server": {"type": "string"},
+                                                          "tool": {"type": "string"},
+                                                          "arguments": {"type": "object"},
+                                                          "confirm": {"type": "boolean"}},
+                                                         ["server", "tool", "confirm"]), write),
         "publish_package": ("__publish_package", _schema({"project": {"type": "string"},
                                                            "license": {"type": "string"},
                                                            "title": {"type": "string"},

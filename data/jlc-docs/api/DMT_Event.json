@@ -1,0 +1,26 @@
+{
+  "title": "文档树 / 事件类",
+  "remarks": "注册事件回调",
+  "visibility": "public",
+  "methods": [
+    {
+      "name": "addEditorTabEventListener",
+      "comment": "新增编辑器标签页事件监听",
+      "visibility": "beta",
+      "hasRemarks": true
+    },
+    {
+      "name": "removeEventListener",
+      "comment": "移除事件监听",
+      "visibility": "public",
+      "hasRemarks": false
+    },
+    {
+      "name": "isEventListenerAlreadyExist",
+      "comment": "查询事件监听是否存在",
+      "visibility": "public",
+      "hasRemarks": false
+    }
+  ],
+  "callPath": "dmt_Event"
+}

@@ -86,6 +86,11 @@ def _clean_env() -> dict[str, str]:
     for key in ("_PYI_APPLICATION_HOME_DIR", "_PYI_PARENT_PROCESS_LEVEL", "_MEIPASS2"):
         env.pop(key, None)
     env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    # The user explicitly wants no update prompt/check, no share/subscription and no package download.
+    env["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
+    env["OPENCODE_DISABLE_UPDATE"] = "1"
+    env["OPENCODE_DISABLE_TELEMETRY"] = "1"
+    env["OPENCODE_DISABLE_SHARE"] = "1"
     return env
 
 
@@ -198,6 +203,7 @@ def build_config(workspace: str | Path = ".", *, lang: str = "auto",
         "default_agent": agent,
         "share": "disabled",
         "update": "disable",
+        "autoupdate": False,
         "username": "HardwareEngineer",
     }
     if providers:

@@ -504,6 +504,15 @@ def docs_root(workspace: str | Path = ".") -> Path:
     return Path(workspace).expanduser().resolve() / CONFIG_DIR / DOCS_DIR
 
 
+def bundled_docs_root() -> Path:
+    return Path(__file__).resolve().parent / "data" / "jlc-docs"
+
+
+def docs_read_root(workspace: str | Path = ".") -> Path:
+    root = docs_root(workspace)
+    return root if root.is_dir() else bundled_docs_root()
+
+
 def sync_docs(workspace: str | Path = ".", *, full: bool = False, limit: int | None = None,
               client: JlcClient | None = None) -> dict[str, Any]:
     cli = client or JlcClient()
@@ -549,11 +558,12 @@ def _safe_name(value: str) -> str:
 
 
 def search_docs(query: str, workspace: str | Path = ".", *, limit: int = 20,
-                client: JlcClient | None = None) -> dict[str, Any]:
+                client: JlcClient | None = None, library_only: bool = False) -> dict[str, Any]:
     query = (query or "").strip()
     if not query:
         return {"query": query, "results": []}
-    root = docs_root(workspace)
+    root = docs_read_root(workspace)
+    library_prefixes = ("LIB_", "ELIB_", "ILIB_", "ISCH_", "SCH_Source", "DMT_", "PCB_", "SYS_FileManager")
     results: list[dict[str, Any]] = []
     api_surface = _load_json(root / "api_surface.json")
     fmt_surface = _load_json(root / "format_surface.json")
@@ -561,9 +571,12 @@ def search_docs(query: str, workspace: str | Path = ".", *, limit: int = 20,
         for item in surface.get("types") or []:
             if not isinstance(item, dict):
                 continue
-            haystack = f"{item.get('name')} {item.get('comment')} {item.get('title', '')}"
+            name = str(item.get("name") or "")
+            if library_only and not any(name.startswith(prefix) for prefix in library_prefixes):
+                continue
+            haystack = f"{name} {item.get('comment')} {item.get('title', '')}"
             if query.lower() in haystack.lower():
-                results.append({"kind": kind, "name": item.get("name"), "comment": item.get("comment"),
+                results.append({"kind": kind, "name": name, "comment": item.get("comment"),
                                 "source": "cache"})
     if not results and client is not None:
         for kind, value in (("api", client.doc_api(search=query)), ("format", client.doc_format(search=query))):
@@ -574,6 +587,18 @@ def search_docs(query: str, workspace: str | Path = ".", *, limit: int = 20,
     return {"query": query, "results": results[:limit], "cache": str(root)}
 
 
+def docs_stats(workspace: str | Path = ".") -> dict[str, Any]:
+    root = docs_read_root(workspace)
+    api_files = list((root / "api").glob("*.json")) if (root / "api").is_dir() else []
+    fmt_files = list((root / "format").glob("*.json")) if (root / "format").is_dir() else []
+    api_surface = _load_json(root / "api_surface.json")
+    fmt_surface = _load_json(root / "format_surface.json")
+    return {"root": str(root), "bundled": root == bundled_docs_root(),
+            "api_types": len(api_surface.get("types") or []), "format_types": len(fmt_surface.get("types") or []),
+            "api_details_cached": len(api_files), "format_details_cached": len(fmt_files),
+            "bytes": sum(path.stat().st_size for path in root.rglob("*.json")) if root.is_dir() else 0}
+
+
 def _load_json(path: Path) -> dict[str, Any]:
     try:
         data = json.loads(path.read_text(encoding="utf-8-sig"))
@@ -582,5 +607,5 @@ def _load_json(path: Path) -> dict[str, Any]:
     return data if isinstance(data, dict) else {}
 
 
-__all__ = ["BuildArtifacts", "JlcClient", "JlcError", "docs_root", "find_binary", "project_index",
-           "search_docs", "sync_docs"]
+__all__ = ["BuildArtifacts", "JlcClient", "JlcError", "bundled_docs_root", "docs_read_root", "docs_root",
+           "docs_stats", "find_binary", "project_index", "search_docs", "sync_docs"]

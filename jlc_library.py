@@ -166,6 +166,29 @@ def create_library_led_project(*, friendly_name: str | None = None, project_name
             _invoke(client, session, "const o = " + json.dumps(options) +
                     "; return await eda.sch_SourcePrimitiveAttribute.addNetLabel(o);")
 
+        project_dir = Path(str(info.get("teamUuid") or "")) / str(info.get("name") or "").lstrip("/")
+        output = project_dir / ".hw-audit" / "jlc"
+        output.mkdir(parents=True, exist_ok=True)
+        sch_extra: dict[str, Any] = {}
+        try:
+            save_js = []
+            for key, filename in (("bom", "bom.csv"), ("netlist", "netlist.net"), ("png", "schematic.png")):
+                save_js.append(
+                    f"let {key}=null; try {{ {key}=await eda.sch_ManufactureData." +
+                    ("getBomFile('BOM','csv');" if key == "bom" else
+                     "getNetlistFile('NETLIST','JLCEDA');" if key == "netlist" else
+                     "getPngFile('SCHEMATIC',{width:2400});") +
+                    f" }} catch(e) {{ out.{key}Error=String(e&&e.message?e.message:e); }}"
+                    f" if({key}) {{ await eda.sys_FileSystem.saveFileToFileSystem("
+                    f"{json.dumps(str(output / filename))}, {key}); out.{key}=true; }}"
+                )
+            code = ("const out={}; try { out.orderUrl=await eda.sch_ManufactureData.getComponentsOrderUrl(); } "
+                    "catch(e) { out.orderError=String(e&&e.message?e.message:e); } " + " ".join(save_js) +
+                    " return out;")
+            sch_extra = _invoke(client, session, code)
+        except Exception as exc:  # noqa: BLE001
+            sch_extra = {"error": str(exc)[:300]}
+
         pcb_result: dict[str, Any] | None = None
         try:
             pcb_tab = _invoke(client, session, f"return await eda.dmt_EditorControl.openDocument({json.dumps(pcb.get('uuid'))})")
@@ -189,8 +212,38 @@ def create_library_led_project(*, friendly_name: str | None = None, project_name
                     layout = {"error": str(exc)[:200]}
             routed = _invoke(client, session, "return await eda.pcb_Document.autoRouting({layers:[1,2]});") if route else None
             drc = _invoke(client, session, "return await eda.pcb_Drc.checkDetailed({includeGroups:true});")
+            export: dict[str, Any] = {}
+            try:
+                export_code = f"""
+const out = {{}};
+try {{
+  const save = async (key, value, name) => {{
+    if (!value) return;
+    await eda.sys_FileSystem.saveFileToFileSystem({json.dumps(str(output))} + "/" + name, value);
+    out[key] = true;
+  }};
+  try {{ out.gerber = true; await save('gerber', await eda.pcb_ManufactureData.getGerberFile('GERBER'), 'gerber.zip'); }} catch (e) {{ out.gerberError = String(e && e.message ? e.message : e); }}
+  try {{ out.pnp = true; await save('pnp', await eda.pcb_ManufactureData.getPickAndPlaceFile('PnP','csv','mm'), 'pick-and-place.csv'); }} catch (e) {{ out.pnpError = String(e && e.message ? e.message : e); }}
+  try {{ out.step = true; await save('step', await eda.pcb_ManufactureData.get3DFile('BOARD_3D','step',['Component Model','Via','Silkscreen','Wire In Signal Layer'],'Outfit',true), 'board.step'); }} catch (e) {{ out.stepError = String(e && e.message ? e.message : e); }}
+  try {{ out.obj = true; await save('obj', await eda.pcb_ManufactureData.get3DFile('BOARD_OBJ','obj',['Component Model'],'Outfit',true), 'board.obj'); }} catch (e) {{ out.objError = String(e && e.message ? e.message : e); }}
+  try {{
+    const previewTab = await eda.dmt_EditorControl.openPcb3DPreview(await eda.dmt_EditorControl.openDocument({json.dumps(str(pcb.get("uuid")))}));
+    out.previewTab = previewTab;
+    if (previewTab) {{
+      await eda.dmt_EditorControl.waitForDocumentReady(previewTab);
+      const image = await eda.dmt_EditorControl.getCurrentRenderedAreaImage(previewTab);
+      if (image) await eda.sys_FileSystem.saveFileToFileSystem({json.dumps(str(output / "preview-3d.png"))}, image);
+      out.preview3d = true;
+    }}
+  }} catch (e) {{ out.preview3dError = String(e && e.message ? e.message : e); }}
+}} catch (e) {{ out.error = String(e && e.message ? e.message : e); }}
+return out;
+"""
+                export = _invoke(client, session, export_code, timeout=240)
+            except Exception as exc:  # noqa: BLE001
+                export = {"error": str(exc)[:300]}
             pcb_result = {"imported": imported, "outline": outline, "layout": layout,
-                          "routing": routed, "drc": drc}
+                          "routing": routed, "drc": drc, "export": export, "artifacts": str(output)}
         except Exception as exc:  # noqa: BLE001 - schematic is still usable
             pcb_result = {"error": str(exc)[:300]}
 
@@ -211,7 +264,9 @@ def create_library_led_project(*, friendly_name: str | None = None, project_name
                  "primitive": d_place},
             ],
             "pins": {"R1.1": r1, "R1.2": r2, "D1.A": da, "D1.K": dk},
-            "wires": wire_results, "pcb_result": pcb_result,
+            "wires": wire_results, "sch_export": sch_extra,
+            "order_url": sch_extra.get("orderUrl") if isinstance(sch_extra, dict) else None,
+            "artifacts": str(output), "pcb_result": pcb_result,
         }
     except JlcError:
         raise

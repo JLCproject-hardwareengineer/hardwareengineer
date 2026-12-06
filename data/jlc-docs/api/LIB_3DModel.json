@@ -1,0 +1,43 @@
+{
+  "title": "综合库 / 3D 模型类",
+  "visibility": "public",
+  "methods": [
+    {
+      "name": "create",
+      "comment": "创建 3D 模型",
+      "visibility": "beta",
+      "hasRemarks": true
+    },
+    {
+      "name": "delete",
+      "comment": "删除 3D 模型",
+      "visibility": "beta",
+      "hasRemarks": false
+    },
+    {
+      "name": "modify",
+      "comment": "修改 3D 模型",
+      "visibility": "beta",
+      "hasRemarks": true
+    },
+    {
+      "name": "get",
+      "comment": "获取 3D 模型的所有属性",
+      "visibility": "beta",
+      "hasRemarks": false
+    },
+    {
+      "name": "copy",
+      "comment": "复制 3D 模型",
+      "visibility": "beta",
+      "hasRemarks": false
+    },
+    {
+      "name": "search",
+      "comment": "搜索 3D 模型",
+      "visibility": "beta",
+      "hasRemarks": true
+    }
+  ],
+  "callPath": "lib_3DModel"
+}
