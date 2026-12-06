@@ -46,6 +46,12 @@ MODEL_CATALOG: list[dict[str, Any]] = [
      "note": "Google Gemini OpenAI-compatible endpoint"},
     {"provider": "cohere", "model": "command-a-03-2025", "free": False,
      "note": "Cohere direct compatibility endpoint"},
+    {"provider": "stepfun", "model": "step-2-16k", "free": False, "note": "StepFun direct"},
+    {"provider": "baichuan", "model": "Baichuan4", "free": False, "note": "Baichuan direct"},
+    {"provider": "hunyuan", "model": "hunyuan-turbos-latest", "free": False, "note": "Tencent Hunyuan direct"},
+    {"provider": "ernie", "model": "ernie-4.5-8k-preview", "free": False, "note": "Baidu Qianfan OpenAI-compatible"},
+    {"provider": "spark", "model": "4.0Ultra", "free": False, "note": "iFlytek Spark direct"},
+    {"provider": "yi", "model": "yi-large", "free": False, "note": "01.AI direct"},
 ]
 
 

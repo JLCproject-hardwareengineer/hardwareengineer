@@ -118,6 +118,36 @@ PROVIDERS: dict[str, ProviderSpec] = {
         env_prefix="HW_AUDIT_COHERE", default_base_url="https://api.cohere.ai/compatibility/v1",
         default_structured="json_object", strict_schema=False,
     ),
+    "stepfun": ProviderSpec(
+        id="stepfun", name_zh="阶跃星辰 StepFun", name_en="StepFun",
+        env_prefix="HW_AUDIT_STEPFUN", default_base_url="https://api.stepfun.com/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "baichuan": ProviderSpec(
+        id="baichuan", name_zh="百川智能 Baichuan", name_en="Baichuan AI",
+        env_prefix="HW_AUDIT_BAICHUAN", default_base_url="https://api.baichuan-ai.com/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "hunyuan": ProviderSpec(
+        id="hunyuan", name_zh="腾讯混元", name_en="Tencent Hunyuan",
+        env_prefix="HW_AUDIT_HUNYUAN", default_base_url="https://api.hunyuan.cloud.tencent.com/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "ernie": ProviderSpec(
+        id="ernie", name_zh="百度文心一言", name_en="Baidu ERNIE",
+        env_prefix="HW_AUDIT_ERNIE", default_base_url="https://qianfan.baidubce.com/v2",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "spark": ProviderSpec(
+        id="spark", name_zh="讯飞星火", name_en="iFlytek Spark",
+        env_prefix="HW_AUDIT_SPARK", default_base_url="https://spark-api-open.xf-yun.com/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "yi": ProviderSpec(
+        id="yi", name_zh="零一万物 Yi", name_en="01.AI Yi",
+        env_prefix="HW_AUDIT_YI", default_base_url="https://api.lingyiwanwu.com/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
 }
 
 

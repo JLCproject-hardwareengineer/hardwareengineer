@@ -18,7 +18,7 @@ NAME = "settings.json"
 
 DEFAULTS: dict[str, Any] = {
     "mode": "balanced",
-    "language": "auto",
+    "language": "en",
     "default_engine": None,
     "auto_research": True,
     "auto_build": False,
@@ -122,6 +122,8 @@ def set_value(workspace: str | Path, key: str, value: str) -> dict[str, Any]:
         parsed = str(parsed).lower()
     if key in ("language",):
         parsed = str(parsed).lower()
+        if parsed not in ("en", "zh", "ja", "ko", "auto"):
+            raise ValueError("language must be en, zh, ja, ko or auto")
     save(workspace, {key: parsed})
     return {"ok": True, "key": key, "value": parsed, "settings": load(workspace)}
 
@@ -145,4 +147,5 @@ def apply_cli_overrides(settings: dict[str, Any], *, build: bool | None = None, 
 
 
 __all__ = ["DEFAULTS", "MODES", "apply_cli_overrides", "load", "modes", "path_for", "save", "set_value"]
+
 

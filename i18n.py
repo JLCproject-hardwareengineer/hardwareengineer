@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 LOCALE_DIR = Path(__file__).with_name("locales")
-SUPPORTED_LANGS = ("zh", "en")
+SUPPORTED_LANGS = ("zh", "en", "ja", "ko")
 
 
 @lru_cache(maxsize=None)
@@ -18,13 +18,27 @@ def _catalog(lang: str) -> dict[str, str]:
 
 
 def normalize_lang(value: str | None) -> str:
-    """Map user input (zh, zh-CN, en, auto, None) to 'zh' or 'en'."""
+    """Map user input (zh, zh-CN, en, ja, ko, auto, None) to a supported code."""
     if value in SUPPORTED_LANGS:
         return str(value)
     if value and value != "auto":
-        return "zh" if value.lower().replace("_", "-").startswith("zh") else "en"
+        code = value.lower().replace("_", "-")
+        if code.startswith("zh"):
+            return "zh"
+        if code.startswith("ja"):
+            return "ja"
+        if code.startswith("ko"):
+            return "ko"
+        return "en"
     locale = os.environ.get("HW_AUDIT_LANG") or os.environ.get("LANG") or os.environ.get("LC_ALL") or ""
-    return "zh" if locale.lower().startswith("zh") else "en"
+    locale = locale.lower()
+    if locale.startswith("zh"):
+        return "zh"
+    if locale.startswith("ja"):
+        return "ja"
+    if locale.startswith("ko"):
+        return "ko"
+    return "en"
 
 
 def t(key: str, lang: str | None = "en", **params: Any) -> str:
@@ -67,3 +81,4 @@ def localize(value: Any, lang: str | None = "en") -> str:
 
 def catalog_keys(lang: str) -> set[str]:
     return set(_catalog(lang))
+

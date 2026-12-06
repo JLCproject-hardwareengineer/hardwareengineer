@@ -94,6 +94,18 @@ MODE_SPECS: dict[str, dict[str, Any]] = {
         "focus": "Screen power dissipation, enclosure airflow, thermal resistance and material limits; a real thermal "
                  "solver/CFD is external MCP only. State assumptions and missing evidence.",
     },
+    "loop": {
+        "id": "hardwareengineerloop", "agent": "hardwareengineerloop", "title": "Loop/failover engine",
+        "engines": _ALL_ENGINES,
+        "tools": ["verify", "audit", "circuit", "external_mcp"],
+        "focus": "Run the auto-loop: try a method; on failure switch engine/strategy; keep every attempt and never stop at the first failure. Stop only on success or the configured round budget.",
+    },
+    "multi": {
+        "id": "hardwareengineermulti", "agent": "hardwareengineermulti", "title": "Multi-agent dispatcher",
+        "engines": _ALL_ENGINES,
+        "tools": ["dispatch", "team", "verify", "supply", "jlc", "release"],
+        "focus": "Decompose one objective into dependency tasks, dispatch to specialist agents in parallel, merge results and hand off to verification. Never duplicate a write across agents.",
+    },
     "open": {
         "id": "hardwareengineeropen", "agent": "hardwareengineeropen", "title": "Open-source release engine",
         "engines": [],

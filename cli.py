@@ -2411,7 +2411,7 @@ def _add_common(parser: argparse.ArgumentParser, *, project: bool = False, bom: 
     parser.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     parser.add_argument("--format", choices=["text", "json"], default=None,
                         help="output format (alias for --json)")
-    parser.add_argument("--lang", choices=["zh", "en", "auto"], default=os.environ.get("HW_AUDIT_LANG", "auto"))
+    parser.add_argument("--lang", choices=["en", "zh", "ja", "ko", "auto"], default=os.environ.get("HW_AUDIT_LANG", "en"))
     parser.add_argument("--timeout", type=float, default=20.0, help="bridge request timeout in seconds")
     parser.add_argument("--no-color", action="store_true", help="disable ANSI colour")
     if project:
@@ -2430,7 +2430,6 @@ def _add_audit_common(parser: argparse.ArgumentParser) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="hardwareengineer", description="HardwareEngineer autonomous hardware agent.")
-    parser.add_argument("--version", action="version", version=f"HardwareEngineer {__version__}")
     parser.add_argument("--no-color", action="store_true", help=argparse.SUPPRESS)
     sub = parser.add_subparsers(dest="command", required=False)
 
@@ -2742,7 +2741,7 @@ def build_parser() -> argparse.ArgumentParser:
     wish.add_argument("--team", action="store_true", help="run parallel research/code/pcb/supply agents first")
     wish.add_argument("--visible", action="store_true")
     wish.add_argument("--agent-mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                              "supply", "verify", "research", "simulation", "emc", "thermal", "open"], default=None,
+                                              "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "open"], default=None,
                       help="restrict the deterministic engine/tools to one HardwareEngineer mode")
     wish.add_argument("--ai", action="store_true", help="use the configured model to choose the engine")
     wish.add_argument("--workspace", default=".")
@@ -2940,7 +2939,7 @@ def build_parser() -> argparse.ArgumentParser:
     agent.add_argument("--auto", action="store_true")
     agent.add_argument("--pure", action="store_true")
     agent.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                          "supply", "verify", "research", "simulation", "emc", "thermal", "open"],
+                                          "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "open"],
                        default=None, help="HardwareEngineer agent mode")
     agent.set_defaults(func=cmd_agent)
 
@@ -2949,7 +2948,7 @@ def build_parser() -> argparse.ArgumentParser:
     chat.add_argument("message", nargs="+")
     chat.add_argument("--workspace", default=".")
     chat.add_argument("--mode", choices=["orchestrator", "code", "pcb", "mechanical", "manufacture",
-                                         "supply", "verify", "research", "simulation", "emc", "thermal", "open"],
+                                         "supply", "verify", "research", "simulation", "emc", "thermal", "loop", "multi", "open"],
                       default=None)
     chat.set_defaults(func=cmd_agent)
 
@@ -3114,6 +3113,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 if __name__ == "__main__":  # pragma: no cover
     raise SystemExit(main())
+
+
+
 
 
 
