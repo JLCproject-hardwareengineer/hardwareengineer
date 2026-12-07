@@ -2300,6 +2300,12 @@ def cmd_forma(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_model_browser(args: argparse.Namespace) -> int:
+    from .model_browser import run
+
+    return run()
+
+
 def cmd_models_all(args: argparse.Namespace) -> int:
     from .model_snapshot import providers as snapshot_providers
 
@@ -2314,7 +2320,7 @@ def cmd_models_all(args: argparse.Namespace) -> int:
     if _is_json(args):
         _dump({"ok": True, "count": len(rows), "models": rows})
     else:
-        print(ui.section(f"OpenCode models.dev catalog · {len(rows)}"))
+        print(ui.section(f"Model catalog · {len(rows)}"))
         for row in rows[:args.limit]:
             print(f"  {ui.pad(row['provider'], 22)} {ui.pad(row['model'], 48)} {row['name']}")
         if len(rows) > args.limit:
@@ -2820,7 +2826,7 @@ def cmd_modes(args: argparse.Namespace) -> int:
                        [[key, value["agent"], str(len(value["engines"])), ", ".join(value["tools"])]
                         for key, value in MODE_SPECS.items()],
                        aligns=["left", "left", "left", "left"]))
-        print(ui.hint("launch: hardwareengineer opencode --mode code   ·   aliases: hardwareengineercode.exe"))
+        print(ui.hint("launch: hardwareengineer agent --mode code"))
     return EXIT_OK
 
 
@@ -3168,7 +3174,7 @@ def cmd_agent(args: argparse.Namespace) -> int:
     if _is_json(args):
         _dump(value)
     elif not value.get("ok"):
-        ui.error(str(value.get("error") or f"OpenCode exited {value.get('exitCode')}"))
+        ui.error(str(value.get("error") or f"agent runtime exited {value.get('exitCode')}"))
     return EXIT_OK if value.get("ok") else EXIT_BRIDGE
 
 
@@ -3477,7 +3483,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(jmcp)
     jlc.set_defaults(func=cmd_jlc)
 
-    mcp = sub.add_parser("mcp", help="Run the hw-audit MCP stdio server (for OpenCode/Claude/Cursor)")
+    mcp = sub.add_parser("mcp", help="Run the hw-audit MCP stdio server (for AI agents)")
     _add_common(mcp)
     mcp.add_argument("--workspace", default=".")
     mcp.add_argument("--project")
@@ -3755,7 +3761,11 @@ def build_parser() -> argparse.ArgumentParser:
     forma_parser.add_argument("--workspace", default=".")
     forma_parser.set_defaults(func=cmd_forma)
 
-    models_all_parser = sub.add_parser("models-all", help="List the full OpenCode models.dev catalog")
+    browser_parser = sub.add_parser("model-browser", help="Open the full model list in a Python window")
+    _add_common(browser_parser)
+    browser_parser.set_defaults(func=cmd_model_browser)
+
+    models_all_parser = sub.add_parser("models-all", help="List the full model catalog")
     _add_common(models_all_parser)
     models_all_parser.add_argument("query", nargs="?")
     models_all_parser.add_argument("--limit", type=int, default=200)
@@ -3832,7 +3842,7 @@ def build_parser() -> argparse.ArgumentParser:
     servers_parser.add_argument("--workspace", default=".")
     servers_parser.set_defaults(func=cmd_mcp_servers)
 
-    agents_parser = sub.add_parser("agents", help="Bind opencode / piagent / freebuff code agents")
+    agents_parser = sub.add_parser("agents", help="Bind external code agents")
     _add_common(agents_parser)
     agents_parser.add_argument("agents_command", nargs="?", default="list", choices=["list", "bind", "unbind"])
     agents_parser.add_argument("name", nargs="?")
@@ -3846,7 +3856,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(history_parser)
     history_parser.add_argument("history_command", choices=["import", "list", "show"])
     history_parser.add_argument("path", nargs="?")
-    history_parser.add_argument("--agent", choices=["auto", "opencode", "piagent", "freebuff"], default="auto")
+    history_parser.add_argument("--agent", choices=["auto", "piagent", "freebuff"], default="auto")
     history_parser.add_argument("--limit", type=int, default=50)
     history_parser.add_argument("--workspace", default=".")
     history_parser.set_defaults(func=cmd_history)
