@@ -2247,6 +2247,28 @@ def cmd_forma(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_models_all(args: argparse.Namespace) -> int:
+    from .model_snapshot import providers as snapshot_providers
+
+    query = (args.query or "").lower()
+    rows = []
+    for provider, data in snapshot_providers().items():
+        for model_id, model in (data.get("models") or {}).items():
+            name = model.get("name") if isinstance(model, dict) else model_id
+            if query and query not in provider.lower() and query not in str(model_id).lower() and query not in str(name).lower():
+                continue
+            rows.append({"provider": provider, "model": model_id, "name": name})
+    if _is_json(args):
+        _dump({"ok": True, "count": len(rows), "models": rows})
+    else:
+        print(ui.section(f"OpenCode models.dev catalog · {len(rows)}"))
+        for row in rows[:args.limit]:
+            print(f"  {ui.pad(row['provider'], 22)} {ui.pad(row['model'], 48)} {row['name']}")
+        if len(rows) > args.limit:
+            print(ui.hint(f"showing {args.limit} of {len(rows)}; use --limit or --json"))
+    return EXIT_OK
+
+
 def cmd_superagent(args: argparse.Namespace) -> int:
     from . import superagent
 
@@ -3668,6 +3690,12 @@ def build_parser() -> argparse.ArgumentParser:
     forma_parser.add_argument("args", nargs=argparse.REMAINDER)
     forma_parser.add_argument("--workspace", default=".")
     forma_parser.set_defaults(func=cmd_forma)
+
+    models_all_parser = sub.add_parser("models-all", help="List the full OpenCode models.dev catalog")
+    _add_common(models_all_parser)
+    models_all_parser.add_argument("query", nargs="?")
+    models_all_parser.add_argument("--limit", type=int, default=200)
+    models_all_parser.set_defaults(func=cmd_models_all)
 
     super_parser = sub.add_parser("superagent", help="DSH superagent-inspired compact planning and token budget")
     _add_common(super_parser)

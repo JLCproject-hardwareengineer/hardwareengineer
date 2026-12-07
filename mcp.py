@@ -128,6 +128,11 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__circuitagent_synthesize": "Synthesize a CircuitAgent netlist from a hardware prompt.",
+            "__circuitagent_blocks": "List CircuitAgent reusable circuit blocks.",
+            "__circuitagent_search": "Search LCSC parts through CircuitAgent.",
+            "__circuitagent_impedance": "Calculate differential/single-ended trace impedance.",
+            "__circuitagent_bom": "Estimate JLCPCB BOM/feeder cost through CircuitAgent.",
             "__superagent_plan": "Build a compact DSH-superagent-style plan and token estimate.",
             "__superagent_bench": "Compare compact and naive planning-context token estimates.",
             "__agent_api_call": "Call a configured code-agent OpenAI-compatible API profile.",
@@ -390,6 +395,21 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name.startswith("circuitagent_"):
+                from . import circuitagent
+
+                if name == "circuitagent_synthesize":
+                    value = circuitagent.synthesize(str(args.get("prompt") or ""), out=args.get("out"))
+                elif name == "circuitagent_blocks":
+                    value = {"ok": True, "blocks": circuitagent.blocks()}
+                elif name == "circuitagent_search":
+                    value = circuitagent.search(str(args.get("query") or ""), limit=int(args.get("limit") or 5))
+                elif name == "circuitagent_impedance":
+                    value = circuitagent.impedance(mode=args.get("mode") or "differential",
+                                                   target_z=args.get("target_z") or 90.0)
+                else:
+                    value = circuitagent.bom(args.get("queries") or [])
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok", True)
             if name == "superagent_plan":
                 from .superagent import plan
 
@@ -635,6 +655,14 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "circuitagent_synthesize": ("__circuitagent_synthesize", _schema({"prompt": {"type": "string"},
+                                                                            "out": {"type": "string"}}, ["prompt"]), write),
+        "circuitagent_blocks": ("__circuitagent_blocks", _schema({}, []), read),
+        "circuitagent_search": ("__circuitagent_search", _schema({"query": {"type": "string"},
+                                                                   "limit": {"type": "integer"}}, ["query"]), read),
+        "circuitagent_impedance": ("__circuitagent_impedance", _schema({"mode": {"type": "string"},
+                                                                         "target_z": {"type": "number"}}, []), read),
+        "circuitagent_bom": ("__circuitagent_bom", _schema({"queries": {"type": "array"}}, ["queries"]), read),
         "superagent_plan": ("__superagent_plan", _schema({"request": {"type": "string"}}, ["request"]), read),
         "superagent_bench": ("__superagent_bench", _schema({}, []), read),
         "agent_api_call": ("__agent_api_call", _schema({"name": {"type": "string"}, "prompt": {"type": "string"}},

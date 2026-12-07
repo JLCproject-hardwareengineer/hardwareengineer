@@ -138,6 +138,11 @@ def write_catalog(workspace: str | Path = ".") -> Path:
                 "provider": {"npm": "@ai-sdk/openai-compatible",
                              "api": selected[provider].get("api", "")},
             })
+    from .model_snapshot import providers as snapshot_providers
+
+    for provider, data in snapshot_providers().items():
+        if provider not in selected and isinstance(data, dict):
+            selected[provider] = data
     path = catalog_path(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
