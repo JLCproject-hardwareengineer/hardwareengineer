@@ -2206,6 +2206,59 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_jlc_auth(args: argparse.Namespace) -> int:
+    from . import jlc_auth
+
+    if args.auth_command == "status":
+        value = jlc_auth.status()
+    elif args.auth_command == "clear":
+        value = jlc_auth.clear()
+    else:
+        access = args.access_key
+        secret = args.secret_key
+        if not access:
+            import getpass
+
+            access = getpass.getpass("JLC AccessKey: ").strip()
+        if not secret:
+            import getpass
+
+            secret = getpass.getpass("JLC SecretKey: ").strip()
+        if not access or not secret:
+            ui.error("AccessKey and SecretKey are required")
+            return EXIT_ERROR
+        value = jlc_auth.save(access, secret)
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_ERROR
+
+
+def cmd_jlc_open(args: argparse.Namespace) -> int:
+    from . import jlc_auth
+    from .jlc import find_binary
+
+    auth = jlc_auth.status()
+    local = find_binary() is not None
+    value = {"ok": True, "credentials": auth, "localEasyEDA": local,
+             "business": {
+                 "pcb": {"path": "local JLCEDA CLI", "available": local},
+                 "3d": {"path": "local JLCEDA 3D export/preview", "available": local},
+                 "smt": {"path": "JLC Open Platform API", "available": False,
+                         "blocker": "official endpoint list + signature spec + account permission required"},
+                 "cnc": {"path": "JLC Open Platform API", "available": False,
+                         "blocker": "official endpoint list + signature spec + account permission required"},
+                 "3d_print": {"path": "JLC Open Platform API", "available": False,
+                              "blocker": "official endpoint list + signature spec + account permission required"},
+             }}
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK
+
+
 def cmd_circuitagent(args: argparse.Namespace) -> int:
     from . import circuitagent
 
@@ -3667,6 +3720,17 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
 
+
+    jlc_auth_parser = sub.add_parser("jlc-auth", help="Store JLC Open Platform keys in the OS vault")
+    _add_common(jlc_auth_parser)
+    jlc_auth_parser.add_argument("auth_command", nargs="?", default="status", choices=["status", "set", "clear"])
+    jlc_auth_parser.add_argument("--access-key")
+    jlc_auth_parser.add_argument("--secret-key")
+    jlc_auth_parser.set_defaults(func=cmd_jlc_auth)
+
+    jlc_open_parser = sub.add_parser("jlc-open", help="JLC Open Platform capability status")
+    _add_common(jlc_open_parser)
+    jlc_open_parser.set_defaults(func=cmd_jlc_open)
 
     ca_parser = sub.add_parser("circuitagent", help="CircuitAgent Community Edition blocks/synthesis")
     _add_common(ca_parser)

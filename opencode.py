@@ -138,11 +138,6 @@ def write_catalog(workspace: str | Path = ".") -> Path:
                 "provider": {"npm": "@ai-sdk/openai-compatible",
                              "api": selected[provider].get("api", "")},
             })
-    from .model_snapshot import providers as snapshot_providers
-
-    for provider, data in snapshot_providers().items():
-        if provider not in selected and isinstance(data, dict):
-            selected[provider] = data
     path = catalog_path(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -352,10 +347,6 @@ def launch(workspace: str | Path = ".", *, message: str | None = None, model: st
     selected_agent = agent or modes.agent_name(mode)
     info = write_config(root, mode=mode)
     env = _clean_env()
-    try:
-        env["OPENCODE_CONFIG_CONTENT"] = config_path(root).read_text(encoding="utf-8")
-    except OSError:
-        pass
     env["OPENCODE_MODELS_PATH"] = str(catalog_path(root))
     # Let OpenCode's provider config resolve {env:...} without copying secrets into the JSON.
     state = load_state(root)
@@ -422,10 +413,6 @@ def mcp_list(workspace: str | Path = ".", *, allow_npx: bool = False) -> dict[st
     import tempfile
 
     env["OPENCODE_DB"] = str(Path(tempfile.gettempdir()) / f"hw-audit-mcp-check-{os.getpid()}-{int(time.time())}.db")
-    try:
-        env["OPENCODE_CONFIG_CONTENT"] = config_path(root).read_text(encoding="utf-8")
-    except OSError:
-        pass
     env["OPENCODE_MODELS_PATH"] = str(catalog_path(root))
     try:
         proc = subprocess.run([*command, "mcp", "list"], cwd=root, env=env, capture_output=True, text=True,
