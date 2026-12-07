@@ -2206,6 +2206,47 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_circuitagent(args: argparse.Namespace) -> int:
+    from . import circuitagent
+
+    command = args.ca_command
+    if command == "blocks":
+        value = {"ok": True, "blocks": circuitagent.blocks()}
+    elif command == "synth":
+        value = circuitagent.synthesize(args.prompt or "", out=args.out)
+    elif command == "search":
+        value = circuitagent.search(args.query or args.prompt or "", limit=args.limit)
+    elif command == "impedance":
+        value = circuitagent.impedance(mode=args.mode, target_z=args.target_z,
+                                       dielectric_h_mm=args.h_mm, dielectric_er=args.er,
+                                       trace_thickness_mm=args.t_mm, trace_gap_mm=args.gap_mm)
+    elif command == "bom":
+        value = circuitagent.bom(args.query or [])
+    else:
+        value = {"ok": True, "forma": circuitagent.forma_available()}
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
+
+
+def cmd_forma(args: argparse.Namespace) -> int:
+    from . import circuitagent
+
+    value = circuitagent.forma([args.forma_command, *args.args], cwd=args.workspace)
+    if _is_json(args):
+        _dump(value)
+    else:
+        if value.get("stdout"):
+            print(value["stdout"])
+        if value.get("stderr"):
+            print(value["stderr"])
+        if not value.get("ok"):
+            print(value.get("error") or f"forma exit {value.get('exitCode')}")
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_superagent(args: argparse.Namespace) -> int:
     from . import superagent
 
@@ -3604,6 +3645,29 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
 
+
+    ca_parser = sub.add_parser("circuitagent", help="CircuitAgent Community Edition blocks/synthesis")
+    _add_common(ca_parser)
+    ca_parser.add_argument("ca_command", nargs="?", default="blocks",
+                           choices=["blocks", "synth", "search", "impedance", "bom", "status"])
+    ca_parser.add_argument("prompt", nargs="?")
+    ca_parser.add_argument("query", nargs="*")
+    ca_parser.add_argument("--out")
+    ca_parser.add_argument("--limit", type=int, default=5)
+    ca_parser.add_argument("--mode", default="differential")
+    ca_parser.add_argument("--target-z", type=float, default=90.0)
+    ca_parser.add_argument("--h-mm", type=float, default=0.1)
+    ca_parser.add_argument("--er", type=float, default=4.2)
+    ca_parser.add_argument("--t-mm", type=float, default=0.035)
+    ca_parser.add_argument("--gap-mm", type=float, default=0.15)
+    ca_parser.set_defaults(func=cmd_circuitagent)
+
+    forma_parser = sub.add_parser("forma", help="Forma Core generation/validation")
+    _add_common(forma_parser)
+    forma_parser.add_argument("forma_command", nargs="?", default="workflows")
+    forma_parser.add_argument("args", nargs=argparse.REMAINDER)
+    forma_parser.add_argument("--workspace", default=".")
+    forma_parser.set_defaults(func=cmd_forma)
 
     super_parser = sub.add_parser("superagent", help="DSH superagent-inspired compact planning and token budget")
     _add_common(super_parser)
