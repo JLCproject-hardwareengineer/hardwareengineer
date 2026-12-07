@@ -2206,6 +2206,42 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_pipeline(args: argparse.Namespace) -> int:
+    from . import pipeline
+
+    collected = []
+
+    def on_step(step):
+        collected.append(step)
+        if not _is_json(args):
+            print(f"  [{step['stage']:<10}] {step['status']:<5} {step.get('detail')}", flush=True)
+
+    value = pipeline.run(args.prompt, out=args.out, on_step=on_step)
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("Pipeline result"))
+        for path_value in value.get("outputs", {}).values():
+            if path_value:
+                print(f"  {path_value}")
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_cad3d(args: argparse.Namespace) -> int:
+    from .cad3d import enclosure
+
+    value = enclosure(length=args.length, width=args.width, height=args.height,
+                      wall=args.wall, floor=args.floor, standoff=args.standoff,
+                      hole=args.hole, usb=not args.no_usb, out=args.out)
+    if _is_json(args):
+        _dump(value)
+    else:
+        print(ui.section("3D enclosure · five-stage agent workflow"))
+        for step in value.get("steps", []):
+            print(f"  [{step['stage']:<8}] {step['status']:<5} {step.get('detail')}")
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_jlc_openapi(args: argparse.Namespace) -> int:
     from . import jlc_openapi
 
@@ -3746,6 +3782,25 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
 
+
+    pipeline_parser = sub.add_parser("pipeline", help="Run a staged CircuitLM-style agent pipeline")
+    _add_common(pipeline_parser)
+    pipeline_parser.add_argument("prompt")
+    pipeline_parser.add_argument("--out", default="build/pipeline")
+    pipeline_parser.set_defaults(func=cmd_pipeline)
+
+    cad3d_parser = sub.add_parser("cad3d", help="Generate a parametric 3D enclosure with OpenSCAD")
+    _add_common(cad3d_parser)
+    cad3d_parser.add_argument("--length", type=float, default=60)
+    cad3d_parser.add_argument("--width", type=float, default=50)
+    cad3d_parser.add_argument("--height", type=float, default=22)
+    cad3d_parser.add_argument("--wall", type=float, default=2.0)
+    cad3d_parser.add_argument("--floor", type=float, default=2.0)
+    cad3d_parser.add_argument("--standoff", type=float, default=5.0)
+    cad3d_parser.add_argument("--hole", type=float, default=2.7)
+    cad3d_parser.add_argument("--out", default="build/cad")
+    cad3d_parser.add_argument("--no-usb", action="store_true")
+    cad3d_parser.set_defaults(func=cmd_cad3d)
 
     jlc_openapi_parser = sub.add_parser("jlc-openapi", help="Call the JLC Open Platform API CLI")
     _add_common(jlc_openapi_parser)

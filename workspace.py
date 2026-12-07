@@ -12,7 +12,8 @@ from typing import Any, Iterable
 from .errors import PathForbiddenError, ProjectNotFoundError
 
 SKIP_DIRS = frozenset({".git", ".hg", ".svn", ".venv", "venv", "node_modules", "__pycache__",
-                       ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hw-audit"})
+                       ".pytest_cache", ".mypy_cache", ".ruff_cache", ".hw-audit", "build", "dist",
+                       "opencode-dev", "hw-zip", "projects"})
 PROJECT_GLOBS = ("*.eprj3", "*.epro2", "*.zip")
 
 

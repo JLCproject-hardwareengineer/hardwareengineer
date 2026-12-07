@@ -128,6 +128,8 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__cad3d_enclosure": "Generate a parametric 3D STEP/STL enclosure with OpenSCAD.",
+            "__pipeline_run": "Run a staged CircuitLM-style pipeline: netlist, 3D enclosure, validation.",
             "__circuitagent_synthesize": "Synthesize a CircuitAgent netlist from a hardware prompt.",
             "__circuitagent_blocks": "List CircuitAgent reusable circuit blocks.",
             "__circuitagent_search": "Search LCSC parts through CircuitAgent.",
@@ -395,6 +397,17 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "cad3d_enclosure":
+                from .cad3d import enclosure
+
+                value = enclosure(length=float(args.get("length") or 60), width=float(args.get("width") or 50),
+                                  height=float(args.get("height") or 22), out=args.get("out") or "build/cad")
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "pipeline_run":
+                from .pipeline import run
+
+                value = run(str(args.get("prompt") or ""), out=args.get("out") or "build/pipeline")
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
             if name.startswith("circuitagent_"):
                 from . import circuitagent
 
@@ -655,6 +668,12 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "cad3d_enclosure": ("__cad3d_enclosure", _schema({"length": {"type": "number"},
+                                                          "width": {"type": "number"},
+                                                          "height": {"type": "number"},
+                                                          "out": {"type": "string"}}, []), write),
+        "pipeline_run": ("__pipeline_run", _schema({"prompt": {"type": "string"},
+                                                      "out": {"type": "string"}}, ["prompt"]), write),
         "circuitagent_synthesize": ("__circuitagent_synthesize", _schema({"prompt": {"type": "string"},
                                                                             "out": {"type": "string"}}, ["prompt"]), write),
         "circuitagent_blocks": ("__circuitagent_blocks", _schema({}, []), read),
