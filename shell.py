@@ -256,6 +256,15 @@ class Shell:
             print(f"  {ui.style(icon, 'accent')} {ui.pad(entry.name, 40)} {ui.style(size, 'muted')}")
         print(ui.hint("/files create <folder> · /files upload <folder> · /files select · /files scan <folder>"))
 
+    def cmd_free(self, value: str = "") -> None:
+        from .modelconfig import model_catalog
+
+        items = model_catalog(free_only=True)
+        print(ui.section(f"Free-tier models · {len(items)}"))
+        for item in items:
+            print(f"  {ui.pad(item['provider'], 12)} {ui.pad(item['model'], 38)} {item['note']}")
+        print(ui.hint("Free tiers still require the provider's API key; Ollama is local."))
+
     def cmd_codeagents(self, value: str = "") -> None:
         from .agents import load
 
@@ -534,8 +543,8 @@ class Shell:
         text = line.strip()
         if not text:
             return True
-        if text.strip().lower() in ("codeagent", "codeagents"):
-            self.cmd_codeagents("")
+        if text.strip().lower() in ("free", "/free"):
+            self.cmd_free("")
             return True
         if not text.startswith("/"):
             # A dragged path is the most useful default action.
@@ -555,8 +564,8 @@ class Shell:
             self.cmd_open(rest)
         elif command == "/files":
             self.cmd_files(rest)
-        elif command in ("/codeagents", "/codeagent", "/agents"):
-            self.cmd_codeagents(rest)
+        elif command == "/free":
+            self.cmd_free(rest)
         elif command == "/docs":
             self.cmd_docs(rest)
         elif command == "/cat":
