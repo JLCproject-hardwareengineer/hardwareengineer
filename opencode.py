@@ -138,6 +138,12 @@ def write_catalog(workspace: str | Path = ".") -> Path:
                 "provider": {"npm": "@ai-sdk/openai-compatible",
                              "api": selected[provider].get("api", "")},
             })
+    from .model_snapshot import providers as snapshot_providers
+
+    for provider in ("opencode", "opencode-go"):
+        data = snapshot_providers().get(provider)
+        if isinstance(data, dict):
+            selected[provider] = data
     path = catalog_path(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -219,6 +225,21 @@ def _provider_block(state: Any, workspace: str | Path = ".") -> tuple[dict[str, 
                 "models": {profile["model"]: {"name": profile["model"], "capabilities": {"tools": True}}},
             }
     except Exception:  # noqa: BLE001 - profile discovery never blocks launch
+        pass
+    try:
+        from .model_snapshot import providers as snapshot_providers
+
+        for provider in ("opencode", "opencode-go"):
+            data = snapshot_providers().get(provider)
+            if not isinstance(data, dict):
+                continue
+            providers[provider] = {
+                "name": str(data.get("name") or provider),
+                "models": {str(model_id): {"name": str(model.get("name") or model_id),
+                                            "capabilities": {"tools": True}}
+                           for model_id, model in (data.get("models") or {}).items()},
+            }
+    except Exception:  # noqa: BLE001
         pass
     model = None
     if active and state.profiles.get(active):

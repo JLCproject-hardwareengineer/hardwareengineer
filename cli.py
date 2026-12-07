@@ -2206,6 +2206,20 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_jlc_openapi(args: argparse.Namespace) -> int:
+    from . import jlc_openapi
+
+    if not args.args:
+        value = jlc_openapi.status()
+    else:
+        value = jlc_openapi.call(args.args, cwd=args.workspace)
+    if _is_json(args):
+        _dump(value)
+    else:
+        _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_jlc_auth(args: argparse.Namespace) -> int:
     from . import jlc_auth
 
@@ -2301,6 +2315,12 @@ def cmd_forma(args: argparse.Namespace) -> int:
 
 
 def cmd_model_browser(args: argparse.Namespace) -> int:
+    from .model_browser import _rows
+
+    if getattr(args, "list", False):
+        rows = _rows()
+        _dump({"ok": True, "count": len(rows), "sample": rows[:20]})
+        return EXIT_OK
     from .model_browser import run
 
     return run()
@@ -3727,6 +3747,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 
+    jlc_openapi_parser = sub.add_parser("jlc-openapi", help="Call the JLC Open Platform API CLI")
+    _add_common(jlc_openapi_parser)
+    jlc_openapi_parser.add_argument("args", nargs=argparse.REMAINDER)
+    jlc_openapi_parser.add_argument("--workspace", default=".")
+    jlc_openapi_parser.set_defaults(func=cmd_jlc_openapi)
+
     jlc_auth_parser = sub.add_parser("jlc-auth", help="Store JLC Open Platform keys in the OS vault")
     _add_common(jlc_auth_parser)
     jlc_auth_parser.add_argument("auth_command", nargs="?", default="status", choices=["status", "set", "clear"])
@@ -3763,6 +3789,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     browser_parser = sub.add_parser("model-browser", help="Open the full model list in a Python window")
     _add_common(browser_parser)
+    browser_parser.add_argument("--list", action="store_true")
     browser_parser.set_defaults(func=cmd_model_browser)
 
     models_all_parser = sub.add_parser("models-all", help="List the full model catalog")
