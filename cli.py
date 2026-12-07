@@ -2180,6 +2180,12 @@ def cmd_diy_mcp(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok", True) else EXIT_FINDINGS
 
 
+def cmd_menu(args: argparse.Namespace) -> int:
+    from .menu import run_menu
+
+    return run_menu(args.workspace, lang=_lang(args))
+
+
 def cmd_free(args: argparse.Namespace) -> int:
     from .modelconfig import model_catalog
 
@@ -3591,9 +3597,10 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.add_argument("--workspace", default=".")
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
-    free_parser = sub.add_parser("free", help="List free-tier models and their providers")
-    _add_common(free_parser)
-    free_parser.set_defaults(func=cmd_free)
+    menu_parser = sub.add_parser("menu", help="Local provider/agent command center without a model")
+    _add_common(menu_parser)
+    menu_parser.add_argument("--workspace", default=".")
+    menu_parser.set_defaults(func=cmd_menu)
 
     super_parser = sub.add_parser("superagent", help="DSH superagent-inspired compact planning and token budget")
     _add_common(super_parser)
@@ -3859,10 +3866,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             from .opencode import find_opencode, launch
 
             workspace = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path.cwd()
-            if find_opencode(workspace) is not None:
+            from .modelconfig import load_state
+
+            connected = any(profile.api_key for profile in load_state(workspace).profiles.values())
+            if find_opencode(workspace) is not None and connected:
                 value = launch(workspace, allow_npx=False, mode=os.environ.get("HW_AUDIT_AGENT_MODE"))
                 if value.get("ok"):
                     return EXIT_OK
+            if find_opencode(workspace) is not None:
+                from .menu import run_menu
+
+                return run_menu(workspace, lang=_lang(args))
             from .shell import Shell
 
             return Shell(".", lang=_lang(args), project=getattr(args, "project", None),

@@ -543,9 +543,6 @@ class Shell:
         text = line.strip()
         if not text:
             return True
-        if text.strip().lower() in ("free", "/free"):
-            self.cmd_free("")
-            return True
         if not text.startswith("/"):
             # A dragged path is the most useful default action.
             candidate = Path(text.strip('"').strip("'")).expanduser()
@@ -564,8 +561,6 @@ class Shell:
             self.cmd_open(rest)
         elif command == "/files":
             self.cmd_files(rest)
-        elif command == "/free":
-            self.cmd_free(rest)
         elif command == "/docs":
             self.cmd_docs(rest)
         elif command == "/cat":

@@ -198,6 +198,16 @@ PROVIDERS: dict[str, ProviderSpec] = {
         env_prefix="HW_AUDIT_SILICONFLOW", default_base_url="https://api.siliconflow.cn/v1",
         default_structured="json_object", strict_schema=False,
     ),
+    "huggingface": ProviderSpec(
+        id="huggingface", name_zh="Hugging Face", name_en="Hugging Face (router)",
+        env_prefix="HW_AUDIT_HUGGINGFACE", default_base_url="https://router.huggingface.co/v1",
+        default_structured="json_object", strict_schema=False,
+    ),
+    "github-models": ProviderSpec(
+        id="github-models", name_zh="GitHub Models", name_en="GitHub Models",
+        env_prefix="HW_AUDIT_GITHUB_MODELS", default_base_url="https://models.inference.ai.azure.com",
+        default_structured="json_object", strict_schema=False,
+    ),
     "custom": ProviderSpec(
         id="custom", name_zh="自定义 OpenAI 兼容模型", name_en="Custom OpenAI-compatible",
         env_prefix="HW_AUDIT_CUSTOM", default_base_url="http://127.0.0.1:8000/v1",
