@@ -2206,6 +2206,33 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_provider(args: argparse.Namespace) -> int:
+    from . import custom_providers
+
+    if args.provider_command == "list":
+        value = custom_providers.list_all(args.workspace)
+    elif args.provider_command == "remove":
+        value = custom_providers.remove(args.id, args.workspace)
+    else:
+        value = custom_providers.add(args.id, name=args.name or args.id, base_url=args.base_url,
+                                     models=args.model or [], workspace=args.workspace)
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_models_lock(args: argparse.Namespace) -> int:
+    from . import model_lock
+
+    if args.unfreeze:
+        value = model_lock.unfreeze(args.workspace)
+    elif args.verify:
+        value = model_lock.verify(args.workspace)
+    else:
+        value = model_lock.freeze(args.workspace)
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_extensions(args: argparse.Namespace) -> int:
     from .extensions import mcp_servers, skills
 
@@ -3807,6 +3834,32 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
 
+
+    provider_parser = sub.add_parser("provider", help="Add custom OpenAI-compatible model providers")
+    _add_common(provider_parser)
+    provider_sub = provider_parser.add_subparsers(dest="provider_command", required=True)
+    p_add = provider_sub.add_parser("add")
+    _add_common(p_add)
+    p_add.add_argument("id")
+    p_add.add_argument("--name")
+    p_add.add_argument("--base-url", required=True)
+    p_add.add_argument("--model", action="append", default=[])
+    p_add.add_argument("--workspace", default=".")
+    p_list = provider_sub.add_parser("list")
+    _add_common(p_list)
+    p_list.add_argument("--workspace", default=".")
+    p_remove = provider_sub.add_parser("remove")
+    _add_common(p_remove)
+    p_remove.add_argument("id")
+    p_remove.add_argument("--workspace", default=".")
+    provider_parser.set_defaults(func=cmd_provider)
+
+    lock_parser = sub.add_parser("models-lock", help="Freeze or verify the model list")
+    _add_common(lock_parser)
+    lock_parser.add_argument("--workspace", default=".")
+    lock_parser.add_argument("--verify", action="store_true")
+    lock_parser.add_argument("--unfreeze", action="store_true")
+    lock_parser.set_defaults(func=cmd_models_lock)
 
     ext_parser = sub.add_parser("extensions", help="List local skills and custom MCP servers")
     _add_common(ext_parser)

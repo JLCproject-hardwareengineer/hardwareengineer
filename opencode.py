@@ -107,6 +107,10 @@ def catalog_path(workspace: str | Path = ".") -> Path:
 
 
 def write_catalog(workspace: str | Path = ".") -> Path:
+    from .model_lock import is_locked
+
+    if is_locked(workspace):
+        return catalog_path(workspace)
     """Write a local catalog with only the 12 direct API-key providers (no free/aggregator models)."""
     from .llm.providers import PROVIDERS
     from .modelconfig import MODEL_CATALOG
@@ -140,10 +144,11 @@ def write_catalog(workspace: str | Path = ".") -> Path:
             })
     from .model_snapshot import providers as snapshot_providers
 
-    for provider in ("opencode", "opencode-go"):
+    for provider in ():
         data = snapshot_providers().get(provider)
         if isinstance(data, dict):
-            selected[provider] = {**data, "npm": "@opencode/ai/providers/opencode"}
+            selected[provider] = {**data, "npm": "@ai-sdk/openai-compatible",
+                                  "api": "https://opencode.ai/inference/openai/v1"}
     path = catalog_path(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -229,16 +234,33 @@ def _provider_block(state: Any, workspace: str | Path = ".") -> tuple[dict[str, 
     try:
         from .model_snapshot import providers as snapshot_providers
 
-        for provider in ("opencode", "opencode-go"):
+        for provider in ():
             data = snapshot_providers().get(provider)
             if not isinstance(data, dict):
                 continue
             providers[provider] = {
                 "name": str(data.get("name") or provider),
-                "package": "@opencode/ai/providers/opencode",
+                "package": "@ai-sdk/openai-compatible",
+                "settings": {"baseURL": "https://opencode.ai/inference/openai/v1"},
                 "models": {str(model_id): {"name": str(model.get("name") or model_id),
                                             "capabilities": {"tools": True}}
                            for model_id, model in (data.get("models") or {}).items()},
+            }
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from .custom_providers import load as load_custom
+
+        for provider, data in load_custom(workspace).items():
+            if provider in providers:
+                continue
+            providers[provider] = {
+                "name": data.get("name") or provider,
+                "package": "@ai-sdk/openai-compatible",
+                "env": [data.get("env") or ("HW_AUDIT_" + provider.upper().replace("-", "_") + "_API_KEY")],
+                "settings": {"baseURL": data.get("base_url")},
+                "models": {model: {"name": model, "capabilities": {"tools": True}}
+                           for model in (data.get("models") or [])},
             }
     except Exception:  # noqa: BLE001
         pass
@@ -294,6 +316,10 @@ def write_config(workspace: str | Path = ".", *, lang: str = "auto",
                  mode: str | None = None) -> dict[str, Any]:
     root = Path(workspace).expanduser().resolve()
     path = config_path(root)
+    from .model_lock import is_locked
+
+    if is_locked(root):
+        return {"ok": True, "path": str(path), "locked": True}
     path.parent.mkdir(parents=True, exist_ok=True)
     existing: dict[str, Any] = {}
     if path.is_file():
