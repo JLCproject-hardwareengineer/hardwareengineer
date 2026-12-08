@@ -128,6 +128,7 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__schematic_render": "Generate a connected schematic SVG from a hardware prompt.",
             "__extensions_list": "List local skills and custom MCP servers.",
             "__datasheet_extract": "Extract PDF datasheet evidence into .hw-audit/datasheets.",
             "__audit_log": "Append or read the local audit log.",
@@ -404,6 +405,13 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "schematic_render":
+                from .circuitagent import synthesize
+
+                value = synthesize(str(args.get("prompt") or ""), out=Path(args.get("out") or "build/schematic") / "netlist.json")
+                return json.dumps({"ok": value.get("ok"), "netlist": value.get("output"),
+                                   "schematic": value.get("schematic"),
+                                   "components": len(value.get("modules") or {})}, ensure_ascii=False), not value.get("ok")
             if name == "extensions_list":
                 from .extensions import mcp_servers, skills
 
@@ -712,6 +720,8 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "schematic_render": ("__schematic_render", _schema({"prompt": {"type": "string"},
+                                                              "out": {"type": "string"}}, ["prompt"]), write),
         "extensions_list": ("__extensions_list", _schema({}, []), read),
         "datasheet_extract": ("__datasheet_extract", _schema({"pdf": {"type": "string"},
                                                                "max_pages": {"type": "integer"}}, ["pdf"]), read),

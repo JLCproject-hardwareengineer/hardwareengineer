@@ -2206,6 +2206,16 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_schematic(args: argparse.Namespace) -> int:
+    from .circuitagent import synthesize
+
+    value = synthesize(args.prompt, out=Path(args.out) / "netlist.json")
+    _dump({"ok": bool(value.get("ok")), "netlist": value.get("output"),
+           "schematic": value.get("schematic"), "components": len(value.get("modules") or {}),
+           "nets": len((value.get("netlist") or {}).get("connections") or [])})
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_provider(args: argparse.Namespace) -> int:
     from . import custom_providers
 
@@ -3834,6 +3844,12 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
 
+
+    schematic_parser = sub.add_parser("schematic", help="Generate a connected schematic SVG from a prompt")
+    _add_common(schematic_parser)
+    schematic_parser.add_argument("prompt")
+    schematic_parser.add_argument("--out", default="build/schematic")
+    schematic_parser.set_defaults(func=cmd_schematic)
 
     provider_parser = sub.add_parser("provider", help="Add custom OpenAI-compatible model providers")
     _add_common(provider_parser)
