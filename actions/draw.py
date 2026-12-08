@@ -169,6 +169,11 @@ def load_plan(path: str | Path) -> dict[str, Any]:
         first = errors[0]
         location = ".".join(str(part) for part in first.absolute_path) or "<root>"
         raise ActionError("action.plan_invalid", reason=f"{location}: {first.message}")
+    from ..design_rules import enforce_plan, load as load_rules
+
+    violations = enforce_plan(raw, load_rules())
+    if violations:
+        raise ActionError("action.plan_invalid", reason="; ".join(violations[:8]))
     for index, operation in enumerate(raw["operations"], start=1):
         if operation["op"] == "place_component":
             if not (operation.get("deviceUuid") or operation.get("lcsc")):

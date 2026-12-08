@@ -2206,6 +2206,20 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_design_rules(args: argparse.Namespace) -> int:
+    from . import design_rules
+
+    if args.official is not None:
+        design_rules.save({"officialLibraryOnly": args.official}, args.workspace)
+    if args.flow:
+        design_rules.save({"layout": {"signalFlow": args.flow}}, args.workspace)
+    if args.vertical:
+        design_rules.save({"layout": {"vertical": args.vertical}}, args.workspace)
+    _dump({"ok": True, "rules": design_rules.load(args.workspace),
+           "path": str(design_rules.path(args.workspace))})
+    return EXIT_OK
+
+
 def cmd_schematic(args: argparse.Namespace) -> int:
     from .circuitagent import synthesize
 
@@ -3844,6 +3858,14 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
 
+
+    rules_parser = sub.add_parser("design-rules", help="Show or set official-library and layout rules")
+    _add_common(rules_parser)
+    rules_parser.add_argument("--workspace", default=".")
+    rules_parser.add_argument("--official", type=lambda value: str(value).lower() in ("1", "true", "yes", "on"))
+    rules_parser.add_argument("--flow", choices=["left-to-right", "right-to-left"])
+    rules_parser.add_argument("--vertical", choices=["top-to-bottom", "bottom-to-top"])
+    rules_parser.set_defaults(func=cmd_design_rules)
 
     schematic_parser = sub.add_parser("schematic", help="Generate a connected schematic SVG from a prompt")
     _add_common(schematic_parser)
