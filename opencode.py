@@ -143,7 +143,7 @@ def write_catalog(workspace: str | Path = ".") -> Path:
     for provider in ("opencode", "opencode-go"):
         data = snapshot_providers().get(provider)
         if isinstance(data, dict):
-            selected[provider] = data
+            selected[provider] = {**data, "npm": "@opencode/ai/providers/opencode"}
     path = catalog_path(workspace)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(selected, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -235,6 +235,7 @@ def _provider_block(state: Any, workspace: str | Path = ".") -> tuple[dict[str, 
                 continue
             providers[provider] = {
                 "name": str(data.get("name") or provider),
+                "package": "@opencode/ai/providers/opencode",
                 "models": {str(model_id): {"name": str(model.get("name") or model_id),
                                             "capabilities": {"tools": True}}
                            for model_id, model in (data.get("models") or {}).items()},

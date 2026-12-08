@@ -2206,6 +2206,31 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def cmd_extensions(args: argparse.Namespace) -> int:
+    from .extensions import mcp_servers, skills
+
+    _dump({"ok": True, "skills": skills(args.workspace), "mcp": mcp_servers(args.workspace)})
+    return EXIT_OK
+
+
+def cmd_datasheet(args: argparse.Namespace) -> int:
+    from .extensions import datasheet
+
+    value = datasheet(args.pdf, workspace=args.workspace, max_pages=args.max_pages)
+    _dump(value)
+    return EXIT_OK
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    from .extensions import audit, audit_read
+
+    if args.read:
+        _dump(audit_read(workspace=args.workspace, limit=args.limit))
+    else:
+        _dump(audit(args.action, args.detail, workspace=args.workspace))
+    return EXIT_OK
+
+
 def cmd_pipeline(args: argparse.Namespace) -> int:
     from . import pipeline
 
@@ -3782,6 +3807,27 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
 
+
+    ext_parser = sub.add_parser("extensions", help="List local skills and custom MCP servers")
+    _add_common(ext_parser)
+    ext_parser.add_argument("--workspace", default=".")
+    ext_parser.set_defaults(func=cmd_extensions)
+
+    ds_parser = sub.add_parser("datasheet", help="Extract PDF datasheet evidence into .hw-audit")
+    _add_common(ds_parser)
+    ds_parser.add_argument("pdf")
+    ds_parser.add_argument("--workspace", default=".")
+    ds_parser.add_argument("--max-pages", type=int, default=20)
+    ds_parser.set_defaults(func=cmd_datasheet)
+
+    audit_parser = sub.add_parser("audit", help="Append or read the local audit log")
+    _add_common(audit_parser)
+    audit_parser.add_argument("action", nargs="?")
+    audit_parser.add_argument("--detail")
+    audit_parser.add_argument("--read", action="store_true")
+    audit_parser.add_argument("--limit", type=int, default=50)
+    audit_parser.add_argument("--workspace", default=".")
+    audit_parser.set_defaults(func=cmd_audit)
 
     pipeline_parser = sub.add_parser("pipeline", help="Run a staged CircuitLM-style agent pipeline")
     _add_common(pipeline_parser)

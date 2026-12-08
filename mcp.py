@@ -128,6 +128,13 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__extensions_list": "List local skills and custom MCP servers.",
+            "__datasheet_extract": "Extract PDF datasheet evidence into .hw-audit/datasheets.",
+            "__audit_log": "Append or read the local audit log.",
+            "__jlc_openapi_status": "Report the JLC Open Platform CLI credentials and configuration.",
+            "__jlc_openapi_list": "Search the 111 JLC Open Platform API endpoints.",
+            "__jlc_openapi_call": "Call one JLC Open Platform API endpoint through jlc-openapi-cli.",
+            "__models_all": "Return a page of the full OpenCode models.dev catalog.",
             "__cad3d_enclosure": "Generate a parametric 3D STEP/STL enclosure with OpenSCAD.",
             "__pipeline_run": "Run a staged CircuitLM-style pipeline: netlist, 3D enclosure, validation.",
             "__circuitagent_synthesize": "Synthesize a CircuitAgent netlist from a hardware prompt.",
@@ -397,6 +404,43 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "extensions_list":
+                from .extensions import mcp_servers, skills
+
+                value = {"ok": True, "skills": skills(), "mcp": mcp_servers()}
+            elif name == "datasheet_extract":
+                from .extensions import datasheet
+
+                value = datasheet(str(args.get("pdf") or ""), max_pages=int(args.get("max_pages") or 20))
+            elif name == "audit_log":
+                from .extensions import audit, audit_read
+
+                value = audit_read() if args.get("read") else audit(str(args.get("action") or ""),
+                                                                     args.get("detail"))
+            if name == "jlc_openapi_status":
+                from .jlc_openapi import status
+
+                value = status()
+            elif name == "jlc_openapi_list":
+                from .jlc_openapi import call
+
+                search = str(args.get("search") or "")
+                value = call(["list"] + (["--search", search] if search else []) + ["--json"])
+            elif name == "jlc_openapi_call":
+                from .jlc_openapi import call
+
+                value = call([str(args.get("endpoint") or ""), *[str(item) for item in (args.get("args") or [])]])
+            elif name == "models_all":
+                from .model_snapshot import providers as snapshot
+
+                query = str(args.get("query") or "").lower()
+                limit = int(args.get("limit") or 100)
+                rows = [{"provider": provider, "model": model_id,
+                         "name": model.get("name") if isinstance(model, dict) else model_id}
+                        for provider, data in snapshot().items()
+                        for model_id, model in (data.get("models") or {}).items()
+                        if not query or query in provider.lower() or query in model_id.lower()]
+                value = {"ok": True, "count": len(rows), "models": rows[:limit]}
             if name == "cad3d_enclosure":
                 from .cad3d import enclosure
 
@@ -668,6 +712,18 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "extensions_list": ("__extensions_list", _schema({}, []), read),
+        "datasheet_extract": ("__datasheet_extract", _schema({"pdf": {"type": "string"},
+                                                               "max_pages": {"type": "integer"}}, ["pdf"]), read),
+        "audit_log": ("__audit_log", _schema({"action": {"type": "string"},
+                                               "detail": {"type": "string"},
+                                               "read": {"type": "boolean"}}, []), write),
+        "jlc_openapi_status": ("__jlc_openapi_status", _schema({}, []), read),
+        "jlc_openapi_list": ("__jlc_openapi_list", _schema({"search": {"type": "string"}}, []), read),
+        "jlc_openapi_call": ("__jlc_openapi_call", _schema({"endpoint": {"type": "string"},
+                                                             "args": {"type": "array"}}, ["endpoint"]), read),
+        "models_all": ("__models_all", _schema({"query": {"type": "string"},
+                                                 "limit": {"type": "integer"}}, []), read),
         "cad3d_enclosure": ("__cad3d_enclosure", _schema({"length": {"type": "number"},
                                                           "width": {"type": "number"},
                                                           "height": {"type": "number"},
