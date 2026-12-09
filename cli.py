@@ -2206,6 +2206,73 @@ def cmd_free(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+EASYBOARD_SUBCOMMANDS = {"doctor", "window", "parts", "common", "fab", "pins", "sim", "circuit",
+                          "calc", "datasheet", "boards", "inspect", "release", "showcase", "summary",
+                          "selftest", "golden", "evidence", "build", "plan", "lint", "verify-netlist",
+                          "reroute"}
+
+
+def cmd_hardwareboard_engine(args: argparse.Namespace) -> int:
+    from . import hardwareboard_engine
+
+    raw = list(args.args)
+    as_json = "--json" in raw or _is_json(args)
+    raw = [item for item in raw if item not in ("--json", "--no-color")]
+    value = hardwareboard_engine.run(raw)
+    if as_json:
+        _dump(value)
+    else:
+        if value.get("stdout"):
+            print(value["stdout"], end="")
+        if value.get("stderr"):
+            print(value["stderr"], file=__import__("sys").stderr, end="")
+        if not value.get("ok") and value.get("error"):
+            print(value["error"], file=__import__("sys").stderr)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_hardwareboard(args: argparse.Namespace) -> int:
+    raw = [item for item in args.args if item not in ("--json", "--no-color")]
+    as_json = "--json" in args.args or _is_json(args)
+    if raw and raw[0] in EASYBOARD_SUBCOMMANDS:
+        return cmd_hardwareboard_engine(args)
+    from . import hardwareboard_go
+
+    value = hardwareboard_go.run(raw, as_json=as_json)
+    if as_json:
+        _dump(value)
+    else:
+        if value.get("stdout"):
+            print(value["stdout"])
+        if value.get("stderr"):
+            print(value["stderr"], file=__import__("sys").stderr)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_corpus(args: argparse.Namespace) -> int:
+    from . import github_corpus
+
+    if args.corpus_command == "search":
+        value = github_corpus.search(args.query, limit=args.limit)
+    elif args.corpus_command == "collect":
+        value = github_corpus.collect(args.query, limit=args.limit, max_mb=args.max_mb, workspace=args.workspace)
+    else:
+        value = github_corpus.report(args.workspace)
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_easyeda_go(args: argparse.Namespace) -> int:
+    from . import easyeda_go
+
+    if not args.args:
+        value = easyeda_go.status()
+    else:
+        value = easyeda_go.run(args.args, cwd=args.workspace)
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
 def cmd_design_rules(args: argparse.Namespace) -> int:
     from . import design_rules
 
@@ -3858,6 +3925,40 @@ def build_parser() -> argparse.ArgumentParser:
     diy_parser.set_defaults(func=cmd_diy_mcp)
 
 
+
+    board_parser = sub.add_parser("hardwareboard", help="Run the HardwareBoard hardware engine")
+    _add_common(board_parser)
+    board_parser.add_argument("args", nargs=argparse.REMAINDER)
+    board_parser.set_defaults(func=cmd_hardwareboard)
+
+    board_engine_parser = sub.add_parser("hardwareboard-engine", help="Run the HardwareBoard/EasyBoard hardware engine")
+    _add_common(board_engine_parser)
+    board_engine_parser.add_argument("args", nargs=argparse.REMAINDER)
+    board_engine_parser.set_defaults(func=cmd_hardwareboard_engine)
+
+    corpus_parser = sub.add_parser("corpus", help="License-aware GitHub hardware corpus collector")
+    _add_common(corpus_parser)
+    corpus_sub = corpus_parser.add_subparsers(dest="corpus_command", required=True)
+    c_search = corpus_sub.add_parser("search")
+    _add_common(c_search)
+    c_search.add_argument("query")
+    c_search.add_argument("--limit", type=int, default=10)
+    c_collect = corpus_sub.add_parser("collect")
+    _add_common(c_collect)
+    c_collect.add_argument("query")
+    c_collect.add_argument("--limit", type=int, default=5)
+    c_collect.add_argument("--max-mb", type=int, default=100)
+    c_collect.add_argument("--workspace", default=".")
+    c_report = corpus_sub.add_parser("report")
+    _add_common(c_report)
+    c_report.add_argument("--workspace", default=".")
+    corpus_parser.set_defaults(func=cmd_corpus)
+
+    go_parser = sub.add_parser("easyeda-go", help="Run the Go easyeda-agent backend (EDA actions)")
+    _add_common(go_parser)
+    go_parser.add_argument("args", nargs=argparse.REMAINDER)
+    go_parser.add_argument("--workspace", default=".")
+    go_parser.set_defaults(func=cmd_easyeda_go)
 
     rules_parser = sub.add_parser("design-rules", help="Show or set official-library and layout rules")
     _add_common(rules_parser)

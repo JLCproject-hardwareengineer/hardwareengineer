@@ -128,6 +128,9 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__hardwareboard": "Run the HardwareBoard engine: parts, circuits, calc, datasheet, plan, build, release.",
+            "__hardware_corpus": "Search/collect license-filtered GitHub hardware layouts and report layout statistics.",
+            "__easyeda_go": "Call the Go easyeda-agent backend for real EDA typed actions.",
             "__schematic_render": "Generate a connected schematic SVG from a hardware prompt.",
             "__extensions_list": "List local skills and custom MCP servers.",
             "__datasheet_extract": "Extract PDF datasheet evidence into .hw-audit/datasheets.",
@@ -404,6 +407,39 @@ class McpServer:
 
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "hardwareboard":
+                raw = [str(item) for item in (args.get("args") or [])]
+                easy = {"doctor", "window", "parts", "common", "fab", "pins", "sim", "circuit", "calc",
+                        "datasheet", "boards", "inspect", "release", "showcase", "summary", "selftest",
+                        "golden", "evidence", "build", "plan", "lint", "verify-netlist", "reroute"}
+                if raw and raw[0] in easy:
+                    from .hardwareboard_engine import run
+
+                    value = run(raw)
+                else:
+                    from .hardwareboard_go import run
+
+                    value = run(raw, as_json=True)
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "hardware_corpus":
+                from . import github_corpus
+
+                action = str(args.get("action") or "report")
+                if action == "search":
+                    value = github_corpus.search(str(args.get("query") or "kicad hardware"),
+                                                 limit=int(args.get("limit") or 10))
+                elif action == "collect":
+                    value = github_corpus.collect(str(args.get("query") or "kicad hardware"),
+                                                  limit=int(args.get("limit") or 5),
+                                                  max_mb=int(args.get("max_mb") or 100))
+                else:
+                    value = github_corpus.report()
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "easyeda_go":
+                from .easyeda_go import run
+
+                value = run([str(item) for item in (args.get("args") or [])])
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
             if name == "schematic_render":
                 from .circuitagent import synthesize
@@ -720,6 +756,12 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "hardwareboard": ("__hardwareboard", _schema({"args": {"type": "array"}}, ["args"]), write),
+        "hardware_corpus": ("__hardware_corpus", _schema({"action": {"type": "string"},
+                                                            "query": {"type": "string"},
+                                                            "limit": {"type": "integer"},
+                                                            "max_mb": {"type": "integer"}}, ["action"]), read),
+        "easyeda_go": ("__easyeda_go", _schema({"args": {"type": "array"}}, ["args"]), read),
         "schematic_render": ("__schematic_render", _schema({"prompt": {"type": "string"},
                                                               "out": {"type": "string"}}, ["prompt"]), write),
         "extensions_list": ("__extensions_list", _schema({}, []), read),
