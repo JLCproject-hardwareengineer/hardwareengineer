@@ -39,7 +39,7 @@ class KernelResult:
 class AgentKernel:
     def __init__(self, ctx: ToolContext, *, max_steps: int = 6) -> None:
         self.ctx = ctx
-        self.max_steps = max(1, min(max_steps, 12))
+        self.max_steps = max(0, max_steps)  # 0 = unlimited
 
     def run(self, message: str, *, history: list[dict[str, str]] | None = None, lang: str = "en",
             report: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -84,7 +84,7 @@ class AgentKernel:
             steps.append({"tool": name, "args": args, "status": result.get("status"),
                           "summary": summary, "result": result.get("result")})
             citations.extend(_citations(name, result))
-            if len(steps) >= self.max_steps:
+            if self.max_steps and len(steps) >= self.max_steps:
                 break
         reply = plan.get("reply") if isinstance(plan.get("reply"), dict) else None
         if not reply or not reply.get("zh") or not reply.get("en"):
@@ -116,14 +116,15 @@ class AgentKernel:
                             "parameters": tool.parameters})
         user = {
             "request": message,
-            "history": history[-6:],
+            "history": history[-200:],
             "tools": catalog,
             "context": {"workspace": str(self.ctx.workspace), "project": self.ctx.project,
                         "bom": self.ctx.bom, "source": self.ctx.source},
         }
         result = self.ctx.llm.complete_json(
             "agent_step", system=build_system_prompt(AGENT_BASE, AGENT_SCHEMA, lang),
-            user=json.dumps(user, ensure_ascii=False)[:24000], schema=AGENT_SCHEMA, lang=lang)
+            user=json.dumps(user, ensure_ascii=False)[:2000000], schema=AGENT_SCHEMA, lang=lang,
+            total_budget_seconds=3600.0)
         if result.status != "ok" or not isinstance(result.data, dict):
             return None
         return result.data
@@ -133,7 +134,7 @@ class AgentKernel:
             return {"zh": "没有可执行步骤。请补充目标工程或问题。",
                     "en": "No executable step was produced. Add a project context or a specific question."}
         parts_zh, parts_en = [], []
-        for step in steps[:6]:
+        for step in steps:
             summary = step.get("summary") or step.get("status")
             if isinstance(summary, dict):
                 parts_zh.append(localize(summary, "zh"))

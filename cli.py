@@ -2216,12 +2216,74 @@ def cmd_jlc_plugin(args: argparse.Namespace) -> int:
 
     if args.plugin_command == "export":
         value = jlc_plugin.export(args.out or ".")
+    elif args.plugin_command == "open":
+        value = jlc_plugin.reveal()
     elif args.plugin_command == "install":
         value = jlc_plugin.install()
     else:
         value = jlc_plugin.status()
     _dump(value)
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_design_gate(args: argparse.Namespace) -> int:
+    from . import design_gate
+
+    if args.template:
+        value = design_gate.template()
+        if args.out:
+            Path(args.out).expanduser().resolve().write_text(
+                __import__("json").dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            value = {"ok": True, "template": str(Path(args.out).expanduser().resolve())}
+        _dump(value)
+        return EXIT_OK
+    if not args.record:
+        _dump({"ok": False, "error": "--record or --template is required"})
+        return EXIT_FINDINGS
+    value = design_gate.evaluate(design_gate.load(args.record))
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_staged_flow(args: argparse.Namespace) -> int:
+    from . import staged_flow
+
+    value = staged_flow.run(args.prompt, out=args.out, evidence=args.evidence)
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_project_flow(args: argparse.Namespace) -> int:
+    from . import project_flow
+
+    value = project_flow.run(args.prompt, out=args.out)
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_circuit_apis(args: argparse.Namespace) -> int:
+    from . import circuit_apis
+
+    value = circuit_apis.status()
+    _dump(value) if _is_json(args) else print(json.dumps(value, ensure_ascii=False, indent=2))
+    return EXIT_OK
+
+
+def cmd_circuit_pack(args: argparse.Namespace) -> int:
+    from . import circuit_pack
+    from .schematic_svg import render
+
+    if args.pack_command == "list":
+        _dump({"ok": True, "count": len(circuit_pack.NAMES), "circuits": circuit_pack.NAMES})
+        return EXIT_OK
+    value = circuit_pack.make(args.name)
+    target = Path(args.out).expanduser().resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    svg = render(value, target / f"{args.name}.svg")
+    _dump({"ok": True, "name": args.name, "schematic": str(svg),
+           "components": len(value.get("modules") or {}),
+           "nets": len((value.get("netlist") or {}).get("connections") or [])})
+    return EXIT_OK
 
 
 def cmd_blockdsl(args: argparse.Namespace) -> int:
@@ -3988,6 +4050,8 @@ def build_parser() -> argparse.ArgumentParser:
     plugin_sub = plugin_parser.add_subparsers(dest="plugin_command", required=True)
     p_status = plugin_sub.add_parser("status")
     _add_common(p_status)
+    p_open = plugin_sub.add_parser("open")
+    _add_common(p_open)
     p_export = plugin_sub.add_parser("export")
     _add_common(p_export)
     p_export.add_argument("--out", required=True)
@@ -3999,6 +4063,41 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(board_parser)
     board_parser.add_argument("args", nargs=argparse.REMAINDER)
     board_parser.set_defaults(func=cmd_hardwareboard)
+
+    gate_parser = sub.add_parser("design-gate", help="Validate design evidence before claiming correctness")
+    _add_common(gate_parser)
+    gate_parser.add_argument("--record")
+    gate_parser.add_argument("--template", action="store_true")
+    gate_parser.add_argument("--out")
+    gate_parser.set_defaults(func=cmd_design_gate)
+
+    staged_parser = sub.add_parser("staged-flow", help="Find parts -> place -> verify -> connect, in strict order")
+    _add_common(staged_parser)
+    staged_parser.add_argument("prompt")
+    staged_parser.add_argument("--out", default="build/staged-flow")
+    staged_parser.add_argument("--evidence")
+    staged_parser.set_defaults(func=cmd_staged_flow)
+
+    flow_parser = sub.add_parser("project-flow", help="Blocks -> SVG -> API/plugin/JLC CLI project flow")
+    _add_common(flow_parser)
+    flow_parser.add_argument("prompt")
+    flow_parser.add_argument("--out", default="build/project-flow")
+    flow_parser.set_defaults(func=cmd_project_flow)
+
+    apis_parser = sub.add_parser("circuit-apis", help="Free/public circuit engines and APIs")
+    _add_common(apis_parser)
+    apis_parser.set_defaults(func=cmd_circuit_apis)
+
+    pack_parser = sub.add_parser("circuit-pack", help="19 free deterministic circuit generators")
+    _add_common(pack_parser)
+    pack_sub = pack_parser.add_subparsers(dest="pack_command", required=True)
+    pack_list = pack_sub.add_parser("list")
+    _add_common(pack_list)
+    pack_make = pack_sub.add_parser("make")
+    _add_common(pack_make)
+    pack_make.add_argument("name")
+    pack_make.add_argument("--out", default="build/circuit-pack")
+    pack_parser.set_defaults(func=cmd_circuit_pack)
 
     block_parser = sub.add_parser("blockdsl", help="LLM selects blocks; deterministic netlist and one schematic")
     _add_common(block_parser)
@@ -4420,7 +4519,7 @@ def build_parser() -> argparse.ArgumentParser:
     agent.add_argument("--source", choices=["auto", "file", "live"], default="auto")
     agent.add_argument("--session", help="persist this session under .hw-audit/agent-sessions")
     agent.add_argument("--offline", action="store_true", help="use only the deterministic router")
-    agent.add_argument("--max-steps", type=int, default=6)
+    agent.add_argument("--max-steps", type=int, default=0, help="0 = unlimited")
     agent.set_defaults(func=cmd_kernel)
 
     return parser

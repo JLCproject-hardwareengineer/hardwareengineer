@@ -27,7 +27,7 @@ DEFAULTS: dict[str, Any] = {
     "route": True,
     "layers": "1,2",
     "research_limit": 5,
-    "max_steps": 10,
+    "max_steps": 0,
     "temperature": 0.2,
     "out": "projects",
     "overwrite": True,
@@ -49,15 +49,15 @@ DEFAULTS: dict[str, Any] = {
 
 MODES: dict[str, dict[str, Any]] = {
     "wish": {"auto_research": True, "auto_build": True, "auto_purchase": False, "auto_3d": True,
-             "max_steps": 12, "research_limit": 6},
-    "fast": {"auto_research": False, "auto_build": False, "auto_3d": False, "max_steps": 5, "research_limit": 2},
-    "balanced": {"auto_research": True, "auto_build": False, "auto_3d": True, "max_steps": 10},
-    "deep": {"auto_research": True, "auto_build": True, "auto_3d": True, "max_steps": 20, "research_limit": 10},
+             "max_steps": 0, "research_limit": 6},
+    "fast": {"auto_research": False, "auto_build": False, "auto_3d": False, "max_steps": 0, "research_limit": 2},
+    "balanced": {"auto_research": True, "auto_build": False, "auto_3d": True, "max_steps": 0},
+    "deep": {"auto_research": True, "auto_build": True, "auto_3d": True, "max_steps": 0, "research_limit": 10},
     "manufacture": {"auto_research": True, "auto_build": True, "auto_3d": True, "auto_purchase": True,
-                    "max_steps": 16, "research_limit": 6},
+                    "max_steps": 0, "research_limit": 6},
     "offline": {"auto_research": False, "auto_build": False, "auto_3d": False, "allow_network": False,
-                "max_steps": 6},
-    "debug": {"auto_research": True, "auto_build": False, "auto_3d": True, "verbose": True, "max_steps": 16},
+                "max_steps": 0},
+    "debug": {"auto_research": True, "auto_build": False, "auto_3d": True, "verbose": True, "max_steps": 0},
 }
 
 

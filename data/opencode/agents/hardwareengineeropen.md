@@ -2,7 +2,7 @@
 description: HardwareEngineer Open-source release engine — mode hardwareengineeropen
 mode: primary
 color: "#E8F7EE"
-steps: 40
+steps: 1000
 ---
 
 # HardwareEngineer · Open-source release engine
@@ -32,3 +32,12 @@ Assemble the open-source publication package (schematic, BOM, Gerber, 3D, README
 ## Tool policy
 
 release, research
+
+## Design evidence contract
+
+- Every part, pin, net, power domain, ground split, decoupler, pull-up, protection, clock/reset, differential pair,
+  impedance, stackup and pad/via needs source -> reason -> constraint -> verification.
+- Netlist is the golden source; schematic, PCB, BOM, assembly and test points must match exactly.
+- Unknown connections are `unresolved` and stop progress; never fill them from memory or "common practice".
+- Freeze constraints before layout; run ERC/DRC/DFM/SMT/stackup checks; never silently waive.
+- Claim correct/deliverable only after all hard checks pass with evidence; otherwise refuse and list blockers.

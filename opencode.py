@@ -89,6 +89,8 @@ def _clean_env() -> dict[str, str]:
     env["OPENCODE_DISABLE_AUTOUPDATE"] = "1"
     env["OPENCODE_DISABLE_UPDATE"] = "1"
     env["OPENCODE_DISABLE_TELEMETRY"] = "1"
+    env["OPENCODE_DISABLE_SERVER"] = "1"
+    env["OPENCODE_DISABLE_EMBEDDED_SERVER"] = "1"
     env["OPENCODE_DISABLE_SHARE"] = "1"
     return env
 

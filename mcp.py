@@ -56,6 +56,25 @@ class McpServer:
             schema["required"] = required
             self.tools[_tool_name(spec.name)] = (spec.name, schema, spec.risk)
         self.tools.update(_integration_tools())
+        from .circuit_pack import NAMES as _circuit_names
+
+        self.tools["circuit_pack"] = ("__circuit_pack",
+                                      _schema({"name": {"type": "string"},
+                                               "out": {"type": "string"}}, ["name"]), WRITE)
+        self.tools["design_gate"] = ("__design_gate",
+                                     _schema({"record": {"type": "object"},
+                                              "template": {"type": "boolean"}}, []), READ)
+        self.tools["staged_flow"] = ("__staged_flow",
+                                     _schema({"prompt": {"type": "string"},
+                                              "out": {"type": "string"}}, ["prompt"]), WRITE)
+        self.tools["project_flow"] = ("__project_flow",
+                                      _schema({"prompt": {"type": "string"},
+                                               "out": {"type": "string"}}, ["prompt"]), WRITE)
+        self.tools["circuit_free_apis"] = ("__circuit_free_apis",
+                                           _schema({}, []), READ)
+        self.tools["circuitagent"] = ("__circuitagent",
+                                      _schema({"prompt": {"type": "string"},
+                                               "out": {"type": "string"}}, ["prompt"]), WRITE)
 
     # ---------------------------------------------------------------------------------------------------------
     def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
@@ -244,6 +263,53 @@ class McpServer:
         from .jlc import JlcClient, JlcError, search_docs, sync_docs
 
         try:
+            if name == "design_gate":
+                from .design_gate import evaluate, template
+
+                value = template() if args.get("template") else evaluate(args.get("record") or {})
+                return json.dumps(value, ensure_ascii=False), not value.get("ok")
+            if name == "staged_flow":
+                from .staged_flow import run
+
+                value = run(str(args.get("prompt") or ""),
+                            out=str(args.get("out") or "build/staged-flow"),
+                            evidence=args.get("evidence"))
+                return json.dumps(value, ensure_ascii=False), not value.get("ok")
+            if name == "project_flow":
+                from .project_flow import run
+
+                value = run(str(args.get("prompt") or ""),
+                            out=str(args.get("out") or "build/project-flow"))
+                return json.dumps(value, ensure_ascii=False), not value.get("ok")
+            if name == "circuit_free_apis":
+                from . import circuit_apis
+
+                return json.dumps(circuit_apis.status(), ensure_ascii=False), False
+            if name == "circuitagent":
+                from .blockdsl import free_selection
+                from .schematic_svg import render
+
+                value = free_selection(str(args.get("prompt") or ""))
+                target = Path(args.get("out") or "build/circuitagent")
+                target.mkdir(parents=True, exist_ok=True)
+                svg = render(value, target / "circuitagent.svg")
+                return json.dumps({"ok": True, "schematic": str(svg),
+                                   "components": len(value.get("modules") or {}),
+                                   "nets": len((value.get("netlist") or {}).get("connections") or [])},
+                                  ensure_ascii=False), False
+            if name == "circuit_pack":
+                from .circuit_pack import make
+                from .schematic_svg import render
+
+                key = str(args.get("name") or "led")
+                value = make(key)
+                target = Path(args.get("out") or "build/circuit-pack")
+                target.mkdir(parents=True, exist_ok=True)
+                svg = render(value, target / f"{key}.svg")
+                return json.dumps({"ok": True, "name": key, "schematic": str(svg),
+                                   "components": len(value.get("modules") or {}),
+                                   "nets": len((value.get("netlist") or {}).get("connections") or [])},
+                                  ensure_ascii=False), False
             if name == "jlc_status":
                 client = JlcClient()
                 value = {"ok": True, "binary": str(client.binary), "version": client.version(),

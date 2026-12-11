@@ -76,7 +76,6 @@ AGENT_SCHEMA: dict[str, Any] = {
         },
         "steps": {
             "type": "array",
-            "maxItems": 6,
             "items": {
                 "type": "object",
                 "properties": {"tool": {"type": "string"}, "args": {"type": "object"},

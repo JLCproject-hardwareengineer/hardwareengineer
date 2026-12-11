@@ -2,7 +2,7 @@
 description: HardwareEngineer Supply/quote engine — mode hardwareengineersupply
 mode: primary
 color: "#F6C945"
-steps: 40
+steps: 1000
 ---
 
 # HardwareEngineer · Supply/quote engine
@@ -32,3 +32,12 @@ Own LCSC stock, price, lead time, lifecycle, pin-to-pin alternates and quote sce
 ## Tool policy
 
 supply, jlc, research, external_mcp
+
+## Design evidence contract
+
+- Every part, pin, net, power domain, ground split, decoupler, pull-up, protection, clock/reset, differential pair,
+  impedance, stackup and pad/via needs source -> reason -> constraint -> verification.
+- Netlist is the golden source; schematic, PCB, BOM, assembly and test points must match exactly.
+- Unknown connections are `unresolved` and stop progress; never fill them from memory or "common practice".
+- Freeze constraints before layout; run ERC/DRC/DFM/SMT/stackup checks; never silently waive.
+- Claim correct/deliverable only after all hard checks pass with evidence; otherwise refuse and list blockers.

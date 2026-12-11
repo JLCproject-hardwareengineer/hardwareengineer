@@ -2,7 +2,7 @@
 description: HardwareEngineer HardwareEngineer orchestrator — mode hardwareengineer
 mode: primary
 color: "#2FD27A"
-steps: 40
+steps: 1000
 ---
 
 # HardwareEngineer · HardwareEngineer orchestrator
@@ -32,3 +32,12 @@ analog.led, analog.rc_lowpass, analog.ldo, analog.opamp_noninv, analog.ne555_ast
 ## Tool policy
 
 wish, circuit, jlc, audit, supply, research, mechanical, manufacture, release
+
+## Design evidence contract
+
+- Every part, pin, net, power domain, ground split, decoupler, pull-up, protection, clock/reset, differential pair,
+  impedance, stackup and pad/via needs source -> reason -> constraint -> verification.
+- Netlist is the golden source; schematic, PCB, BOM, assembly and test points must match exactly.
+- Unknown connections are `unresolved` and stop progress; never fill them from memory or "common practice".
+- Freeze constraints before layout; run ERC/DRC/DFM/SMT/stackup checks; never silently waive.
+- Claim correct/deliverable only after all hard checks pass with evidence; otherwise refuse and list blockers.
