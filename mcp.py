@@ -128,6 +128,9 @@ class McpServer:
             "__files_upload": "Copy a file/folder into .hw-audit/uploads with a SHA-256 manifest.",
             "__dispatch_run": "Decompose a request into dependency tasks and run the 12 agents in parallel.",
             "__loop_run": "Auto-loop/failover: try alternative engines until one produces a valid result.",
+            "__blockdsl": "Select verified circuit blocks, then deterministically compose one netlist/schematic.",
+            "__hardwareboard_auto": "Prompt -> plan -> plugin/EDA preflight -> optional accurate build.",
+            "__jlc_plugin": "Inspect/export/install the bundled EasyEDA Pro connector .eext plugin.",
             "__hardwareboard": "Run the HardwareBoard engine: parts, circuits, calc, datasheet, plan, build, release.",
             "__hardware_corpus": "Search/collect license-filtered GitHub hardware layouts and report layout statistics.",
             "__easyeda_go": "Call the Go easyeda-agent backend for real EDA typed actions.",
@@ -138,7 +141,7 @@ class McpServer:
             "__jlc_openapi_status": "Report the JLC Open Platform CLI credentials and configuration.",
             "__jlc_openapi_list": "Search the 111 JLC Open Platform API endpoints.",
             "__jlc_openapi_call": "Call one JLC Open Platform API endpoint through jlc-openapi-cli.",
-            "__models_all": "Return a page of the full OpenCode models.dev catalog.",
+            "__models_all": "Return a page of the full hardware model catalog.",
             "__cad3d_enclosure": "Generate a parametric 3D STEP/STL enclosure with OpenSCAD.",
             "__pipeline_run": "Run a staged CircuitLM-style pipeline: netlist, 3D enclosure, validation.",
             "__circuitagent_synthesize": "Synthesize a CircuitAgent netlist from a hardware prompt.",
@@ -408,11 +411,46 @@ class McpServer:
                 value = loop_wish(str(args.get("request")), self.workspace,
                                   build=bool(args.get("build")), rounds=int(args.get("rounds") or 2))
                 return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "blockdsl":
+                from .blockdsl import synthesize
+                from .schematic_svg import render
+
+                value = synthesize(str(args.get("prompt") or "")) if not args.get("selection") else synthesize("", selection=None) if False else None
+                if value is None:
+                    from .blockdsl import compose
+
+                    value = compose(args.get("selection") or {})
+                target = Path(args.get("out") or "build/blockdsl")
+                target.mkdir(parents=True, exist_ok=True)
+                svg = render(value, target / "schematic.svg")
+                return json.dumps({"ok": True, "schematic": str(svg),
+                                   "components": len(value.get("modules") or {}),
+                                   "nets": len((value.get("netlist") or {}).get("connections") or [])},
+                                  ensure_ascii=False), False
+            if name == "hardwareboard_auto":
+                from .hardwareboard_auto import run
+
+                value = run(str(args.get("prompt") or ""), project=args.get("project"),
+                            spec=args.get("spec"), execute=bool(args.get("execute")))
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
+            if name == "jlc_plugin":
+                from . import jlc_plugin
+
+                action = str(args.get("action") or "status")
+                if action == "export":
+                    value = jlc_plugin.export(str(args.get("out") or "."))
+                elif action == "install":
+                    value = jlc_plugin.install()
+                else:
+                    value = jlc_plugin.status()
+                return json.dumps(value, ensure_ascii=False, default=str), not value.get("ok")
             if name == "hardwareboard":
                 raw = [str(item) for item in (args.get("args") or [])]
                 easy = {"doctor", "window", "parts", "common", "fab", "pins", "sim", "circuit", "calc",
                         "datasheet", "boards", "inspect", "release", "showcase", "summary", "selftest",
                         "golden", "evidence", "build", "plan", "lint", "verify-netlist", "reroute"}
+                if raw and raw[0] in ("build", "plan"):
+                    return json.dumps({"ok": False, "error": "build/plan modes are removed; use hardwareboard_auto"}, ensure_ascii=False), True
                 if raw and raw[0] in easy:
                     from .hardwareboard_engine import run
 
@@ -756,6 +794,14 @@ def _integration_tools() -> dict[str, tuple[str, dict[str, Any], str]]:
                                              "rounds": {"type": "integer"},
                                              "confirm": {"type": "boolean"}},
                                             ["request", "confirm"]), write),
+        "blockdsl": ("__blockdsl", _schema({"prompt": {"type": "string"},
+                                            "selection": {"type": "object"}}, []), write),
+        "hardwareboard_auto": ("__hardwareboard_auto", _schema({"prompt": {"type": "string"},
+                                                                  "project": {"type": "string"},
+                                                                  "spec": {"type": "string"},
+                                                                  "execute": {"type": "boolean"}}, ["prompt"]), write),
+        "jlc_plugin": ("__jlc_plugin", _schema({"action": {"type": "string"},
+                                                  "out": {"type": "string"}}, ["action"]), read),
         "hardwareboard": ("__hardwareboard", _schema({"args": {"type": "array"}}, ["args"]), write),
         "hardware_corpus": ("__hardware_corpus", _schema({"action": {"type": "string"},
                                                             "query": {"type": "string"},

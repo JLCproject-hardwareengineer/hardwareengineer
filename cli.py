@@ -2208,14 +2208,62 @@ def cmd_free(args: argparse.Namespace) -> int:
 
 EASYBOARD_SUBCOMMANDS = {"doctor", "window", "parts", "common", "fab", "pins", "sim", "circuit",
                           "calc", "datasheet", "boards", "inspect", "release", "showcase", "summary",
-                          "selftest", "golden", "evidence", "build", "plan", "lint", "verify-netlist",
-                          "reroute"}
+                          "selftest", "golden", "evidence", "lint", "verify-netlist", "reroute"}
+
+
+def cmd_jlc_plugin(args: argparse.Namespace) -> int:
+    from . import jlc_plugin
+
+    if args.plugin_command == "export":
+        value = jlc_plugin.export(args.out or ".")
+    elif args.plugin_command == "install":
+        value = jlc_plugin.install()
+    else:
+        value = jlc_plugin.status()
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_blockdsl(args: argparse.Namespace) -> int:
+    from . import blockdsl
+    from .schematic_svg import render
+
+    if args.block_command == "schema":
+        _dump(blockdsl.schema())
+        return EXIT_OK
+    if args.block_command == "compose":
+        value = blockdsl.synthesize("", selection=args.selection)
+    elif getattr(args, "free", False):
+        value = blockdsl.free_selection(args.prompt or "")
+    else:
+        value = blockdsl.synthesize(args.prompt or "")
+    target = Path(args.out).expanduser().resolve()
+    target.mkdir(parents=True, exist_ok=True)
+    svg = render(value, target / "schematic.svg")
+    if args.netlist:
+        (target / "netlist.json").write_text(__import__("json").dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    _dump({"ok": True, "schematic": str(svg), "components": len(value.get("modules") or {}),
+           "nets": len((value.get("netlist") or {}).get("connections") or []),
+           "blocks": [item.get("type") for item in value.get("selection") or []]})
+    return EXIT_OK
+
+
+def cmd_hardwareboard_auto(args: argparse.Namespace) -> int:
+    from . import hardwareboard_auto
+
+    value = hardwareboard_auto.run(args.prompt, project=args.project, spec=args.spec,
+                                   execute=args.execute, out=args.out)
+    _dump(value) if _is_json(args) else print(value.get("status") or value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
 def cmd_hardwareboard_engine(args: argparse.Namespace) -> int:
     from . import hardwareboard_engine
 
     raw = list(args.args)
+    if raw and raw[0] in ("build", "plan"):
+        _dump({"ok": False, "error": "build/plan modes are removed; use hardwareboard-auto --execute"})
+        return EXIT_FINDINGS
     as_json = "--json" in raw or _is_json(args)
     raw = [item for item in raw if item not in ("--json", "--no-color")]
     value = hardwareboard_engine.run(raw)
@@ -2234,6 +2282,9 @@ def cmd_hardwareboard_engine(args: argparse.Namespace) -> int:
 def cmd_hardwareboard(args: argparse.Namespace) -> int:
     raw = [item for item in args.args if item not in ("--json", "--no-color")]
     as_json = "--json" in args.args or _is_json(args)
+    if raw and raw[0] in ("build", "plan"):
+        _dump({"ok": False, "error": "build/plan modes are removed; use hardwareboard-auto --execute"})
+        return EXIT_FINDINGS
     if raw and raw[0] in EASYBOARD_SUBCOMMANDS:
         return cmd_hardwareboard_engine(args)
     from . import hardwareboard_go
@@ -2290,7 +2341,12 @@ def cmd_design_rules(args: argparse.Namespace) -> int:
 def cmd_schematic(args: argparse.Namespace) -> int:
     from .circuitagent import synthesize
 
-    value = synthesize(args.prompt, out=Path(args.out) / "netlist.json")
+    output = Path(args.out)
+    if output.suffix.lower() == ".svg":
+        netlist_path = output.with_name("netlist.json")
+    else:
+        netlist_path = output / "netlist.json"
+    value = synthesize(args.prompt, out=netlist_path, write_netlist=args.netlist)
     _dump({"ok": bool(value.get("ok")), "netlist": value.get("output"),
            "schematic": value.get("schematic"), "components": len(value.get("modules") or {}),
            "nets": len((value.get("netlist") or {}).get("connections") or [])})
@@ -2515,7 +2571,8 @@ def cmd_models_all(args: argparse.Namespace) -> int:
             name = model.get("name") if isinstance(model, dict) else model_id
             if query and query not in provider.lower() and query not in str(model_id).lower() and query not in str(name).lower():
                 continue
-            rows.append({"provider": provider, "model": model_id, "name": name})
+            shown = provider.replace("opencode", "hardwareengineer")
+            rows.append({"provider": shown, "model": model_id, "name": name})
     if _is_json(args):
         _dump({"ok": True, "count": len(rows), "models": rows})
     else:
@@ -3926,10 +3983,49 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 
+    plugin_parser = sub.add_parser("jlc-plugin", help="Bundled EasyEDA Pro connector extension")
+    _add_common(plugin_parser)
+    plugin_sub = plugin_parser.add_subparsers(dest="plugin_command", required=True)
+    p_status = plugin_sub.add_parser("status")
+    _add_common(p_status)
+    p_export = plugin_sub.add_parser("export")
+    _add_common(p_export)
+    p_export.add_argument("--out", required=True)
+    p_install = plugin_sub.add_parser("install")
+    _add_common(p_install)
+    plugin_parser.set_defaults(func=cmd_jlc_plugin)
+
     board_parser = sub.add_parser("hardwareboard", help="Run the HardwareBoard hardware engine")
     _add_common(board_parser)
     board_parser.add_argument("args", nargs=argparse.REMAINDER)
     board_parser.set_defaults(func=cmd_hardwareboard)
+
+    block_parser = sub.add_parser("blockdsl", help="LLM selects blocks; deterministic netlist and one schematic")
+    _add_common(block_parser)
+    block_sub = block_parser.add_subparsers(dest="block_command", required=True)
+    b_schema = block_sub.add_parser("schema")
+    _add_common(b_schema)
+    b_prompt = block_sub.add_parser("prompt")
+    _add_common(b_prompt)
+    b_prompt.add_argument("prompt")
+    b_prompt.add_argument("--out", default="build/blockdsl")
+    b_prompt.add_argument("--netlist", action="store_true")
+    b_prompt.add_argument("--free", action="store_true", help="LLM selects blocks; no free-form wiring")
+    b_compose = block_sub.add_parser("compose")
+    _add_common(b_compose)
+    b_compose.add_argument("--selection", required=True)
+    b_compose.add_argument("--out", default="build/blockdsl")
+    b_compose.add_argument("--netlist", action="store_true")
+    block_parser.set_defaults(func=cmd_blockdsl)
+
+    auto_parser = sub.add_parser("hardwareboard-auto", help="Prompt -> plan -> plugin/EDA preflight -> build")
+    _add_common(auto_parser)
+    auto_parser.add_argument("prompt")
+    auto_parser.add_argument("--project")
+    auto_parser.add_argument("--spec")
+    auto_parser.add_argument("--execute", action="store_true")
+    auto_parser.add_argument("--out", default="build/hardwareboard-auto")
+    auto_parser.set_defaults(func=cmd_hardwareboard_auto)
 
     board_engine_parser = sub.add_parser("hardwareboard-engine", help="Run the HardwareBoard/EasyBoard hardware engine")
     _add_common(board_engine_parser)
@@ -3972,6 +4068,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(schematic_parser)
     schematic_parser.add_argument("prompt")
     schematic_parser.add_argument("--out", default="build/schematic")
+    schematic_parser.add_argument("--netlist", action="store_true", help="also write netlist.json")
     schematic_parser.set_defaults(func=cmd_schematic)
 
     provider_parser = sub.add_parser("provider", help="Add custom OpenAI-compatible model providers")
