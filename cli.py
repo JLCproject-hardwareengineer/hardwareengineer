@@ -510,7 +510,7 @@ def cmd_tools(args: argparse.Namespace) -> int:
                 title = tool["title"].get(_lang(args), tool["name"])
                 print(f"{tool['name']:<24} {tool['risk']:<6} {title}")
         return EXIT_OK
-    workspace = Path(args.workspace).expanduser().resolve()
+    workspace = Path(getattr(args, 'workspace', '.')).expanduser().resolve()
     ctx = ToolContext(workspace=workspace, project=args.project, bom=args.bom, source=args.source,
                       bridge=_client(args), llm=_llm(args) if args.explain else None)
     try:
@@ -564,7 +564,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                 add(module, True, "bundled (package metadata unavailable)")
             except Exception as exc:  # noqa: BLE001
                 add(module, False, str(exc)[:160])
-    workspace = Path(args.workspace).expanduser().resolve()
+    workspace = Path(getattr(args, 'workspace', '.')).expanduser().resolve()
     project = detect_project(workspace)
     add("workspace", workspace.is_dir(), str(workspace))
     add("project", project is not None, str(project) if project else f"none detected in {workspace}")
@@ -609,7 +609,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
 
 def cmd_chat(args: argparse.Namespace) -> int:
-    workspace = Path(args.workspace).expanduser().resolve()
+    workspace = Path(getattr(args, 'workspace', '.')).expanduser().resolve()
     ctx = ToolContext(workspace=workspace, project=args.project, bom=args.bom, source=args.source,
                       bridge=_client(args), llm=_llm(args))
     result = agent_chat(args.message, ctx, lang=_lang(args))
@@ -783,7 +783,7 @@ def cmd_kernel(args: argparse.Namespace) -> int:
     from .agent.memory import AgentMemory
 
     lang = _lang(args)
-    workspace = Path(args.workspace).expanduser().resolve()
+    workspace = Path(getattr(args, 'workspace', '.')).expanduser().resolve()
     ctx = ToolContext(workspace=workspace, project=args.project, bom=args.bom, source=args.source,
                       bridge=_client(args), llm=None if args.offline else _llm(args))
     kernel = AgentKernel(ctx, max_steps=args.max_steps)
@@ -1369,16 +1369,16 @@ def cmd_agents(args: argparse.Namespace) -> int:
 
     command = args.agents_command
     if command == "list":
-        value = {"ok": True, **load(args.workspace)}
+        value = {"ok": True, **load(getattr(args, 'workspace', '.'))}
     elif command == "bind":
         try:
             value = bind(args.name, command=args.command or args.name, color=args.color or "",
-                         models=args.models or "", workspace=args.workspace)
+                         models=args.models or "", workspace=getattr(args, 'workspace', '.'))
         except ValueError as exc:
             ui.error(str(exc))
             return EXIT_ERROR
     else:
-        value = unbind(args.name, workspace=args.workspace)
+        value = unbind(args.name, workspace=getattr(args, 'workspace', '.'))
     if _is_json(args):
         _dump(value)
     else:
@@ -1395,9 +1395,9 @@ def cmd_history(args: argparse.Namespace) -> int:
 
     command = args.history_command
     if command == "import":
-        value = import_chat(args.path, agent=args.agent, workspace=args.workspace)
+        value = import_chat(args.path, agent=args.agent, workspace=getattr(args, 'workspace', '.'))
     elif command == "list":
-        value = {"ok": True, "history": list_history(workspace=args.workspace)}
+        value = {"ok": True, "history": list_history(workspace=getattr(args, 'workspace', '.'))}
     else:
         value = show_history(args.path, limit=args.limit)
     if _is_json(args):
@@ -1805,7 +1805,7 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         tools = server._tool_list()
         from .mcp_registry import load as load_mcp_servers
 
-        external = load_mcp_servers(args.workspace).get("servers") or {}
+        external = load_mcp_servers(getattr(args, 'workspace', '.')).get("servers") or {}
         if _is_json(args):
             _dump({"ok": True, "count": len(tools), "tools": tools,
                    "external_servers": [{"name": name, **spec} for name, spec in external.items()]})
@@ -2062,7 +2062,7 @@ def cmd_monitor(args: argparse.Namespace) -> int:
 
     from .trace import path_for
 
-    path = path_for(args.workspace)
+    path = path_for(getattr(args, 'workspace', '.'))
     print(ui.section(f"Live tool-call panel · {path}"))
     offset = 0
     shown = 0
@@ -2093,9 +2093,9 @@ def cmd_trace(args: argparse.Namespace) -> int:
 
     rows = tail(args.workspace, limit=args.limit, follow=args.follow)
     if _is_json(args):
-        _dump({"ok": True, "path": str(path_for(args.workspace)), "calls": rows})
+        _dump({"ok": True, "path": str(path_for(getattr(args, 'workspace', '.'))), "calls": rows})
     else:
-        print(ui.section(f"Transparent tool trace · {path_for(args.workspace)}"))
+        print(ui.section(f"Transparent tool trace · {path_for(getattr(args, 'workspace', '.'))}"))
         for row in rows:
             print(f"  {row.get('ts')} {ui.pad(row.get('tool', ''), 34)} "
                   f"{'ok' if row.get('ok') else 'error'}  {json.dumps(row.get('args') or {}, ensure_ascii=False)[:120]}")
@@ -2162,14 +2162,14 @@ def cmd_diy_mcp(args: argparse.Namespace) -> int:
 
     command = args.diy_command
     if command == "list":
-        value = {"ok": True, **load(args.workspace)}
+        value = {"ok": True, **load(getattr(args, 'workspace', '.'))}
     elif command == "add":
         if not args.name or not args.command:
             ui.error("--name and --command are required")
             return EXIT_ERROR
-        value = add(args.name, shlex.split(args.command), workspace=args.workspace)
+        value = add(args.name, shlex.split(args.command), workspace=getattr(args, 'workspace', '.'))
     elif command == "remove":
-        value = remove(args.name or "", workspace=args.workspace)
+        value = remove(args.name or "", workspace=getattr(args, 'workspace', '.'))
     else:
         value = {"ok": True, "result": call_server(args.workspace, args.name or "", args.tool or "",
                                                     json.loads(args.args or "{}"))}
@@ -2222,6 +2222,25 @@ def cmd_jlc_plugin(args: argparse.Namespace) -> int:
         value = jlc_plugin.install()
     else:
         value = jlc_plugin.status()
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_orchestrate(args: argparse.Namespace) -> int:
+    from . import orchestrator
+    import json as _json
+
+    command = args.orchestrate_command
+    if command == "init":
+        value = orchestrator.init(args.prompt, getattr(args, 'workspace', '.'))
+    elif command == "status":
+        value = orchestrator.status(getattr(args, 'workspace', '.'))
+    elif command == "advance":
+        value = orchestrator.advance(args.lock, _json.loads(Path(args.evidence).read_text(encoding="utf-8-sig")), getattr(args, 'workspace', '.'))
+    elif command == "review":
+        value = orchestrator.review(_json.loads(Path(args.input).read_text(encoding="utf-8-sig")), getattr(args, 'workspace', '.'))
+    else:
+        value = orchestrator.change_request(args.lock, args.reason, args.rewind_to, getattr(args, 'workspace', '.'))
     _dump(value)
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
@@ -2368,9 +2387,9 @@ def cmd_corpus(args: argparse.Namespace) -> int:
     if args.corpus_command == "search":
         value = github_corpus.search(args.query, limit=args.limit)
     elif args.corpus_command == "collect":
-        value = github_corpus.collect(args.query, limit=args.limit, max_mb=args.max_mb, workspace=args.workspace)
+        value = github_corpus.collect(args.query, limit=args.limit, max_mb=args.max_mb, workspace=getattr(args, 'workspace', '.'))
     else:
-        value = github_corpus.report(args.workspace)
+        value = github_corpus.report(getattr(args, 'workspace', '.'))
     _dump(value)
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
@@ -2381,7 +2400,7 @@ def cmd_easyeda_go(args: argparse.Namespace) -> int:
     if not args.args:
         value = easyeda_go.status()
     else:
-        value = easyeda_go.run(args.args, cwd=args.workspace)
+        value = easyeda_go.run(args.args, cwd=getattr(args, 'workspace', '.'))
     _dump(value)
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
@@ -2390,13 +2409,13 @@ def cmd_design_rules(args: argparse.Namespace) -> int:
     from . import design_rules
 
     if args.official is not None:
-        design_rules.save({"officialLibraryOnly": args.official}, args.workspace)
+        design_rules.save({"officialLibraryOnly": args.official}, getattr(args, 'workspace', '.'))
     if args.flow:
-        design_rules.save({"layout": {"signalFlow": args.flow}}, args.workspace)
+        design_rules.save({"layout": {"signalFlow": args.flow}}, getattr(args, 'workspace', '.'))
     if args.vertical:
-        design_rules.save({"layout": {"vertical": args.vertical}}, args.workspace)
-    _dump({"ok": True, "rules": design_rules.load(args.workspace),
-           "path": str(design_rules.path(args.workspace))})
+        design_rules.save({"layout": {"vertical": args.vertical}}, getattr(args, 'workspace', '.'))
+    _dump({"ok": True, "rules": design_rules.load(getattr(args, 'workspace', '.')),
+           "path": str(design_rules.path(getattr(args, 'workspace', '.')))})
     return EXIT_OK
 
 
@@ -2419,12 +2438,12 @@ def cmd_provider(args: argparse.Namespace) -> int:
     from . import custom_providers
 
     if args.provider_command == "list":
-        value = custom_providers.list_all(args.workspace)
+        value = custom_providers.list_all(getattr(args, 'workspace', '.'))
     elif args.provider_command == "remove":
-        value = custom_providers.remove(args.id, args.workspace)
+        value = custom_providers.remove(args.id, getattr(args, 'workspace', '.'))
     else:
         value = custom_providers.add(args.id, name=args.name or args.id, base_url=args.base_url,
-                                     models=args.model or [], workspace=args.workspace)
+                                     models=args.model or [], workspace=getattr(args, 'workspace', '.'))
     _dump(value)
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
@@ -2433,11 +2452,11 @@ def cmd_models_lock(args: argparse.Namespace) -> int:
     from . import model_lock
 
     if args.unfreeze:
-        value = model_lock.unfreeze(args.workspace)
+        value = model_lock.unfreeze(getattr(args, 'workspace', '.'))
     elif args.verify:
-        value = model_lock.verify(args.workspace)
+        value = model_lock.verify(getattr(args, 'workspace', '.'))
     else:
-        value = model_lock.freeze(args.workspace)
+        value = model_lock.freeze(getattr(args, 'workspace', '.'))
     _dump(value)
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
@@ -2445,7 +2464,7 @@ def cmd_models_lock(args: argparse.Namespace) -> int:
 def cmd_extensions(args: argparse.Namespace) -> int:
     from .extensions import mcp_servers, skills
 
-    _dump({"ok": True, "skills": skills(args.workspace), "mcp": mcp_servers(args.workspace)})
+    _dump({"ok": True, "skills": skills(getattr(args, 'workspace', '.')), "mcp": mcp_servers(getattr(args, 'workspace', '.'))})
     return EXIT_OK
 
 
@@ -2463,7 +2482,7 @@ def cmd_audit(args: argparse.Namespace) -> int:
     if args.read:
         _dump(audit_read(workspace=args.workspace, limit=args.limit))
     else:
-        _dump(audit(args.action, args.detail, workspace=args.workspace))
+        _dump(audit(args.action, args.detail, workspace=getattr(args, 'workspace', '.')))
     return EXIT_OK
 
 
@@ -2509,7 +2528,7 @@ def cmd_jlc_openapi(args: argparse.Namespace) -> int:
     if not args.args:
         value = jlc_openapi.status()
     else:
-        value = jlc_openapi.call(args.args, cwd=args.workspace)
+        value = jlc_openapi.call(args.args, cwd=getattr(args, 'workspace', '.'))
     if _is_json(args):
         _dump(value)
     else:
@@ -2598,7 +2617,7 @@ def cmd_circuitagent(args: argparse.Namespace) -> int:
 def cmd_forma(args: argparse.Namespace) -> int:
     from . import circuitagent
 
-    value = circuitagent.forma([args.forma_command, *args.args], cwd=args.workspace)
+    value = circuitagent.forma([args.forma_command, *args.args], cwd=getattr(args, 'workspace', '.'))
     if _is_json(args):
         _dump(value)
     else:
@@ -2670,18 +2689,18 @@ def cmd_agentapi(args: argparse.Namespace) -> int:
 
     command = args.agentapi_command
     if command == "list":
-        profiles = agentapi.load(args.workspace)["agents"]
+        profiles = agentapi.load(getattr(args, 'workspace', '.'))["agents"]
         value = {"ok": True, "count": len(profiles), "agents": profiles}
     elif command == "setup":
         if not args.name or not args.base_url or not args.model:
             ui.error("--name, --base-url and --model are required")
             return EXIT_ERROR
         value = agentapi.setup(args.name, base_url=args.base_url, api_key=args.api_key or "",
-                               model=args.model, workspace=args.workspace)
+                               model=args.model, workspace=getattr(args, 'workspace', '.'))
     elif command == "remove":
-        value = agentapi.remove(args.name or "", workspace=args.workspace)
+        value = agentapi.remove(args.name or "", workspace=getattr(args, 'workspace', '.'))
     else:
-        value = agentapi.call(args.name or "", args.prompt or "ping", workspace=args.workspace)
+        value = agentapi.call(args.name or "", args.prompt or "ping", workspace=getattr(args, 'workspace', '.'))
     if _is_json(args):
         _dump(value)
     else:
@@ -2695,7 +2714,7 @@ def cmd_codeagents(args: argparse.Namespace) -> int:
 
     from .agents import load
 
-    agents = load(args.workspace)["agents"]
+    agents = load(getattr(args, 'workspace', '.'))["agents"]
     name = getattr(args, "name", None)
     if name:
         spec = agents.get(name)
@@ -2740,12 +2759,12 @@ def cmd_models(args: argparse.Namespace) -> int:
 
     refreshed = None
     if getattr(args, "refresh", False):
-        state = load_state(args.workspace)
+        state = load_state(getattr(args, 'workspace', '.'))
         providers = [args.provider] if args.provider else list(state.profiles)
-        refreshed = [discover(provider, args.workspace) for provider in providers if provider]
+        refreshed = [discover(provider, getattr(args, 'workspace', '.')) for provider in providers if provider]
     items = model_catalog()
     seen = {(item["provider"], item["model"]) for item in items}
-    for provider, models in load_cache(args.workspace).items():
+    for provider, models in load_cache(getattr(args, 'workspace', '.')).items():
         for model in models:
             if (provider, model) not in seen:
                 items.append({"provider": provider, "model": model, "free": False, "note": "discovered"})
@@ -2768,19 +2787,19 @@ def cmd_mcp_manager(args: argparse.Namespace) -> int:
     from .mcp_registry import load, load_policy, set_server_enabled, set_tool_enabled
 
     for tool in args.enable or []:
-        set_tool_enabled(tool, True, args.workspace)
+        set_tool_enabled(tool, True, getattr(args, 'workspace', '.'))
     for tool in args.disable or []:
-        set_tool_enabled(tool, False, args.workspace)
+        set_tool_enabled(tool, False, getattr(args, 'workspace', '.'))
     for name in args.server_enable or []:
-        set_server_enabled(name, True, args.workspace)
+        set_server_enabled(name, True, getattr(args, 'workspace', '.'))
     for name in args.server_disable or []:
-        set_server_enabled(name, False, args.workspace)
-    server = McpServer(args.workspace)
+        set_server_enabled(name, False, getattr(args, 'workspace', '.'))
+    server = McpServer(getattr(args, 'workspace', '.'))
     tools = server._tool_list()
-    disabled = set(load_policy(args.workspace)["disabled_tools"])
+    disabled = set(load_policy(getattr(args, 'workspace', '.'))["disabled_tools"])
     for item in tools:
         item["enabled"] = item["name"] not in disabled
-    external = load(args.workspace)["servers"]
+    external = load(getattr(args, 'workspace', '.'))["servers"]
     if _is_json(args):
         _dump({"ok": True, "tools": tools, "disabled": sorted(disabled), "servers": external})
     else:
@@ -2885,18 +2904,18 @@ def cmd_mcp_servers(args: argparse.Namespace) -> int:
     command = args.servers_command
     try:
         if command == "list":
-            value = {"ok": True, **load(args.workspace)}
+            value = {"ok": True, **load(getattr(args, 'workspace', '.'))}
         elif command == "add":
             if not args.name or not args.command:
                 ui.error("--name and --command are required")
                 return EXIT_ERROR
-            value = add(args.name, shlex.split(args.command), workspace=args.workspace)
+            value = add(args.name, shlex.split(args.command), workspace=getattr(args, 'workspace', '.'))
         elif command in ("enable", "disable"):
             from .mcp_registry import set_server_enabled
 
-            value = set_server_enabled(args.name or "", command == "enable", workspace=args.workspace)
+            value = set_server_enabled(args.name or "", command == "enable", workspace=getattr(args, 'workspace', '.'))
         else:
-            value = remove(args.name or "", workspace=args.workspace)
+            value = remove(args.name or "", workspace=getattr(args, 'workspace', '.'))
     except ValueError as exc:
         ui.error(str(exc))
         return EXIT_ERROR
@@ -3003,7 +3022,7 @@ def cmd_settings(args: argparse.Namespace) -> int:
     from . import settings
 
     if args.settings_command == "panel":
-        values = settings.load(args.workspace)
+        values = settings.load(getattr(args, 'workspace', '.'))
         if _is_json(args):
             _dump({"ok": True, "settings": values})
             return EXIT_OK
@@ -3035,7 +3054,7 @@ def cmd_settings(args: argparse.Namespace) -> int:
                 continue
             if line.startswith("import "):
                 from .history import import_chat
-                result = import_chat(line[7:].strip(), workspace=args.workspace)
+                result = import_chat(line[7:].strip(), workspace=getattr(args, 'workspace', '.'))
                 print(ui.ok(f"imported {result.get('messages')} messages") if result.get("ok")
                       else ui.error(str(result)))
                 continue
@@ -3061,7 +3080,7 @@ def cmd_settings(args: argparse.Namespace) -> int:
                 print(f"  {ui.pad(item['id'], 14)} {json.dumps(item['values'], ensure_ascii=False)}")
         return EXIT_OK
     if args.settings_command == "get":
-        payload = settings.load(args.workspace)
+        payload = settings.load(getattr(args, 'workspace', '.'))
         key = args.key or getattr(args, "key_opt", None)
         if key:
             if key not in payload:
@@ -3088,7 +3107,7 @@ def cmd_settings(args: argparse.Namespace) -> int:
             print(ui.ok(f"{args.key} = {payload['value']}"))
         return EXIT_OK
     if args.settings_command == "reset":
-        path = settings.path_for(args.workspace)
+        path = settings.path_for(getattr(args, 'workspace', '.'))
         try:
             path.unlink(missing_ok=True)
         except OSError as exc:
@@ -3206,7 +3225,7 @@ def cmd_mcp_bridge(args: argparse.Namespace) -> int:
             if args.server:
                 value = list_server(args.workspace, args.server)
             else:
-                value = {"ok": True, "servers": sorted(server_config(args.workspace).keys())}
+                value = {"ok": True, "servers": sorted(server_config(getattr(args, 'workspace', '.')).keys())}
         elif args.bridge_command == "call":
             if not args.server or not args.tool:
                 ui.error("--server and --tool are required")
@@ -3239,7 +3258,7 @@ def cmd_files(args: argparse.Namespace) -> int:
         elif command == "create":
             value = create_project(path or ".", name=args.name)
         elif command == "upload":
-            value = upload_resources(path or ".", workspace=args.workspace)
+            value = upload_resources(path or ".", workspace=getattr(args, 'workspace', '.'))
         elif command == "wizard":
             selected = choose_folder(args.initial or path or ".")
             if not selected:
@@ -3269,7 +3288,7 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     from .harness import dispatch
 
     text = (args.text or " ".join(args.parts or [])).strip()
-    value = dispatch(text, args.workspace)
+    value = dispatch(text, getattr(args, 'workspace', '.'))
     if _is_json(args):
         _dump(value)
     else:
@@ -3304,7 +3323,7 @@ def cmd_service(args: argparse.Namespace) -> int:
     if args.service_command == "status":
         _dump(SERVICE.status)
         return EXIT_OK
-    info = SERVICE.start(args.workspace)
+    info = SERVICE.start(getattr(args, 'workspace', '.'))
     if _is_json(args):
         _dump(info)
     else:
@@ -3370,7 +3389,7 @@ def cmd_docs(args: argparse.Namespace) -> int:
     if command == "sync":
         value = sync_docs(args.workspace, full=bool(args.full), limit=args.limit)
     elif command == "stats":
-        value = {"ok": True, **docs_stats(args.workspace)}
+        value = {"ok": True, **docs_stats(getattr(args, 'workspace', '.'))}
     elif command == "library":
         value = {"ok": True, **search_docs(args.query or "library", args.workspace, limit=args.limit,
                                             library_only=True)}
@@ -3380,7 +3399,7 @@ def cmd_docs(args: argparse.Namespace) -> int:
     elif command in ("index", "all"):
         from .jlc import docs_read_root
 
-        root = docs_read_root(args.workspace)
+        root = docs_read_root(getattr(args, 'workspace', '.'))
         rows = []
         for kind, filename in (("api", "api_surface.json"), ("format", "format_surface.json")):
             try:
@@ -3395,7 +3414,7 @@ def cmd_docs(args: argparse.Namespace) -> int:
     elif command == "show":
         from .jlc import docs_read_root
 
-        root = docs_read_root(args.workspace)
+        root = docs_read_root(getattr(args, 'workspace', '.'))
         matches = list(root.rglob(f"{args.query}.json"))
         value = {"ok": bool(matches), "name": args.query,
                  "document": json.loads(matches[0].read_text(encoding="utf-8-sig")) if matches else None,
@@ -3469,7 +3488,7 @@ def cmd_taxonomy(args: argparse.Namespace) -> int:
 def cmd_agent(args: argparse.Namespace) -> int:
     from .opencode import build_config, launch, write_config
 
-    workspace = Path(args.workspace).expanduser().resolve()
+    workspace = Path(getattr(args, 'workspace', '.')).expanduser().resolve()
     agent_mode = args.mode or os.environ.get("HW_AUDIT_AGENT_MODE")
     info = write_config(workspace, lang=_lang(args), mode=agent_mode)
     if args.config:
@@ -4063,6 +4082,28 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(board_parser)
     board_parser.add_argument("args", nargs=argparse.REMAINDER)
     board_parser.set_defaults(func=cmd_hardwareboard)
+
+    orch_parser = sub.add_parser("orchestrate", help="Multi-agent PCB DAG, locks and drawing review")
+    _add_common(orch_parser)
+    orch_sub = orch_parser.add_subparsers(dest="orchestrate_command", required=True)
+    o_init = orch_sub.add_parser("init")
+    _add_common(o_init)
+    o_init.add_argument("prompt")
+    o_status = orch_sub.add_parser("status")
+    _add_common(o_status)
+    o_adv = orch_sub.add_parser("advance")
+    _add_common(o_adv)
+    o_adv.add_argument("lock")
+    o_adv.add_argument("--evidence", required=True)
+    o_rev = orch_sub.add_parser("review")
+    _add_common(o_rev)
+    o_rev.add_argument("--input", required=True)
+    o_chg = orch_sub.add_parser("change")
+    _add_common(o_chg)
+    o_chg.add_argument("--lock", required=True)
+    o_chg.add_argument("--reason", required=True)
+    o_chg.add_argument("--rewind-to", required=True)
+    orch_parser.set_defaults(func=cmd_orchestrate)
 
     gate_parser = sub.add_parser("design-gate", help="Validate design evidence before claiming correctness")
     _add_common(gate_parser)

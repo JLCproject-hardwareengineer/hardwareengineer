@@ -61,6 +61,14 @@ class McpServer:
         self.tools["circuit_pack"] = ("__circuit_pack",
                                       _schema({"name": {"type": "string"},
                                                "out": {"type": "string"}}, ["name"]), WRITE)
+        self.tools["orchestrate"] = ("__orchestrate",
+                                      _schema({"action": {"type": "string"},
+                                               "prompt": {"type": "string"},
+                                               "lock": {"type": "string"},
+                                               "evidence": {"type": "object"},
+                                               "review": {"type": "object"},
+                                               "rewindTo": {"type": "string"},
+                                               "reason": {"type": "string"}}, ["action"]), WRITE)
         self.tools["design_gate"] = ("__design_gate",
                                      _schema({"record": {"type": "object"},
                                               "template": {"type": "boolean"}}, []), READ)
@@ -263,6 +271,23 @@ class McpServer:
         from .jlc import JlcClient, JlcError, search_docs, sync_docs
 
         try:
+            if name == "orchestrate":
+                from . import orchestrator
+
+                action = str(args.get("action") or "status")
+                if action == "init":
+                    value = orchestrator.init(str(args.get("prompt") or ""))
+                elif action == "advance":
+                    value = orchestrator.advance(str(args.get("lock") or ""), args.get("evidence") or {})
+                elif action == "review":
+                    value = orchestrator.review(args.get("review") or {})
+                elif action == "change":
+                    value = orchestrator.change_request(str(args.get("lock") or ""),
+                                                        str(args.get("reason") or ""),
+                                                        str(args.get("rewindTo") or "REQ_LOCK"))
+                else:
+                    value = orchestrator.status()
+                return json.dumps(value, ensure_ascii=False), not value.get("ok")
             if name == "design_gate":
                 from .design_gate import evaluate, template
 
