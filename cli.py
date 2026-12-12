@@ -2295,6 +2295,23 @@ def cmd_circuit_pack(args: argparse.Namespace) -> int:
     if args.pack_command == "list":
         _dump({"ok": True, "count": len(circuit_pack.NAMES), "circuits": circuit_pack.NAMES})
         return EXIT_OK
+    if args.pack_command == "all":
+        target = Path(args.out).expanduser().resolve()
+        target.mkdir(parents=True, exist_ok=True)
+        made = []
+        for name in circuit_pack.NAMES:
+            value = circuit_pack.make(name)
+            svg = render(value, target / f"{name}.svg")
+            made.append({"name": name, "schematic": str(svg),
+                         "components": len(value.get("modules") or {}),
+                         "nets": len((value.get("netlist") or {}).get("connections") or [])})
+        if _is_json(args):
+            _dump({"ok": True, "count": len(made), "schematics": made, "out": str(target)})
+        else:
+            print(f"rendered {len(made)} circuit schematics into {target}")
+            for row in made:
+                print(f"  {row['name']:<22} {row['components']:>2} parts  {row['nets']:>2} nets")
+        return EXIT_OK
     value = circuit_pack.make(args.name)
     target = Path(args.out).expanduser().resolve()
     target.mkdir(parents=True, exist_ok=True)
@@ -2302,6 +2319,50 @@ def cmd_circuit_pack(args: argparse.Namespace) -> int:
     _dump({"ok": True, "name": args.name, "schematic": str(svg),
            "components": len(value.get("modules") or {}),
            "nets": len((value.get("netlist") or {}).get("connections") or [])})
+    return EXIT_OK
+
+
+def cmd_circuit_think(args: argparse.Namespace) -> int:
+    from . import circuit_think
+
+    _dump(circuit_think.design_memo(args.prompt))
+    return EXIT_OK
+
+
+def cmd_circuit_compose(args: argparse.Namespace) -> int:
+    from . import circuit_compose
+
+    if args.compose_command == "blocks":
+        _dump({"ok": True, "blocks": circuit_compose.block_specs()})
+        return EXIT_OK
+    if args.compose_command == "presets":
+        _dump({"ok": True, "presets": list(circuit_compose.PRESETS)})
+        return EXIT_OK
+    blocks = args.blocks.split(",") if args.blocks else circuit_compose.PRESETS[args.preset]
+    _dump(circuit_compose.render_composed(blocks, args.out, title=args.preset or "custom"))
+    return EXIT_OK
+
+
+def cmd_circuit_train(args: argparse.Namespace) -> int:
+    from . import circuit_train
+
+    if args.train_command == "corpora":
+        _dump(circuit_train.catalog())
+        return EXIT_OK
+    if args.train_command == "download":
+        _dump(circuit_train.download_notes(args.corpus))
+        return EXIT_OK
+    if args.train_command == "export":
+        value = circuit_train.export_pairs(args.out)
+        if args.composed:
+            value2 = circuit_train.export_composed_pairs(args.out)
+            value = {**value, "composed": value2}
+        _dump(value)
+        return EXIT_OK
+    if args.train_command == "script":
+        _dump(circuit_train.train_script(args.out))
+        return EXIT_OK
+    _dump(circuit_train.catalog())
     return EXIT_OK
 
 
@@ -4129,16 +4190,55 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(apis_parser)
     apis_parser.set_defaults(func=cmd_circuit_apis)
 
-    pack_parser = sub.add_parser("circuit-pack", help="19 free deterministic circuit generators")
+    pack_parser = sub.add_parser("circuit-pack", help="100 free deterministic circuit generators")
     _add_common(pack_parser)
     pack_sub = pack_parser.add_subparsers(dest="pack_command", required=True)
     pack_list = pack_sub.add_parser("list")
     _add_common(pack_list)
+    pack_all = pack_sub.add_parser("all", help="Render every circuit to SVG in one directory")
+    _add_common(pack_all)
+    pack_all.add_argument("--out", default="build/circuit-pack-all")
     pack_make = pack_sub.add_parser("make")
     _add_common(pack_make)
     pack_make.add_argument("name")
     pack_make.add_argument("--out", default="build/circuit-pack")
     pack_parser.set_defaults(func=cmd_circuit_pack)
+
+    think_parser = sub.add_parser("circuit-think", help="Logic-first design memo before generation")
+    _add_common(think_parser)
+    think_parser.add_argument("prompt")
+    think_parser.set_defaults(func=cmd_circuit_think)
+
+    compose_parser = sub.add_parser("circuit-compose", help="Compose complex boards via real CircuitAgent API")
+    _add_common(compose_parser)
+    compose_sub = compose_parser.add_subparsers(dest="compose_command", required=True)
+    compose_blocks = compose_sub.add_parser("blocks")
+    _add_common(compose_blocks)
+    compose_presets = compose_sub.add_parser("presets")
+    _add_common(compose_presets)
+    compose_make = compose_sub.add_parser("make")
+    _add_common(compose_make)
+    compose_make.add_argument("--blocks", help="comma-separated block keys")
+    compose_make.add_argument("--preset", help="named preset")
+    compose_make.add_argument("--out", default="build/circuit-compose")
+    compose_parser.set_defaults(func=cmd_circuit_compose)
+
+    train_parser = sub.add_parser("circuit-train", help="Corpora, exports and LoRA training script")
+    _add_common(train_parser)
+    train_sub = train_parser.add_subparsers(dest="train_command", required=True)
+    train_corpora = train_sub.add_parser("corpora")
+    _add_common(train_corpora)
+    train_download = train_sub.add_parser("download")
+    _add_common(train_download)
+    train_download.add_argument("corpus")
+    train_export = train_sub.add_parser("export")
+    _add_common(train_export)
+    train_export.add_argument("--composed", action="store_true")
+    train_export.add_argument("--out", default="build/circuit-train")
+    train_script = train_sub.add_parser("script")
+    _add_common(train_script)
+    train_script.add_argument("--out", default="build/circuit-train/train_circuit_lora.py")
+    train_parser.set_defaults(func=cmd_circuit_train)
 
     block_parser = sub.add_parser("blockdsl", help="LLM selects blocks; deterministic netlist and one schematic")
     _add_common(block_parser)

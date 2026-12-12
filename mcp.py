@@ -61,6 +61,8 @@ class McpServer:
         self.tools["circuit_pack"] = ("__circuit_pack",
                                       _schema({"name": {"type": "string"},
                                                "out": {"type": "string"}}, ["name"]), WRITE)
+        self.tools["circuit_pack_all"] = ("__circuit_pack_all",
+                                          _schema({"out": {"type": "string"}}, []), WRITE)
         self.tools["orchestrate"] = ("__orchestrate",
                                       _schema({"action": {"type": "string"},
                                                "prompt": {"type": "string"},
@@ -83,6 +85,14 @@ class McpServer:
         self.tools["circuitagent"] = ("__circuitagent",
                                       _schema({"prompt": {"type": "string"},
                                                "out": {"type": "string"}}, ["prompt"]), WRITE)
+        self.tools["circuit_think"] = ("__circuit_think",
+                                       _schema({"prompt": {"type": "string"}}, ["prompt"]), READ)
+        self.tools["circuit_compose"] = ("__circuit_compose",
+                                         _schema({"blocks": {"type": "string"},
+                                                  "preset": {"type": "string"},
+                                                  "out": {"type": "string"}}, []), WRITE)
+        self.tools["circuit_train_corpora"] = ("__circuit_train_corpora",
+                                               _schema({}, []), READ)
 
     # ---------------------------------------------------------------------------------------------------------
     def handle(self, message: dict[str, Any]) -> dict[str, Any] | None:
@@ -201,6 +211,12 @@ class McpServer:
             "__circuit_taxonomy": "Read/search the analog/digital/mixed-signal and chip taxonomy.",
             "__circuit_generate": "Generate a deterministic circuit project with the chosen engine; writes require "
                                   "confirm=true.",
+            "__circuit_think": "Produce the logic-first design memo (requirements, topology, calculations, "
+                               "verification) that gates any circuit generation.",
+            "__circuit_compose": "Compose a complex system schematic by calling the real CircuitAgent block API "
+                                 "and merging blocks into one netlist.",
+            "__circuit_train_corpora": "List the public circuit training corpora (spice-datasets, AMS-Net, "
+                                       "CircuitFormer, AnalogRetriever) with download endpoints.",
         }
         for name, (internal, schema, risk) in sorted(self.tools.items()):
             if internal.startswith("__"):
@@ -335,6 +351,40 @@ class McpServer:
                                    "components": len(value.get("modules") or {}),
                                    "nets": len((value.get("netlist") or {}).get("connections") or [])},
                                   ensure_ascii=False), False
+            if name == "circuit_pack_all":
+                from . import circuit_pack
+                from .schematic_svg import render
+
+                target = Path(args.get("out") or "build/circuit-pack-all")
+                target.mkdir(parents=True, exist_ok=True)
+                made = []
+                for key in circuit_pack.NAMES:
+                    value = circuit_pack.make(key)
+                    svg = render(value, target / f"{key}.svg")
+                    made.append({"name": key, "schematic": str(svg),
+                                 "components": len(value.get("modules") or {}),
+                                 "nets": len((value.get("netlist") or {}).get("connections") or [])})
+                return json.dumps({"ok": True, "count": len(made), "schematics": made,
+                                   "out": str(target)}, ensure_ascii=False), False
+            if name == "circuit_think":
+                from . import circuit_think
+
+                return json.dumps(circuit_think.design_memo(str(args.get("prompt") or "")),
+                                  ensure_ascii=False), False
+            if name == "circuit_compose":
+                from . import circuit_compose
+
+                blocks = [b for b in str(args.get("blocks") or "").split(",") if b]
+                if not blocks:
+                    blocks = circuit_compose.PRESETS.get(str(args.get("preset") or ""), [])
+                if not blocks:
+                    blocks = circuit_compose.PRESETS["full_board"]
+                return json.dumps(circuit_compose.render_composed(blocks, args.get("out") or "build/circuit-compose"),
+                                  ensure_ascii=False), False
+            if name == "circuit_train_corpora":
+                from . import circuit_train
+
+                return json.dumps(circuit_train.catalog(), ensure_ascii=False), False
             if name == "jlc_status":
                 client = JlcClient()
                 value = {"ok": True, "binary": str(client.binary), "version": client.version(),
