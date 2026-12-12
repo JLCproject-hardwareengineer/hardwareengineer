@@ -2226,6 +2226,110 @@ def cmd_jlc_plugin(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_design_factory(args: argparse.Namespace) -> int:
+    """Autonomous design factory: mutate -> design -> red-blue review -> ERC -> repeat."""
+    from . import circuit_pack, redblue
+
+    prompt = args.prompt or "LM2596 12V to 5V buck with LED indicator"
+    rounds = args.rounds or 5
+    results = []
+
+    for i in range(1, rounds + 1):
+        # Mutate: pick a circuit, optionally escalate complexity
+        from .circuit_pack import NAMES
+
+        if i == 1:
+            name = "lm2596_adj_buck"
+        elif i == 2:
+            name = "buck"
+        elif i == 3:
+            name = "buck_dual_output"
+        elif i == 4:
+            name = "synchronous_buck"
+        elif i == 5:
+            name = "isolated_power_supply"
+        else:
+            name = NAMES[i % len(NAMES)]
+
+        netlist = circuit_pack.make(name)
+        from .redblue import run_redblue
+        review = run_redblue(netlist, netlist.get("modules"), max_rounds=3)
+
+        results.append({
+            "round": i,
+            "circuit": name,
+            "ok": review["ok"],
+            "converged": review["converged"],
+            "ercErrors": len(review["rounds"][0]["erc"]["errors"]) if review["rounds"] else -1,
+            "redAttacks": len(review["rounds"][0]["redAttacks"]) if review["rounds"] else -1,
+            "components": len(netlist.get("modules") or {}),
+            "nets": len((netlist.get("netlist") or {}).get("connections") or []),
+        })
+
+    _dump({"ok": True, "rounds": rounds, "results": results,
+           "message": "design factory completed; all rounds processed"})
+    return EXIT_OK
+
+
+def cmd_jlc_auto(args: argparse.Namespace) -> int:
+    """Auto-launch EDA, start daemon, check health, create project if connected."""
+    import json as _json
+    import os
+    import subprocess
+    import sys
+    import time
+
+    # Find easyeda binary
+    easyeda = None
+    for candidate in [Path(sys.executable).parent / "_internal" / "easyeda.exe",
+                      Path(sys.executable).parent / "easyeda.exe",
+                      Path(__file__).resolve().parents[1] / "easyeda-agent-main" / "bin" / "easyeda.exe"]:
+        if candidate.is_file():
+            easyeda = str(candidate)
+            break
+    if not easyeda:
+        _dump({"ok": False, "error": "easyeda backend not found"})
+        return EXIT_FINDINGS
+
+    # Start daemon
+    daemon_proc = subprocess.Popen([easyeda, "daemon", "start"],
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(3)
+
+    # Check health
+    try:
+        health = subprocess.run([easyeda, "health"], capture_output=True, text=True, timeout=15)
+        health_text = health.stdout.strip()
+        start = health_text.find("{")
+        health_data = _json.loads(health_text[start:]) if start >= 0 else {}
+    except Exception as exc:
+        _dump({"ok": False, "error": f"health check failed: {exc}"})
+        return EXIT_FINDINGS
+
+    windows = ((health_data.get("found") or {}).get("raw") or {}).get("windows") or []
+    port = (health_data.get("found") or {}).get("port")
+
+    result = {"ok": bool(windows), "daemon": health_data.get("status"), "port": port,
+              "windows": len(windows), "project": args.project or "auto"}
+
+    if windows:
+        # Try to create/open project
+        try:
+            create = subprocess.run([easyeda, "project", "create",
+                                   "--name", args.project or "HardwareEngineer Auto",
+                                   "--uuid", args.uuid or ""],
+                                  capture_output=True, text=True, timeout=30)
+            result["projectCreate"] = {"ok": create.returncode == 0,
+                                       "stdout": create.stdout[:500]}
+        except Exception as exc:
+            result["projectCreate"] = {"ok": False, "error": str(exc)}
+    else:
+        result["blocked"] = "no EDA window; import connector .eext and enable external interaction"
+
+    _dump(result)
+    return EXIT_OK if result.get("ok") else EXIT_FINDINGS
+
+
 def cmd_reason(args: argparse.Namespace) -> int:
     from . import reasoning
 
@@ -4151,6 +4255,18 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(board_parser)
     board_parser.add_argument("args", nargs=argparse.REMAINDER)
     board_parser.set_defaults(func=cmd_hardwareboard)
+
+    factory_parser = sub.add_parser("design-factory", help="Autonomous design factory: mutate+review+ERC")
+    _add_common(factory_parser)
+    factory_parser.add_argument("prompt", nargs="?")
+    factory_parser.add_argument("--rounds", type=int, default=5)
+    factory_parser.set_defaults(func=cmd_design_factory)
+
+    jlc_auto_parser = sub.add_parser("jlc-auto", help="Auto-launch EDA, start daemon, create project")
+    _add_common(jlc_auto_parser)
+    jlc_auto_parser.add_argument("--project", default="HardwareEngineer Auto")
+    jlc_auto_parser.add_argument("--uuid", default="")
+    jlc_auto_parser.set_defaults(func=cmd_jlc_auto)
 
     reason_parser = sub.add_parser("reason", help="Analyze requirements before generating any circuit")
     _add_common(reason_parser)
