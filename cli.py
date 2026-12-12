@@ -2226,6 +2226,15 @@ def cmd_jlc_plugin(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_blind_box(args: argparse.Namespace) -> int:
+    from . import blind_box
+
+    seed = args.seed or 42
+    value = blind_box.blind_box(seed)
+    _dump(value)
+    return EXIT_OK
+
+
 def cmd_design_factory(args: argparse.Namespace) -> int:
     """Autonomous design factory: mutate -> design -> red-blue review -> ERC -> repeat."""
     from . import circuit_pack, redblue
@@ -4255,6 +4264,11 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(board_parser)
     board_parser.add_argument("args", nargs=argparse.REMAINDER)
     board_parser.set_defaults(func=cmd_hardwareboard)
+
+    bb_parser = sub.add_parser("blind-box", help="Random hardware blind box circuit generator")
+    _add_common(bb_parser)
+    bb_parser.add_argument("--seed", type=int, default=42)
+    bb_parser.set_defaults(func=cmd_blind_box)
 
     factory_parser = sub.add_parser("design-factory", help="Autonomous design factory: mutate+review+ERC")
     _add_common(factory_parser)
