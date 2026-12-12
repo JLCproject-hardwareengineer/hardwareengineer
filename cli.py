@@ -2226,6 +2226,14 @@ def cmd_jlc_plugin(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_reason(args: argparse.Namespace) -> int:
+    from . import reasoning
+
+    value = reasoning.reason(args.prompt, out=args.out)
+    _dump(value)
+    return EXIT_OK
+
+
 def cmd_orchestrate(args: argparse.Namespace) -> int:
     from . import orchestrator
     import json as _json
@@ -4143,6 +4151,12 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(board_parser)
     board_parser.add_argument("args", nargs=argparse.REMAINDER)
     board_parser.set_defaults(func=cmd_hardwareboard)
+
+    reason_parser = sub.add_parser("reason", help="Analyze requirements before generating any circuit")
+    _add_common(reason_parser)
+    reason_parser.add_argument("prompt")
+    reason_parser.add_argument("--out", default="build/reason")
+    reason_parser.set_defaults(func=cmd_reason)
 
     orch_parser = sub.add_parser("orchestrate", help="Multi-agent PCB DAG, locks and drawing review")
     _add_common(orch_parser)
