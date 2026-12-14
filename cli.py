@@ -2226,6 +2226,29 @@ def cmd_jlc_plugin(args: argparse.Namespace) -> int:
     return EXIT_OK if value.get("ok") else EXIT_FINDINGS
 
 
+def cmd_lcsc(args: argparse.Namespace) -> int:
+    from . import lcsc_db
+
+    if args.lcsc_command == "search":
+        value = lcsc_db.search(args.keyword or "", category=args.category or "", limit=args.limit)
+    elif args.lcsc_command == "get":
+        value = lcsc_db.get_by_code(args.code or "")
+    else:
+        value = lcsc_db.status()
+    _dump(value)
+    return EXIT_OK if value.get("ok") else EXIT_FINDINGS
+
+
+def cmd_evolve(args: argparse.Namespace) -> int:
+    from . import evolution
+
+    gens = args.generations or 20
+    result = evolution.evolve(evolution.init_population(10, seed=42),
+                               generations=gens, seed=42)
+    _dump(result)
+    return EXIT_OK
+
+
 def cmd_blind_box(args: argparse.Namespace) -> int:
     from . import blind_box
 
@@ -4264,6 +4287,26 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(board_parser)
     board_parser.add_argument("args", nargs=argparse.REMAINDER)
     board_parser.set_defaults(func=cmd_hardwareboard)
+
+    lcsc_parser = sub.add_parser("lcsc", help="Search LCSC component database")
+    _add_common(lcsc_parser)
+    lcsc_sub = lcsc_parser.add_subparsers(dest="lcsc_command", required=True)
+    lcsc_search = lcsc_sub.add_parser("search")
+    _add_common(lcsc_search)
+    lcsc_search.add_argument("keyword", nargs="?")
+    lcsc_search.add_argument("--category")
+    lcsc_search.add_argument("--limit", type=int, default=50)
+    lcsc_get = lcsc_sub.add_parser("get")
+    _add_common(lcsc_get)
+    lcsc_get.add_argument("code")
+    lcsc_status = lcsc_sub.add_parser("status")
+    _add_common(lcsc_status)
+    lcsc_parser.set_defaults(func=cmd_lcsc)
+
+    evo_parser = sub.add_parser("evolve", help="Evolutionary hardware agent optimization")
+    _add_common(evo_parser)
+    evo_parser.add_argument("--generations", type=int, default=20)
+    evo_parser.set_defaults(func=cmd_evolve)
 
     bb_parser = sub.add_parser("blind-box", help="Random hardware blind box circuit generator")
     _add_common(bb_parser)

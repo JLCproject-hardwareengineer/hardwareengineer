@@ -377,7 +377,7 @@ def select_engine(text: str, engine: str | None = None, llm: Any = None) -> tupl
     scored = sorted((( _score(text, item), item.id) for item in ENGINES.values()), reverse=True)
     best_score, best = scored[0]
     if best_score <= 0:
-        best = "analog.led"
+        raise ValueError("could not select a circuit engine from the request; specify --engine or clarify the topology")
     return best, {"method": "keywords", "engine": best, "scores": {key: value for value, key in scored[:5]}}
 
 
