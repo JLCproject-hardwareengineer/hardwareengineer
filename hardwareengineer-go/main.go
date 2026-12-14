@@ -51,6 +51,32 @@ func main() {
 		cmdPython(args)
 	case "typescript":
 		cmdTypeScript(args)
+	case "ts-algorithms":
+		cmdTSAlgorithms(args)
+	case "mcp":
+		runMCPServer()
+	case "dispatch":
+		cmdDispatch(args)
+	case "loop":
+		cmdLoop(args)
+	case "file":
+		cmdFile(args)
+	case "shell":
+		cmdShell(args)
+	case "git":
+		cmdGit(args)
+	case "web":
+		cmdWeb(args)
+	case "model":
+		cmdModel(args)
+	case "session":
+		cmdSession(args)
+	case "skill":
+		cmdSkill(args)
+	case "plugin":
+		cmdPlugin(args)
+	case "context":
+		cmdContext(args)
 	case "status":
 		cmdStatus(args)
 	case "list":
@@ -298,8 +324,8 @@ func cmdSynthesis(args []string) {
 		return
 	}
 
-	os.MkdirAll(*output, 0755)
-	outFile := filepath.Join(*output, filepath.Base(*input)+".json")
+	os.MkdirAll(*outDir, 0755)
+	outFile := filepath.Join(*outDir, filepath.Base(*input)+".json")
 
 	cmd := exec.Command(yosys, "-p", "read_verilog "+*input+"; synth; write_json "+outFile)
 	cmd.Stdout = os.Stdout
