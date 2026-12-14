@@ -1,0 +1,52 @@
+{
+  "ok": true,
+  "rounds": 5,
+  "results": [
+    {
+      "round": "1",
+      "circuit": "led",
+      "ok": true,
+      "converged": true,
+      "ercErrors": 0,
+      "components": 2,
+      "nets": 3
+    },
+    {
+      "round": "2",
+      "circuit": "divider",
+      "ok": true,
+      "converged": true,
+      "ercErrors": 0,
+      "components": 3,
+      "nets": 3
+    },
+    {
+      "round": "3",
+      "circuit": "ldo",
+      "ok": true,
+      "converged": true,
+      "ercErrors": 0,
+      "components": 3,
+      "nets": 3
+    },
+    {
+      "round": "4",
+      "circuit": "buck",
+      "ok": true,
+      "converged": true,
+      "ercErrors": 0,
+      "components": 7,
+      "nets": 5
+    },
+    {
+      "round": "5",
+      "circuit": "boost",
+      "ok": true,
+      "converged": true,
+      "ercErrors": 0,
+      "components": 7,
+      "nets": 5
+    }
+  ],
+  "message": "design factory completed"
+}
