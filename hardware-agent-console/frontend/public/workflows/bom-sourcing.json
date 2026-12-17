@@ -1,0 +1,125 @@
+{
+  "id": "wf_bom_sourcing_v1",
+  "scenario": "bom_sourcing",
+  "name": "BOM 配单",
+  "version": "1.1.0",
+  "description": "解析 BOM 位号与封装，检索库存价格并提取替代料，所有行人工确认后才允许继续下单。",
+  "defaultPrompt": "配 5 套 BOM，替代料必须标注差异，不允许自动替换缺料型号。",
+  "variables": {
+    "sets": 5,
+    "allow_substitute": false
+  },
+  "nodes": [
+    {
+      "id": "upload-bom",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "order": 1,
+        "title": "上传 BOM",
+        "subtitle": "Skyvern Block · xlsx / csv 解析",
+        "kind": "upload"
+      }
+    },
+    {
+      "id": "parse-bom",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 57
+      },
+      "data": {
+        "order": 2,
+        "title": "解析位号与封装",
+        "subtitle": "API / CLI · 归一化 MPN、数量与封装",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "query-stock",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 114
+      },
+      "data": {
+        "order": 3,
+        "title": "查询库存与价格",
+        "subtitle": "LCSC API · 库存、阶梯价、交期",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "extract-alternatives",
+      "type": "browser_use_atomic",
+      "position": {
+        "x": 0,
+        "y": 171
+      },
+      "data": {
+        "order": 4,
+        "title": "提取替代料",
+        "subtitle": "Browser Use Atomic · mpn, stock_qty, unit_price",
+        "kind": "extract"
+      }
+    },
+    {
+      "id": "approval-bom",
+      "type": "approval_gate",
+      "position": {
+        "x": 0,
+        "y": 228
+      },
+      "data": {
+        "order": 5,
+        "title": "审批门 · 配单确认",
+        "subtitle": "Approval Gate · 逐行接受 / 指定 / 跳过",
+        "kind": "gate"
+      }
+    },
+    {
+      "id": "stop-bom-page",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 285
+      },
+      "data": {
+        "order": 6,
+        "title": "生成配单快照",
+        "subtitle": "Skyvern Block · 人工确认后跳转嘉立创",
+        "kind": "handoff"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1-2",
+      "source": "upload-bom",
+      "target": "parse-bom"
+    },
+    {
+      "id": "e2-3",
+      "source": "parse-bom",
+      "target": "query-stock"
+    },
+    {
+      "id": "e3-4",
+      "source": "query-stock",
+      "target": "extract-alternatives"
+    },
+    {
+      "id": "e4-5",
+      "source": "extract-alternatives",
+      "target": "approval-bom"
+    },
+    {
+      "id": "e5-6",
+      "source": "approval-bom",
+      "target": "stop-bom-page"
+    }
+  ]
+}

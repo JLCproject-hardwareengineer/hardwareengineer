@@ -1,0 +1,106 @@
+{
+  "id": "wf_fa_market_v1",
+  "scenario": "fa_market",
+  "name": "FA 商城询价",
+  "version": "1.0.0",
+  "description": "在 FA 商城检索目标型号，提取交期与最小起订量，人工确认后再进入询价单。",
+  "defaultPrompt": "为 ESP32-S3-WROOM-1-N8 找 FA 商城可替代料，核对交期和 MOQ，不要自动询价。",
+  "variables": {
+    "target_mpn": "ESP32-S3-WROOM-1-N8",
+    "annual_qty": 5000
+  },
+  "nodes": [
+    {
+      "id": "input-fa-demand",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "order": 1,
+        "title": "输入 FA 需求",
+        "subtitle": "Skyvern Block · 目标型号、年用量、封装",
+        "kind": "upload"
+      }
+    },
+    {
+      "id": "search-fa",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 57
+      },
+      "data": {
+        "order": 2,
+        "title": "检索可替代料",
+        "subtitle": "API / CLI · 原厂型号与交期初筛",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "extract-fa-quote",
+      "type": "browser_use_atomic",
+      "position": {
+        "x": 0,
+        "y": 114
+      },
+      "data": {
+        "order": 3,
+        "title": "提取交期与 MOQ",
+        "subtitle": "Browser Use Atomic · mpn, lead_time, moq",
+        "kind": "extract"
+      }
+    },
+    {
+      "id": "approval-fa",
+      "type": "approval_gate",
+      "position": {
+        "x": 0,
+        "y": 171
+      },
+      "data": {
+        "order": 4,
+        "title": "审批门 · 询价确认",
+        "subtitle": "Approval Gate · 人工确认交期与替代关系",
+        "kind": "gate"
+      }
+    },
+    {
+      "id": "stop-fa-page",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 228
+      },
+      "data": {
+        "order": 5,
+        "title": "停在询价单页",
+        "subtitle": "Skyvern Block · 人工确认后提交询价",
+        "kind": "handoff"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1-2",
+      "source": "input-fa-demand",
+      "target": "search-fa"
+    },
+    {
+      "id": "e2-3",
+      "source": "search-fa",
+      "target": "extract-fa-quote"
+    },
+    {
+      "id": "e3-4",
+      "source": "extract-fa-quote",
+      "target": "approval-fa"
+    },
+    {
+      "id": "e4-5",
+      "source": "approval-fa",
+      "target": "stop-fa-page"
+    }
+  ]
+}

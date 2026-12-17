@@ -1,0 +1,126 @@
+{
+  "id": "wf_pcb_prototype_v1",
+  "scenario": "pcb_prototype",
+  "name": "PCB 打样下单",
+  "version": "1.2.0",
+  "description": "解析 Gerber 制造参数并对比打样期望，差异未人工确认前禁止提交订单。",
+  "defaultPrompt": "4 层板，80×50 mm，1.6 mm 板厚，绿色阻焊，先核对 Gerber 再下单。",
+  "variables": {
+    "quantity": 5,
+    "layers": 4,
+    "thickness": 1.6
+  },
+  "nodes": [
+    {
+      "id": "upload-design",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "order": 1,
+        "title": "上传设计文件",
+        "subtitle": "Skyvern Block · Gerber / 钻孔 / IPC 归档",
+        "kind": "upload"
+      }
+    },
+    {
+      "id": "parse-gerber",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 57
+      },
+      "data": {
+        "order": 2,
+        "title": "解析 Gerber 参数",
+        "subtitle": "local Gerber parser · 层数 / 尺寸 / 工艺",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "select-process",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 114
+      },
+      "data": {
+        "order": 3,
+        "title": "选择 PCB 工艺",
+        "subtitle": "Skyvern Block · 板材、板厚、铜厚、阻焊",
+        "kind": "browser"
+      }
+    },
+    {
+      "id": "dfm-check",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 171
+      },
+      "data": {
+        "order": 4,
+        "title": "DFM 规则核对",
+        "subtitle": "API / CLI · 线宽线距与制造能力比对",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "approval-pcb",
+      "type": "approval_gate",
+      "position": {
+        "x": 0,
+        "y": 228
+      },
+      "data": {
+        "order": 5,
+        "title": "审批门 · 打样下单",
+        "subtitle": "Approval Gate · 制造参数差异逐行确认",
+        "kind": "gate"
+      }
+    },
+    {
+      "id": "stop-pcb-page",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 285
+      },
+      "data": {
+        "order": 6,
+        "title": "停在订单确认页",
+        "subtitle": "Skyvern Block · 人工核对后跳转嘉立创",
+        "kind": "handoff"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1-2",
+      "source": "upload-design",
+      "target": "parse-gerber"
+    },
+    {
+      "id": "e2-3",
+      "source": "parse-gerber",
+      "target": "select-process"
+    },
+    {
+      "id": "e3-4",
+      "source": "select-process",
+      "target": "dfm-check"
+    },
+    {
+      "id": "e4-5",
+      "source": "dfm-check",
+      "target": "approval-pcb"
+    },
+    {
+      "id": "e5-6",
+      "source": "approval-pcb",
+      "target": "stop-pcb-page"
+    }
+  ]
+}

@@ -1,0 +1,145 @@
+{
+  "id": "wf_smt_assembly_v1",
+  "scenario": "smt_assembly",
+  "name": "SMT 贴片下单",
+  "version": "1.4.0",
+  "description": "上传 Gerber 与 BOM，自动提取物料匹配表，并停在费用确认页等待人工审批。",
+  "defaultPrompt": "按 5 片 PCBA 打样，BOM 里缺料的型号先标出来，不要自动替换。",
+  "variables": {
+    "quantity": 5,
+    "layers": 4,
+    "solder_mask": "green"
+  },
+  "nodes": [
+    {
+      "id": "upload-gerber",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "order": 1,
+        "title": "上传 Gerber",
+        "subtitle": "Skyvern Block · 归档制造文件",
+        "kind": "upload"
+      }
+    },
+    {
+      "id": "check-pcb",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 57
+      },
+      "data": {
+        "order": 2,
+        "title": "核对 PCB 参数",
+        "subtitle": "Gerber 解析值 vs 订单期望值",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "enter-smt",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 114
+      },
+      "data": {
+        "order": 3,
+        "title": "进入 SMT 下单",
+        "subtitle": "Skyvern Block · 选择贴片工艺与数量",
+        "kind": "browser"
+      }
+    },
+    {
+      "id": "upload-bom",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 171
+      },
+      "data": {
+        "order": 4,
+        "title": "上传 BOM + 坐标",
+        "subtitle": "Skyvern Block · 解析位号、封装与贴装坐标",
+        "kind": "upload"
+      }
+    },
+    {
+      "id": "extract-matches",
+      "type": "browser_use_atomic",
+      "position": {
+        "x": 0,
+        "y": 228
+      },
+      "data": {
+        "order": 5,
+        "title": "提取匹配表",
+        "subtitle": "Browser Use Atomic · mpn, package, unit_price",
+        "kind": "extract"
+      }
+    },
+    {
+      "id": "approval-fee",
+      "type": "approval_gate",
+      "position": {
+        "x": 0,
+        "y": 285
+      },
+      "data": {
+        "order": 6,
+        "title": "审批门 · 费用确认",
+        "subtitle": "Approval Gate · 人工确认费用快照后恢复",
+        "kind": "gate"
+      }
+    },
+    {
+      "id": "stop-fee-page",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 342
+      },
+      "data": {
+        "order": 7,
+        "title": "停在费用确认页",
+        "subtitle": "Skyvern Block · 人工核对后跳转嘉立创",
+        "kind": "handoff"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1-2",
+      "source": "upload-gerber",
+      "target": "check-pcb"
+    },
+    {
+      "id": "e2-3",
+      "source": "check-pcb",
+      "target": "enter-smt"
+    },
+    {
+      "id": "e3-4",
+      "source": "enter-smt",
+      "target": "upload-bom"
+    },
+    {
+      "id": "e4-5",
+      "source": "upload-bom",
+      "target": "extract-matches"
+    },
+    {
+      "id": "e5-6",
+      "source": "extract-matches",
+      "target": "approval-fee"
+    },
+    {
+      "id": "e6-7",
+      "source": "approval-fee",
+      "target": "stop-fee-page"
+    }
+  ]
+}

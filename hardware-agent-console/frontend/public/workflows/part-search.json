@@ -1,0 +1,107 @@
+{
+  "id": "wf_part_search_v1",
+  "scenario": "part_search",
+  "name": "器件搜索与规格书",
+  "version": "1.0.0",
+  "description": "按封装与电气规格检索器件，提取规格书关键参数，人工确认后生成规格摘要。",
+  "defaultPrompt": "找一颗 3.3V 输入、1A 输出、SOT-23-5 封装的 LDO，并提取规格书关键参数。",
+  "variables": {
+    "vin": 3.3,
+    "iout": 1.0,
+    "package": "SOT-23-5"
+  },
+  "nodes": [
+    {
+      "id": "input-spec",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "order": 1,
+        "title": "输入器件规格",
+        "subtitle": "Skyvern Block · 电压、电流、封装与温度等级",
+        "kind": "upload"
+      }
+    },
+    {
+      "id": "search-parts",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 57
+      },
+      "data": {
+        "order": 2,
+        "title": "参数化器件检索",
+        "subtitle": "LCSC API · 库存与关键参数过滤",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "extract-datasheet",
+      "type": "browser_use_atomic",
+      "position": {
+        "x": 0,
+        "y": 114
+      },
+      "data": {
+        "order": 3,
+        "title": "提取规格书",
+        "subtitle": "Browser Use Atomic · mpn, package, datasheet_url",
+        "kind": "extract"
+      }
+    },
+    {
+      "id": "approval-part",
+      "type": "approval_gate",
+      "position": {
+        "x": 0,
+        "y": 171
+      },
+      "data": {
+        "order": 4,
+        "title": "审批门 · 选型确认",
+        "subtitle": "Approval Gate · 人工核对规格书与替代关系",
+        "kind": "gate"
+      }
+    },
+    {
+      "id": "export-summary",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 228
+      },
+      "data": {
+        "order": 5,
+        "title": "生成规格摘要",
+        "subtitle": "Skyvern Block · 输出选型结论与规格书链接",
+        "kind": "handoff"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1-2",
+      "source": "input-spec",
+      "target": "search-parts"
+    },
+    {
+      "id": "e2-3",
+      "source": "search-parts",
+      "target": "extract-datasheet"
+    },
+    {
+      "id": "e3-4",
+      "source": "extract-datasheet",
+      "target": "approval-part"
+    },
+    {
+      "id": "e4-5",
+      "source": "approval-part",
+      "target": "export-summary"
+    }
+  ]
+}
