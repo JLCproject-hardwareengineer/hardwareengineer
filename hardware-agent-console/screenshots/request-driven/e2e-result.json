@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "shots": [
+    "01-initial-no-run-waiting-request.png",
+    "02-agent-config-form.png",
+    "03-agent-config-live-tested.png",
+    "04-pcb-step1-live-ai-awaiting-request.png",
+    "05-pcb-step2-suggestion-click.png",
+    "06-pcb-generation-mid-flow.png",
+    "07-pcb-generation-preview-gerber.png",
+    "08-pcb-step9-approval-gate.png",
+    "09-pcb-diffs-resolved.png",
+    "10-pcb-approval-dialog.png",
+    "11-pcb-approved-bom-confirmed.png",
+    "12-pcb-generation-final.png",
+    "13-smt-step3-params-checked.png",
+    "14-smt-step4-bom-match-table.png",
+    "15-smt-gate-approval.png",
+    "16-smt-generation-and-preview.png",
+    "17-smt-approved-done.png",
+    "18-agent-config-cleared-local.png",
+    "19-print-step1-local-engine-fallback.png",
+    "20-print-step4-stl-preview.png",
+    "21-print-step8-gate-with-model-diffs.png",
+    "22-print-generation-final.png",
+    "23-print-final-workspace.png",
+    "zz-failure.png"
+  ],
+  "consoleErrors": []
+}

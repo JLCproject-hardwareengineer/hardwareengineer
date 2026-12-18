@@ -50,17 +50,28 @@ function ResolutionButton({
  */
 export function GerberCheckTable() {
   const { snapshot, guards } = useHardwareGuards();
+  const scenario = useHardwareRunStore((state) => state.scenario);
   const gerberResolutions = useHardwareRunStore((state) => state.gerberResolutions);
   const setGerberResolution = useHardwareRunStore((state) => state.setGerberResolution);
   const setExternalHandoffOpen = useHardwareRunStore((state) => state.setExternalHandoffOpen);
   const isStarting = useHardwareRunStore((state) => state.isStarting);
+
+  const isModelCheck = scenario === "print_modeling";
+  const panelTitle = isModelCheck ? "3D 模型参数核对" : "Gerber 参数核对";
+  const panelEyebrow = isModelCheck ? "MODEL CHECK" : "GERBER CHECK";
+  const parsedColumn = isModelCheck ? "模型解析值" : "GERBER 解析";
 
   const fields = snapshot?.artifacts.gerber_check.fields ?? [];
   const submitEnabled = guards.hasSnapshot && guards.gerberSubmitEnabled && !isStarting;
 
   let disabledReason: string | undefined;
   if (!snapshot) {
-    disabledReason = "正在等待 Gerber 解析结果";
+    disabledReason = isModelCheck ? "尚未生成模型解析结果：请发送请求推进步骤" : "尚未生成 Gerber 解析结果：请发送请求推进步骤";
+  } else if (!guards.progressionComplete) {
+    disabledReason =
+      snapshot.next_action.type === "await_user_request"
+        ? `等待你的请求继续执行下一步（${guards.stepsCompleted}/${guards.stepsTotal}）`
+        : "前置步骤尚未全部完成，到达审批门后可提交订单";
   } else if (guards.unresolvedDiffCount > 0) {
     disabledReason = `尚有 ${guards.unresolvedDiffCount} 项差异未处理：${guards.unresolvedDiffLabels.join("、")}`;
   } else if (guards.abortCount > 0) {
@@ -70,17 +81,17 @@ export function GerberCheckTable() {
   }
 
   return (
-    <section className="panel" aria-label="Gerber 参数核对">
+    <section className="panel" aria-label={isModelCheck ? "3D 模型参数核对" : "Gerber 参数核对"}>
       <div className="panel-header">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-ink text-signal">
             <LayersIcon className="h-3.5 w-3.5" />
           </div>
           <span className="whitespace-nowrap text-[13px] font-semibold tracking-[-0.01em]">
-            Gerber 参数核对
+            {panelTitle}
           </span>
           <span className="eyebrow hidden whitespace-nowrap text-[8px] text-muted 2xl:inline">
-            GERBER CHECK
+            {panelEyebrow}
           </span>
         </div>
 
@@ -111,7 +122,7 @@ export function GerberCheckTable() {
         <div className="sticky top-0 z-10 grid grid-cols-[76px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-2 border-b border-line/70 bg-panel/95 px-3 py-[5px] backdrop-blur">
           <span className="eyebrow text-[7.5px] text-muted/90">参数</span>
           <span className="eyebrow text-[7.5px] text-muted/90">期望参数</span>
-          <span className="eyebrow text-[7.5px] text-muted/90">GERBER 解析</span>
+          <span className="eyebrow text-[7.5px] text-muted/90">{parsedColumn}</span>
         </div>
 
         {!snapshot &&
@@ -221,7 +232,16 @@ export function GerberCheckTable() {
         })}
 
         {!snapshot && (
-          <div className="px-3 py-2 text-[10px] text-muted">等待 Gerber 解析结果并核对制造参数…</div>
+          <div className="px-3 py-2 text-[10px] text-muted">
+            {isModelCheck ? "等待 3D 模型解析结果并核对打印参数…" : "等待 Gerber 解析结果并核对制造参数…"}
+          </div>
+        )}
+        {snapshot && fields.length === 0 && (
+          <div className="px-3 py-3 text-[10px] leading-[1.5] text-muted">
+            {isModelCheck
+              ? "模型参数解析结果尚未生成：请在左侧发送请求推进下一步。"
+              : "Gerber 参数解析结果尚未生成：请在左侧发送请求推进下一步。"}
+          </div>
         )}
       </div>
 

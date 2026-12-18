@@ -2,17 +2,17 @@
   "id": "wf_smt_assembly_v1",
   "scenario": "smt_assembly",
   "name": "SMT 贴片下单",
-  "version": "1.4.0",
-  "description": "上传 Gerber 与 BOM，自动提取物料匹配表，并停在费用确认页等待人工审批。",
-  "defaultPrompt": "按 5 片 PCBA 打样，BOM 里缺料的型号先标出来，不要自动替换。",
+  "version": "2.0.0",
+  "description": "SMT 贴片生成 Agent：解析 Gerber / BOM / 坐标，生成物料匹配表、贴片坐标与极性校验、贴片程序、钢网拼板与回流曲线，缺料与差异逐行人工确认后才允许继续。用户每发送一条请求只推进一步，Agent 不会自动继续。",
+  "defaultPrompt": "按 5 片 PCBA 打样生成 SMT 贴片方案：解析 Gerber/BOM/坐标，输出匹配表、贴片程序、钢网和回流焊曲线，缺料型号先标出来不要自动替换。",
   "variables": {
     "quantity": 5,
-    "layers": 4,
-    "solder_mask": "green"
+    "sides": 1,
+    "reflow": "无铅"
   },
   "nodes": [
     {
-      "id": "upload-gerber",
+      "id": "capture-smt-requirements",
       "type": "skyvern_block",
       "position": {
         "x": 0,
@@ -20,51 +20,37 @@
       },
       "data": {
         "order": 1,
-        "title": "上传 Gerber",
-        "subtitle": "Skyvern Block · 归档制造文件",
-        "kind": "upload"
+        "title": "解析 SMT 贴片需求",
+        "subtitle": "SMT Agent · 面别 / 数量 / 工艺要求",
+        "kind": "intake"
       }
     },
     {
-      "id": "check-pcb",
-      "type": "api_or_cli",
+      "id": "upload-files",
+      "type": "skyvern_block",
       "position": {
         "x": 0,
         "y": 57
       },
       "data": {
         "order": 2,
-        "title": "核对 PCB 参数",
-        "subtitle": "Gerber 解析值 vs 订单期望值",
-        "kind": "api"
+        "title": "上传 Gerber / BOM / 坐标",
+        "subtitle": "Skyvern Block · 文件上传与格式校验",
+        "kind": "browser"
       }
     },
     {
-      "id": "enter-smt",
-      "type": "skyvern_block",
+      "id": "check-pcb-params",
+      "type": "api_or_cli",
       "position": {
         "x": 0,
         "y": 114
       },
       "data": {
         "order": 3,
-        "title": "进入 SMT 下单",
-        "subtitle": "Skyvern Block · 选择贴片工艺与数量",
-        "kind": "browser"
-      }
-    },
-    {
-      "id": "upload-bom",
-      "type": "skyvern_block",
-      "position": {
-        "x": 0,
-        "y": 171
-      },
-      "data": {
-        "order": 4,
-        "title": "上传 BOM + 坐标",
-        "subtitle": "Skyvern Block · 解析位号、封装与贴装坐标",
-        "kind": "upload"
+        "title": "核对 PCB 与工艺参数",
+        "subtitle": "Gerber 参数差异逐项比对",
+        "kind": "api"
       }
     },
     {
@@ -72,40 +58,96 @@
       "type": "browser_use_atomic",
       "position": {
         "x": 0,
+        "y": 171
+      },
+      "data": {
+        "order": 4,
+        "title": "生成 BOM 物料匹配表",
+        "subtitle": "browser_use atomic · 匹配 / 替代 / 缺料",
+        "kind": "browser"
+      }
+    },
+    {
+      "id": "validate-centroid",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
         "y": 228
       },
       "data": {
         "order": 5,
-        "title": "提取匹配表",
-        "subtitle": "Browser Use Atomic · mpn, package, unit_price",
-        "kind": "extract"
+        "title": "生成贴片坐标与极性校验",
+        "subtitle": "坐标解析 · 极性 / 角度校验",
+        "kind": "api"
       }
     },
     {
-      "id": "approval-fee",
-      "type": "approval_gate",
+      "id": "generate-program",
+      "type": "api_or_cli",
       "position": {
         "x": 0,
         "y": 285
       },
       "data": {
         "order": 6,
-        "title": "审批门 · 费用确认",
-        "subtitle": "Approval Gate · 人工确认费用快照后恢复",
-        "kind": "gate"
+        "title": "生成 SMT 贴片程序",
+        "subtitle": "贴片机程序 · 飞达与吸嘴配置",
+        "kind": "api"
       }
     },
     {
-      "id": "stop-fee-page",
-      "type": "skyvern_block",
+      "id": "generate-stencil",
+      "type": "api_or_cli",
       "position": {
         "x": 0,
         "y": 342
       },
       "data": {
         "order": 7,
+        "title": "生成钢网与拼板方案",
+        "subtitle": "钢网开口 / 拼板与工艺边",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "generate-reflow-quote",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 399
+      },
+      "data": {
+        "order": 8,
+        "title": "生成回流曲线与费用快照",
+        "subtitle": "回流焊温区曲线与费用估算",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "approval-smt",
+      "type": "approval_gate",
+      "position": {
+        "x": 0,
+        "y": 456
+      },
+      "data": {
+        "order": 9,
+        "title": "审批门 · 费用确认",
+        "subtitle": "Approval Gate · 费用与匹配表逐行确认",
+        "kind": "gate"
+      }
+    },
+    {
+      "id": "stop-smt-page",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 513
+      },
+      "data": {
+        "order": 10,
         "title": "停在费用确认页",
-        "subtitle": "Skyvern Block · 人工核对后跳转嘉立创",
+        "subtitle": "Skyvern Block · 人工确认费用后跳转",
         "kind": "handoff"
       }
     }
@@ -113,33 +155,48 @@
   "edges": [
     {
       "id": "e1-2",
-      "source": "upload-gerber",
-      "target": "check-pcb"
+      "source": "capture-smt-requirements",
+      "target": "upload-files"
     },
     {
       "id": "e2-3",
-      "source": "check-pcb",
-      "target": "enter-smt"
+      "source": "upload-files",
+      "target": "check-pcb-params"
     },
     {
       "id": "e3-4",
-      "source": "enter-smt",
-      "target": "upload-bom"
-    },
-    {
-      "id": "e4-5",
-      "source": "upload-bom",
+      "source": "check-pcb-params",
       "target": "extract-matches"
     },
     {
-      "id": "e5-6",
+      "id": "e4-5",
       "source": "extract-matches",
-      "target": "approval-fee"
+      "target": "validate-centroid"
+    },
+    {
+      "id": "e5-6",
+      "source": "validate-centroid",
+      "target": "generate-program"
     },
     {
       "id": "e6-7",
-      "source": "approval-fee",
-      "target": "stop-fee-page"
+      "source": "generate-program",
+      "target": "generate-stencil"
+    },
+    {
+      "id": "e7-8",
+      "source": "generate-stencil",
+      "target": "generate-reflow-quote"
+    },
+    {
+      "id": "e8-9",
+      "source": "generate-reflow-quote",
+      "target": "approval-smt"
+    },
+    {
+      "id": "e9-10",
+      "source": "approval-smt",
+      "target": "stop-smt-page"
     }
   ]
 }

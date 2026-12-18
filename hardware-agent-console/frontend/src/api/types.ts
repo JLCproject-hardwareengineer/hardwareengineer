@@ -5,11 +5,14 @@ export type ScenarioId =
   | "smt_assembly"
   | "bom_sourcing"
   | "fa_market"
-  | "part_search";
+  | "part_search"
+  | "print_modeling";
 
 export type ResumeDecision = "approve" | "reject" | "takeover" | "abort";
 
 export type MatchStatus = "exact" | "partial" | "none";
+
+export type AgentSource = "live_ai" | "local_engine";
 
 export type HardwareNodeType =
   | "skyvern_block"
@@ -98,14 +101,55 @@ export interface OrderSnapshot {
   target_url: string;
 }
 
+export interface SectionItem {
+  label: string;
+  value: string;
+  detail?: string | null;
+}
+
+export interface GenerationTable {
+  title: string;
+  columns: string[];
+  rows: string[][];
+}
+
+export interface GenerationSection {
+  key: string;
+  title: string;
+  summary: string;
+  items: SectionItem[];
+  table: GenerationTable | null;
+}
+
+export interface GenerationArtifact {
+  kind: "pcb" | "smt" | "model3d" | "bom" | "fa" | "part";
+  title: string;
+  subtitle: string;
+  generated_at: string;
+  completed_steps: number;
+  total_steps: number;
+  sections: GenerationSection[];
+}
+
+export interface GeneratedFile {
+  name: string;
+  kind: string;
+  description: string;
+  step_order: number;
+  media_type: string;
+  size_bytes: number;
+}
+
 export interface HardwareArtifacts {
   gerber_check: GerberCheckArtifact;
   bom_matches: BomMatchRow[];
   order_snapshot: OrderSnapshot;
+  generation?: GenerationArtifact | null;
+  outputs?: GeneratedFile[];
 }
 
 export interface NextAction {
-  type: "approval" | "manual_takeover" | "external_handoff";
+  type: "approval" | "manual_takeover" | "external_handoff" | "await_user_request";
   label: string;
   description?: string | null;
   gate_id?: string | null;
@@ -131,6 +175,90 @@ export interface ActiveAtomic {
   source: string;
 }
 
+/** How far the user-driven agent has advanced through the pre-gate steps. */
+export interface RunProgress {
+  completed: number;
+  total: number;
+  step_title?: string | null;
+  awaiting_step?: string | null;
+}
+
+export interface StageReport {
+  step_id: string;
+  order: number;
+  title: string;
+  engine: string;
+  status: "done" | "pending";
+  request?: string | null;
+  summary?: string | null;
+  reply?: string | null;
+  highlights: string[];
+  risks: string[];
+  source?: AgentSource | null;
+  at?: string | null;
+}
+
+export interface AgentTurn {
+  turn_id: string;
+  reply: string;
+  summary: string;
+  highlights: string[];
+  risks: string[];
+  suggestions: string[];
+  source: AgentSource;
+  provider: string;
+  model?: string | null;
+  latency_ms: number;
+  step_id?: string | null;
+  step_order?: number | null;
+  step_title?: string | null;
+  user_message: string;
+  tokens?: number | null;
+  error?: string | null;
+  at: string;
+}
+
+export interface AgentInfo {
+  configured: boolean;
+  mode: "live" | "local";
+  provider: string;
+  base_url: string;
+  model: string;
+  turns: number;
+  last_turn: AgentTurn | null;
+  history: AgentTurn[];
+}
+
+export interface AgentConfigPublic {
+  configured: boolean;
+  mode: "live" | "local";
+  provider: string;
+  base_url: string;
+  model: string;
+  api_key_hint: string;
+  env_file: string;
+  json_mode: boolean;
+}
+
+export interface AgentConfigUpdate {
+  base_url?: string;
+  model?: string;
+  api_key?: string;
+  provider?: string;
+  json_mode?: boolean;
+  clear_key?: boolean;
+}
+
+export interface AgentTestResult {
+  ok: boolean;
+  mode?: string;
+  model?: string;
+  provider?: string;
+  latency_ms?: number;
+  sample?: string;
+  detail?: string;
+}
+
 export interface RunEvent {
   run_id: string;
   revision: number;
@@ -146,6 +274,11 @@ export interface RunEvent {
   active_atomic: ActiveAtomic;
   vnc_url: string | null;
   created_at: string;
+  progress?: RunProgress | null;
+  stage_label?: string | null;
+  agent: AgentInfo;
+  stage_reports: StageReport[];
+  suggestions: string[];
 }
 
 export interface RunFileRef {

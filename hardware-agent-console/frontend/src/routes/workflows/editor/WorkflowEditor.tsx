@@ -1,8 +1,10 @@
 import { useHardwareEventStream } from "@/api/sse";
 import { useHardwareRunStore } from "@/store/HardwareRunStore";
 import { Workspace } from "./Workspace";
+import { AgentConfigDialog } from "./panels/AgentConfigDialog";
 import { ApprovalGateDialog } from "./panels/ApprovalGateDialog";
 import { ExternalHandoffDialog } from "./panels/ExternalHandoffDialog";
+import { GenerationDialog } from "./panels/GenerationDialog";
 
 /**
  * Hardware workflow editor entry. Mirrors Skyvern's WorkflowEditor/Workspace
@@ -17,6 +19,8 @@ export function WorkflowEditor() {
       <Workspace />
       <ApprovalGateDialog />
       <ExternalHandoffDialog />
+      <AgentConfigDialog />
+      <GenerationDialog />
     </>
   );
 }

@@ -2,9 +2,9 @@
   "id": "wf_pcb_prototype_v1",
   "scenario": "pcb_prototype",
   "name": "PCB 打样下单",
-  "version": "1.2.0",
-  "description": "解析 Gerber 制造参数并对比打样期望，差异未人工确认前禁止提交订单。",
-  "defaultPrompt": "4 层板，80×50 mm，1.6 mm 板厚，绿色阻焊，先核对 Gerber 再下单。",
+  "version": "3.0.0",
+  "description": "PCB 生成 Agent：从需求生成网表、封装 BOM、版图、布线与 Gerber，解析制造参数并与期望逐行比对，差异未人工确认前禁止提交订单。用户每发送一条请求只推进一步，Agent 不会自动继续。",
+  "defaultPrompt": "设计一块 4 层 STM32+ESP32 开发板，80×50 mm、1.6 mm 板厚、沉金工艺、5 片打样；生成原理图网表、版图、DRC 并导出 Gerber。",
   "variables": {
     "quantity": 5,
     "layers": 4,
@@ -12,7 +12,7 @@
   },
   "nodes": [
     {
-      "id": "upload-design",
+      "id": "capture-requirements",
       "type": "skyvern_block",
       "position": {
         "x": 0,
@@ -20,13 +20,13 @@
       },
       "data": {
         "order": 1,
-        "title": "上传设计文件",
-        "subtitle": "Skyvern Block · Gerber / 钻孔 / IPC 归档",
-        "kind": "upload"
+        "title": "解析 PCB 需求",
+        "subtitle": "PCB Agent · 层数 / 尺寸 / 器件与封装约束",
+        "kind": "intake"
       }
     },
     {
-      "id": "parse-gerber",
+      "id": "generate-schematic",
       "type": "api_or_cli",
       "position": {
         "x": 0,
@@ -34,8 +34,92 @@
       },
       "data": {
         "order": 2,
+        "title": "生成原理图与网表",
+        "subtitle": "KiCad 原理图 → 网表 · ERC 检查",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "generate-footprints-bom",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 114
+      },
+      "data": {
+        "order": 3,
+        "title": "生成封装与 BOM",
+        "subtitle": "封装映射 · 物料清单与替代料差异",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "generate-layout",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 171
+      },
+      "data": {
+        "order": 4,
+        "title": "生成 PCB 版图",
+        "subtitle": "PCB Agent · 自动布局与器件摆放",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "route-impedance",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 228
+      },
+      "data": {
+        "order": 5,
+        "title": "布线布铜与阻抗控制",
+        "subtitle": "差分 / 阻抗 / 铺铜与载流校核",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "run-drc-dfm",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 285
+      },
+      "data": {
+        "order": 6,
+        "title": "运行 DRC / DFM 检查",
+        "subtitle": "设计规则与可制造性检查",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "export-gerber",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 342
+      },
+      "data": {
+        "order": 7,
+        "title": "导出 Gerber + 钻孔",
+        "subtitle": "CLI · Gerber X2 / Excellon / IPC-356",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "parse-gerber",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 399
+      },
+      "data": {
+        "order": 8,
         "title": "解析 Gerber 参数",
-        "subtitle": "local Gerber parser · 层数 / 尺寸 / 工艺",
+        "subtitle": "local Gerber parser · 层数 / 尺寸 / 板厚 / 铜厚",
         "kind": "api"
       }
     },
@@ -44,27 +128,13 @@
       "type": "skyvern_block",
       "position": {
         "x": 0,
-        "y": 114
+        "y": 456
       },
       "data": {
-        "order": 3,
-        "title": "选择 PCB 工艺",
-        "subtitle": "Skyvern Block · 板材、板厚、铜厚、阻焊",
+        "order": 9,
+        "title": "选择打样工艺",
+        "subtitle": "Skyvern Block · 板材、铜厚、阻焊与 DFM",
         "kind": "browser"
-      }
-    },
-    {
-      "id": "dfm-check",
-      "type": "api_or_cli",
-      "position": {
-        "x": 0,
-        "y": 171
-      },
-      "data": {
-        "order": 4,
-        "title": "DFM 规则核对",
-        "subtitle": "API / CLI · 线宽线距与制造能力比对",
-        "kind": "api"
       }
     },
     {
@@ -72,10 +142,10 @@
       "type": "approval_gate",
       "position": {
         "x": 0,
-        "y": 228
+        "y": 513
       },
       "data": {
-        "order": 5,
+        "order": 10,
         "title": "审批门 · 打样下单",
         "subtitle": "Approval Gate · 制造参数差异逐行确认",
         "kind": "gate"
@@ -86,10 +156,10 @@
       "type": "skyvern_block",
       "position": {
         "x": 0,
-        "y": 285
+        "y": 570
       },
       "data": {
-        "order": 6,
+        "order": 11,
         "title": "停在订单确认页",
         "subtitle": "Skyvern Block · 人工核对后跳转嘉立创",
         "kind": "handoff"
@@ -99,26 +169,51 @@
   "edges": [
     {
       "id": "e1-2",
-      "source": "upload-design",
-      "target": "parse-gerber"
+      "source": "capture-requirements",
+      "target": "generate-schematic"
     },
     {
       "id": "e2-3",
+      "source": "generate-schematic",
+      "target": "generate-footprints-bom"
+    },
+    {
+      "id": "e3-4",
+      "source": "generate-footprints-bom",
+      "target": "generate-layout"
+    },
+    {
+      "id": "e4-5",
+      "source": "generate-layout",
+      "target": "route-impedance"
+    },
+    {
+      "id": "e5-6",
+      "source": "route-impedance",
+      "target": "run-drc-dfm"
+    },
+    {
+      "id": "e6-7",
+      "source": "run-drc-dfm",
+      "target": "export-gerber"
+    },
+    {
+      "id": "e7-8",
+      "source": "export-gerber",
+      "target": "parse-gerber"
+    },
+    {
+      "id": "e8-9",
       "source": "parse-gerber",
       "target": "select-process"
     },
     {
-      "id": "e3-4",
+      "id": "e9-10",
       "source": "select-process",
-      "target": "dfm-check"
-    },
-    {
-      "id": "e4-5",
-      "source": "dfm-check",
       "target": "approval-pcb"
     },
     {
-      "id": "e5-6",
+      "id": "e10-11",
       "source": "approval-pcb",
       "target": "stop-pcb-page"
     }

@@ -31,6 +31,9 @@ function ConsoleHeader() {
   const runId = useHardwareRunStore((state) => state.runId);
   const workflowName = useHardwareRunStore((state) => state.workflowName);
   const streamState = useHardwareRunStore((state) => state.streamState);
+  const agentConfig = useHardwareRunStore((state) => state.agentConfig);
+  const setAgentConfigOpen = useHardwareRunStore((state) => state.setAgentConfigOpen);
+  const agentLive = agentConfig?.mode === "live";
 
   const live = streamState === "connected";
   const streamLabel =
@@ -99,8 +102,33 @@ function ConsoleHeader() {
           {streamLabel}
         </div>
 
+        <button
+          type="button"
+          data-testid="header-agent-mode"
+          data-agent-mode={agentConfig?.mode ?? "local"}
+          title="AI Agent API 接入配置（OpenAI 兼容 Chat Completions）"
+          onClick={() => setAgentConfigOpen(true)}
+          className={
+            agentLive
+              ? "inline-flex h-7 items-center gap-1.5 rounded-lg border border-[#B9DACB] bg-[#E8F4EE] px-2.5 text-[10px] font-medium text-[#0A5A43] transition hover:border-accent"
+              : "inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-white/75 px-2.5 text-[10px] font-medium text-ink-soft transition hover:border-[#BDB6A7]"
+          }
+        >
+          <span
+            className={
+              agentLive
+                ? "h-1.5 w-1.5 rounded-full bg-accent"
+                : "h-1.5 w-1.5 rounded-full bg-[#D97706]"
+            }
+          />
+          <span className="font-mono text-[8.5px] font-semibold tracking-[0.04em] text-muted">
+            AI AGENT
+          </span>
+          {agentLive ? (agentConfig?.model ?? "LIVE") : "LOCAL"}
+        </button>
+
         <div className="hidden h-7 items-center rounded-lg border border-line bg-white/75 px-2.5 font-mono text-[9px] font-medium text-muted sm:inline-flex">
-          v1.0
+          v2.0
         </div>
 
         <div

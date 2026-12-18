@@ -2,6 +2,7 @@ import {
   ArrowRightIcon,
   ChatBubbleIcon,
   Cross2Icon,
+  ExclamationTriangleIcon,
   PlusIcon,
   ReloadIcon,
 } from "@radix-ui/react-icons";
@@ -45,15 +46,24 @@ function fileKindFromName(name: string): string {
 
 export function TaskChat() {
   const scenario = useHardwareRunStore((state) => state.scenario);
+  const runId = useHardwareRunStore((state) => state.runId);
+  const status = useHardwareRunStore((state) => state.status);
+  const gate = useHardwareRunStore((state) => state.gate);
+  const progress = useHardwareRunStore((state) => state.progress);
+  const suggestions = useHardwareRunStore((state) => state.suggestions);
   const messages = useHardwareRunStore((state) => state.messages);
   const streamState = useHardwareRunStore((state) => state.streamState);
   const isStarting = useHardwareRunStore((state) => state.isStarting);
+  const isStepping = useHardwareRunStore((state) => state.isStepping);
   const isResuming = useHardwareRunStore((state) => state.isResuming);
   const error = useHardwareRunStore((state) => state.error);
-  const bootstrap = useHardwareRunStore((state) => state.bootstrap);
+  const agentConfig = useHardwareRunStore((state) => state.agentConfig);
+  const loadAgentConfig = useHardwareRunStore((state) => state.loadAgentConfig);
   const selectScenario = useHardwareRunStore((state) => state.selectScenario);
-  const startRun = useHardwareRunStore((state) => state.startRun);
+  const sendUserRequest = useHardwareRunStore((state) => state.sendUserRequest);
+  const resetRun = useHardwareRunStore((state) => state.resetRun);
   const clearError = useHardwareRunStore((state) => state.clearError);
+  const setAgentConfigOpen = useHardwareRunStore((state) => state.setAgentConfigOpen);
 
   const { data: preset } = useWorkflowPresetQuery(scenario);
 
@@ -63,23 +73,48 @@ export function TaskChat() {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    void bootstrap();
-  }, [bootstrap]);
+    void loadAgentConfig();
+  }, [loadAgentConfig]);
 
   useEffect(() => {
     const node = scrollRef.current;
     if (node) {
       node.scrollTop = node.scrollHeight;
     }
-  }, [messages.length, isStarting, error]);
+  }, [messages.length, isStarting, isStepping, error, suggestions.length]);
 
   const streamMeta = STREAM_META[streamState];
-  const busy = isStarting || isResuming;
+  const busy = isStarting || isStepping || isResuming;
+  const agentLive = agentConfig?.mode === "live";
+  const awaitingStep = progress?.awaiting_step ?? null;
 
   const activeHint = useMemo(() => {
     const selected = SCENARIOS.find((item) => item.id === scenario);
     return selected?.selectorHint ?? "";
   }, [scenario]);
+
+  const phaseLabel = useMemo(() => {
+    if (!runId) {
+      return "尚未开始 · 发送第一条请求后执行第 1 步";
+    }
+    if (status === "blocked") {
+      return "运行阻塞 · 请在画布中请求人工接管";
+    }
+    if (status === "done") {
+      return "流程已完成 · 打开嘉立创页面人工确认";
+    }
+    if (gate) {
+      return `审批门待确认 · ${gate.title}`;
+    }
+    const done = progress?.completed ?? 0;
+    const total = progress?.total ?? 0;
+    if (awaitingStep) {
+      return `等待你的请求 · 下一步「${awaitingStep}」（${done}/${total}）`;
+    }
+    return `等待你的请求（${done}/${total}）`;
+  }, [runId, status, gate, progress, awaitingStep]);
+
+  const canSendSuggestion = Boolean(runId) && !gate && status !== "blocked" && status !== "done";
 
   async function handleSend() {
     if (busy) {
@@ -89,11 +124,11 @@ export function TaskChat() {
     if (!prompt && attachedFiles.length === 0) {
       return;
     }
-    const finalPrompt = prompt || `请处理附件并运行「${preset?.name ?? "当前"}」模板。`;
+    const finalPrompt = prompt || `请处理附件并执行「${preset?.name ?? "当前"}」的下一步。`;
     const files = attachedFiles;
     setDraft("");
     setAttachedFiles([]);
-    await startRun({ prompt: finalPrompt, files });
+    await sendUserRequest({ prompt: finalPrompt, files });
   }
 
   function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -119,6 +154,14 @@ export function TaskChat() {
     event.target.value = "";
   }
 
+  async function handleSuggestion(text: string) {
+    if (busy || !canSendSuggestion) {
+      return;
+    }
+    await sendUserRequest({ prompt: text, files: attachedFiles });
+    setAttachedFiles([]);
+  }
+
   return (
     <aside className="panel" aria-label="任务对话">
       <div className="flex h-[42px] shrink-0 items-center justify-between gap-2 border-b border-line/80 px-3.5">
@@ -129,21 +172,82 @@ export function TaskChat() {
           <span className="text-[13px] font-semibold tracking-[-0.01em]">任务对话</span>
           <span className="eyebrow text-[8px] text-muted">TASK CHAT</span>
         </div>
-        <span
-          data-testid="stream-indicator"
-          data-state={streamState}
-          className={cn("inline-flex items-center gap-1.5 text-[9.5px] font-medium", streamMeta.text)}
+        <div className="flex items-center gap-1.5">
+          <span
+            data-testid="stream-indicator"
+            data-state={streamState}
+            title="FastAPI SSE · /api/hardware/events"
+            className={cn("inline-flex items-center gap-1.5 text-[9.5px] font-medium", streamMeta.text)}
+          >
+            <span className={cn("h-1.5 w-1.5 rounded-full", streamMeta.dot)} />
+            {streamMeta.label}
+          </span>
+        </div>
+      </div>
+
+      {/* AI Agent API status */}
+      <div className="shrink-0 border-b border-line/60 px-3 py-2">
+        <button
+          type="button"
+          data-testid="agent-config-open"
+          data-agent-mode={agentConfig?.mode ?? "local"}
+          onClick={() => setAgentConfigOpen(true)}
+          className={cn(
+            "flex w-full items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition",
+            agentLive
+              ? "border-[#B9DACB] bg-[#F1F8F4] hover:border-accent"
+              : "border-line bg-white/70 hover:border-[#BDB6A7] hover:bg-white",
+          )}
         >
-          <span className={cn("h-1.5 w-1.5 rounded-full", streamMeta.dot)} />
-          {streamMeta.label}
-        </span>
+          <span
+            className={cn(
+              "h-2 w-2 shrink-0 rounded-full",
+              agentLive ? "bg-accent" : "bg-[#D97706]",
+            )}
+          />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5">
+              <span className="eyebrow text-[8px] text-muted">AI AGENT API</span>
+              <span
+                className={cn(
+                  "rounded px-1 py-[1px] font-mono text-[8px] font-semibold",
+                  agentLive ? "bg-[#DCEFE5] text-[#0A5A43]" : "bg-[#FEF0D5] text-[#8E4F0A]",
+                )}
+              >
+                {agentLive ? "LIVE" : "LOCAL FALLBACK"}
+              </span>
+            </span>
+            <span className="mt-[2px] block truncate font-mono text-[9.5px] text-ink-soft">
+              {agentLive
+                ? `${agentConfig?.provider ?? "openai"} · ${agentConfig?.model ?? ""}`
+                : "未配置 API Key · 使用本地工程引擎"}
+            </span>
+          </span>
+          <span className="shrink-0 text-[9px] font-medium text-accent-dark">配置 ›</span>
+        </button>
       </div>
 
       {/* Scenario template selector */}
       <div className="shrink-0 border-b border-line/70 px-3 pb-2.5 pt-2.5">
         <div className="mb-1.5 flex items-center justify-between">
           <span className="eyebrow text-[8px] text-muted">场景模板 · SCENARIO</span>
-          <span className="font-mono text-[8.5px] text-muted">05 PRESETS</span>
+          <div className="flex items-center gap-1.5">
+            {runId && (
+              <button
+                type="button"
+                data-testid="new-run"
+                disabled={busy}
+                title="放弃当前运行并以新的请求重新开始"
+                onClick={() => resetRun()}
+                className="rounded border border-line bg-white px-1.5 py-[1px] text-[8.5px] font-medium text-ink-soft transition hover:border-[#BDB6A7] hover:text-ink disabled:opacity-50"
+              >
+                新建运行
+              </button>
+            )}
+            <span className="font-mono text-[8.5px] text-muted">
+              {String(SCENARIOS.length).padStart(2, "0")} PRESETS
+            </span>
+          </div>
         </div>
         <div role="radiogroup" aria-label="场景模板" className="grid grid-cols-2 gap-1.5">
           {SCENARIOS.map((item) => {
@@ -155,13 +259,12 @@ export function TaskChat() {
                 role="radio"
                 aria-checked={selected}
                 title={item.selectorHint}
-                disabled={isStarting}
+                disabled={busy}
                 data-testid={`scenario-${item.id}`}
-                onClick={() => void selectScenario(item.id)}
+                onClick={() => selectScenario(item.id)}
                 className={cn(
                   "group flex h-[27px] items-center gap-1.5 rounded-lg border px-2 text-left text-[11px] font-medium transition-all duration-150",
                   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-60",
-                  item.id === "part_search" && "col-span-2",
                   selected
                     ? "border-ink bg-ink text-white shadow-sm"
                     : "border-line bg-white/60 text-ink-soft hover:border-[#BDB6A7] hover:bg-white hover:text-ink",
@@ -189,15 +292,35 @@ export function TaskChat() {
         </div>
       </div>
 
+      {/* Phase strip */}
+      <div
+        data-testid="phase-strip"
+        data-phase={gate ? "gate" : (status ?? "idle")}
+        className={cn(
+          "flex shrink-0 items-center gap-1.5 border-b border-line/60 px-3 py-1.5 text-[9.5px] font-medium",
+          gate
+            ? "bg-[#FFF8EA] text-[#8E4F0A]"
+            : status === "blocked"
+              ? "bg-[#FFF4F1] text-[#A53322]"
+              : status === "done"
+                ? "bg-[#F1F8F4] text-[#0A5A43]"
+                : "bg-white/50 text-muted",
+        )}
+      >
+        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-70" />
+        <span className="truncate">{phaseLabel}</span>
+      </div>
+
       {/* Conversation stream */}
       <div
         ref={scrollRef}
         data-testid="chat-messages"
         className="scroll-slim min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-3"
       >
-        {messages.length === 0 && !isStarting && (
+        {messages.length === 0 && !busy && (
           <div className="rounded-xl border border-dashed border-line bg-white/50 px-3 py-3 text-[11px] leading-relaxed text-muted">
-            选择上方的场景模板，描述你的硬件任务。Skyvern 会把流程推进到人工审批门，不会自动下单。
+            选择上方的场景模板并输入你的请求。每发送一条请求，AI Agent 只推进一步：
+            {preset?.name ?? "当前模板"} 全部前置步骤完成后会停在审批门，等待人工确认，不会自动继续或下单。
           </div>
         )}
 
@@ -214,7 +337,13 @@ export function TaskChat() {
           }
           const tone = message.tone ?? "default";
           return (
-            <div key={message.id} data-testid="chat-message-assistant" data-tone={tone} className="flex items-start gap-2">
+            <div
+              key={message.id}
+              data-testid="chat-message-assistant"
+              data-tone={tone}
+              data-source={message.source ?? "system"}
+              className="flex items-start gap-2"
+            >
               <div
                 className={cn(
                   "mt-[1px] flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-[7px] text-[9px] font-bold shadow-sm",
@@ -222,7 +351,7 @@ export function TaskChat() {
                 )}
                 aria-hidden="true"
               >
-                S
+                AI
               </div>
               <div className="min-w-0 flex-1">
                 <div
@@ -231,7 +360,36 @@ export function TaskChat() {
                     TONE_BUBBLE[tone],
                   )}
                 >
-                  {message.body}
+                  <div className="whitespace-pre-wrap break-words">{message.body}</div>
+
+                  {message.highlights && message.highlights.length > 0 && (
+                    <ul className="mt-1.5 space-y-[3px] border-t border-current/10 pt-1.5">
+                      {message.highlights.map((item, index) => (
+                        <li key={`h-${index}`} className="flex items-start gap-1 text-[10.5px] leading-[1.5]">
+                          <span className="mt-[5px] h-1 w-1 shrink-0 rounded-full bg-accent" />
+                          <span className="min-w-0 break-words">{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  {message.risks && message.risks.length > 0 && (
+                    <ul
+                      data-testid="chat-risks"
+                      className="mt-1.5 space-y-[3px] rounded-lg border border-[#F0D8AE] bg-[#FFFDF6] px-2 py-1.5"
+                    >
+                      {message.risks.map((item, index) => (
+                        <li
+                          key={`r-${index}`}
+                          className="flex items-start gap-1 text-[10px] leading-[1.5] text-[#7A4B10]"
+                        >
+                          <ExclamationTriangleIcon className="mt-[2px] h-2.5 w-2.5 shrink-0" />
+                          <span className="min-w-0 break-words">{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
                   {message.meta && message.meta.length > 0 && (
                     <div className="mt-1.5 flex flex-wrap gap-1">
                       {message.meta.map((tag) => (
@@ -245,22 +403,24 @@ export function TaskChat() {
                     </div>
                   )}
                 </div>
-                <div className="mt-1 pl-1 font-mono text-[8.5px] text-muted/80">Skyvern · {message.time}</div>
+                <div className="mt-1 pl-1 font-mono text-[8.5px] text-muted/80">
+                  {message.source === "live_ai" ? "AI Agent API" : "Hardware Agent"} · {message.time}
+                </div>
               </div>
             </div>
           );
         })}
 
-        {isStarting && (
+        {(isStarting || isStepping) && (
           <div className="flex items-center gap-2 text-[10.5px] text-muted" data-testid="chat-typing">
             <span className="flex h-[22px] w-[22px] items-center justify-center rounded-[7px] bg-ink text-[9px] font-bold text-signal">
-              S
+              AI
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white px-2.5 py-1.5">
               <span className="h-1 w-1 animate-soft-pulse rounded-full bg-accent" />
               <span className="h-1 w-1 animate-soft-pulse rounded-full bg-accent [animation-delay:160ms]" />
               <span className="h-1 w-1 animate-soft-pulse rounded-full bg-accent [animation-delay:320ms]" />
-              正在启动 Skyvern 工作流…
+              {isStepping ? "AI Agent 正在执行当前步骤…" : "正在创建运行并执行第 1 步…"}
             </span>
           </div>
         )}
@@ -268,6 +428,29 @@ export function TaskChat() {
 
       {/* Composer */}
       <div className="shrink-0 border-t border-line/80 bg-panel px-3 pb-3 pt-2.5">
+        {suggestions.length > 0 && (
+          <div data-testid="suggestions" className="mb-2 flex flex-wrap gap-1.5">
+            {suggestions.map((suggestion, index) => (
+              <button
+                key={suggestion}
+                type="button"
+                data-testid={`suggestion-${index}`}
+                disabled={busy || !canSendSuggestion}
+                title={
+                  canSendSuggestion
+                    ? "点击后作为你的请求发送，只推进一步"
+                    : "当前状态不接受新的步骤请求"
+                }
+                onClick={() => void handleSuggestion(suggestion)}
+                className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#C9D8D0] bg-[#F4FAF7] px-2 py-[3px] text-[9.5px] font-medium text-[#0A5A43] transition hover:border-accent hover:bg-[#E8F5EE] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <ArrowRightIcon className="h-2.5 w-2.5 shrink-0" />
+                <span className="truncate">{suggestion}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {attachedFiles.length > 0 && (
           <div className="mb-2 flex flex-wrap gap-1.5">
             {attachedFiles.map((file, index) => (
@@ -298,7 +481,7 @@ export function TaskChat() {
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={handleKeyDown}
             rows={2}
-            placeholder="描述硬件任务，或补充 Gerber / BOM 要求…"
+            placeholder="输入你的请求（发送一次只推进一步）…"
             className="scroll-slim block max-h-[92px] min-h-[40px] w-full resize-none bg-transparent px-0.5 text-[11.5px] leading-[1.6] text-ink placeholder:text-muted/70 focus:outline-none"
           />
           <div className="mt-1.5 flex items-center justify-between gap-2">
@@ -324,12 +507,13 @@ export function TaskChat() {
             </div>
             <Button
               size="sm"
-              aria-label="发送任务"
+              aria-label="发送请求"
+              data-testid="chat-send"
               className="h-7 w-7 rounded-lg p-0"
               disabled={busy || (!draft.trim() && attachedFiles.length === 0)}
               onClick={() => void handleSend()}
             >
-              {isStarting ? (
+              {busy ? (
                 <ReloadIcon className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <ArrowRightIcon className="h-3.5 w-3.5" />
@@ -348,14 +532,9 @@ export function TaskChat() {
             <button
               type="button"
               className="shrink-0 font-medium underline decoration-[#C8432F]/40 underline-offset-2 hover:text-[#6F291F]"
-              onClick={() => {
-                clearError();
-                if (!useHardwareRunStore.getState().runId) {
-                  void startRun();
-                }
-              }}
+              onClick={() => clearError()}
             >
-              重试
+              关闭
             </button>
           </div>
         )}

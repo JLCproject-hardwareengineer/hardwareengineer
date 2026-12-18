@@ -84,7 +84,7 @@ export function ApprovalGateDialog() {
   const { snapshot, guards } = useHardwareGuards();
 
   const gate = snapshot?.status === "handoff" ? snapshot.gate : null;
-  const dialogOpen = open && gate !== null;
+  const dialogOpen = open && gate !== null && guards.progressionComplete;
   const order = snapshot?.artifacts.order_snapshot;
   const decision = guards.approvalDecision;
   const hasAbort = guards.abortCount > 0;
@@ -215,7 +215,7 @@ export function ApprovalGateDialog() {
               variant={hasAbort ? "danger" : "primary"}
               size="sm"
               className={cn(!hasAbort && "bg-accent hover:bg-accent-dark active:bg-accent-dark")}
-              disabled={isResuming || !snapshot?.gate}
+              disabled={isResuming || !snapshot?.gate || !guards.progressionComplete}
               onClick={() => void confirmApproval()}
             >
               {isResuming ? (

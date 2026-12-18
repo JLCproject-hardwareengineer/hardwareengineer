@@ -113,6 +113,40 @@ export function makeArtifacts(): HardwareArtifacts {
     },
     bom_matches: TEST_BOM_ROWS.map((row) => ({ ...row })),
     order_snapshot: { ...TEST_ORDER, params: { ...TEST_ORDER.params }, cart: TEST_ORDER.cart.map((item) => ({ ...item })) },
+    generation: {
+      kind: "smt",
+      title: "SMT 贴片生成工作台",
+      subtitle: "Gerber + BOM + 坐标 → 匹配表 → 贴片程序 → 费用快照",
+      generated_at: "2026-12-17T12:53:00Z",
+      completed_steps: 8,
+      total_steps: 8,
+      sections: [
+        {
+          key: "smt_match",
+          title: "BOM 物料匹配表",
+          summary: "4 行物料：2 行完全匹配，1 行部分匹配，1 行无匹配。",
+          items: [{ label: "匹配策略", value: "不允许自动替换" }],
+          table: {
+            title: "BOM 匹配明细",
+            columns: ["#", "BOM 型号", "匹配型号", "状态"],
+            rows: [
+              ["01", "STM32F103C8T6", "STM32F103C8T6", "完全匹配"],
+              ["03", "ESP32-S3-WROOM-1-N8", "ESP32-S3-WROOM-1-N8R2", "部分匹配"],
+            ],
+          },
+        },
+      ],
+    },
+    outputs: [
+      {
+        name: "bom_match_table.csv",
+        kind: "bom",
+        description: "BOM 物料匹配表（逐行状态与单价）",
+        step_order: 4,
+        media_type: "text/csv; charset=utf-8",
+        size_bytes: 512,
+      },
+    ],
   };
 }
 
@@ -121,6 +155,7 @@ export function makeRunEvent(
   scenario: ScenarioId = "smt_assembly",
 ): RunEvent {
   const artifacts = makeArtifacts();
+  const total = scenario === "pcb_prototype" ? 9 : scenario === "smt_assembly" || scenario === "print_modeling" ? 8 : 3;
   const base = {
     run_id: scenario === "smt_assembly" ? "run_test_smt" : `run_test_${scenario}`,
     revision: 1,
@@ -129,10 +164,28 @@ export function makeRunEvent(
     workflow_name: "SMT 贴片下单",
     artifacts,
     active_atomic: {
-      label: "正在提取：mpn, package, unit_price",
+      label: "等待你的请求：下一步「继续」",
       fields: ["mpn", "package", "unit_price"],
       target_url: "https://www.jlc.com/smt/order",
       source: "skyvern-browser-use",
+    },
+    progress: {
+      completed: total,
+      total,
+      step_title: null,
+      awaiting_step: null,
+    },
+    suggestions: [] as string[],
+    stage_reports: [] as RunEvent["stage_reports"],
+    agent: {
+      configured: false,
+      mode: "local" as const,
+      provider: "local-engine",
+      base_url: "",
+      model: "local-hardware-generator",
+      turns: 0,
+      last_turn: null,
+      history: [],
     },
     vnc_url: null,
     created_at: "2026-12-17T12:53:00Z",
@@ -203,9 +256,15 @@ export function seedRun(
     blocker: event.blocker,
     nextAction: event.next_action,
     activeAtomic: event.active_atomic,
+    progress: event.progress ?? null,
+    stageLabel: event.stage_label ?? null,
+    agent: event.agent ?? null,
+    stageReports: event.stage_reports ?? [],
+    suggestions: event.suggestions ?? [],
     vncUrl: event.vnc_url,
     streamState: "connected",
     isStarting: false,
+    isStepping: false,
     isResuming: false,
     error: null,
     messages: [],
@@ -215,5 +274,6 @@ export function seedRun(
     approvalDialogOpen: false,
     manualMpnRowIndex: null,
     externalHandoffOpen: false,
+    generationDialogOpen: false,
   });
 }

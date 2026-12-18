@@ -114,7 +114,7 @@ export function BaseHardwareNode({
                   isGate ? "bg-[#D97706]" : "bg-accent",
                 )}
               />
-              {isGate ? "等待审批" : "执行中"}
+              {isGate ? "等待审批" : "下一步"}
             </span>
           )}
           {runtime === "blocked" && (

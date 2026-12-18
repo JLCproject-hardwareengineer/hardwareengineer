@@ -26,7 +26,7 @@
     },
     {
       "id": "search-fa",
-      "type": "api_or_cli",
+      "type": "browser_use_atomic",
       "position": {
         "x": 0,
         "y": 57

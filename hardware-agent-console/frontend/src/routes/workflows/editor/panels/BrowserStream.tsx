@@ -33,6 +33,19 @@ const DEMO_ROWS = [
   { user: "TS-1187A-B-A-B", matched: "—", price: "—", label: "无匹配", tone: "none" },
 ] as const;
 
+const PRINT_DEMO_ROWS = [
+  { user: "PETG-BLACK-1KG", matched: "PETG-BLACK-1KG", price: "¥89.00", label: "完全匹配", tone: "exact" },
+  { user: "M3-HEAT-INSERT-OD4.2", matched: "M3-HEAT-INSERT-OD4.2", price: "¥0.35", label: "完全匹配", tone: "exact" },
+  {
+    user: "M3x8-SCREW-SS304",
+    matched: "M3x10-SCREW-SS304",
+    price: "¥0.22",
+    label: "部分匹配",
+    tone: "partial",
+  },
+  { user: "SILICA-GEL-DESICCANT", matched: "—", price: "—", label: "无匹配", tone: "none" },
+] as const;
+
 const DEMO_TONE: Record<string, string> = {
   exact: "bg-[#E8F6EF] text-[#0C6B4F]",
   partial: "bg-[#FEF3DD] text-[#9A5A08]",
@@ -41,19 +54,21 @@ const DEMO_TONE: Record<string, string> = {
 
 const DEMO_CRUMB: Record<ScenarioId, string> = {
   smt_assembly: "SMT 贴片下单 / 步骤 3 · 物料匹配",
-  pcb_prototype: "PCB 打样下单 / 步骤 2 · 工艺确认",
+  pcb_prototype: "PCB 生成与打样 / 步骤 2 · 工艺确认",
   bom_sourcing: "BOM 配单 / 步骤 2 · 库存匹配",
   fa_market: "FA 商城 / 步骤 2 · 交期核对",
   part_search: "器件检索 / 步骤 2 · 规格书提取",
+  print_modeling: "3D 打印建模 / 步骤 3 · 切片参数确认",
 };
 
-const DEMO_NAV = ["PCB打样", "SMT贴片", "元器件", "钢网"];
+const DEMO_NAV = ["PCB打样", "SMT贴片", "元器件", "钢网", "3D打印"];
 const DEMO_ACTIVE_NAV: Record<ScenarioId, number> = {
   smt_assembly: 1,
   pcb_prototype: 0,
   bom_sourcing: 2,
   fa_market: 2,
   part_search: 2,
+  print_modeling: 4,
 };
 const DEMO_NEXT: Record<ScenarioId, string> = {
   smt_assembly: "下一步：核对费用 ›",
@@ -61,6 +76,7 @@ const DEMO_NEXT: Record<ScenarioId, string> = {
   bom_sourcing: "下一步：核对配单 ›",
   fa_market: "下一步：核对询价 ›",
   part_search: "下一步：生成摘要 ›",
+  print_modeling: "下一步：核对切片费用 ›",
 };
 
 function DemoBrowserViewport({
@@ -74,11 +90,14 @@ function DemoBrowserViewport({
   const extracting = status !== "done";
   const activeNav = DEMO_ACTIVE_NAV[scenario];
   const steps = ["上传文件", "解析参数", "规则匹配", "人工确认"];
+  const isPrintModel = scenario === "print_modeling";
+  const rows = isPrintModel ? PRINT_DEMO_ROWS : DEMO_ROWS;
+  const tableTitle = isPrintModel ? "耗材与配件匹配" : "匹配结果清单";
 
   return (
     <div
       data-testid="demo-browser-viewport"
-      aria-label="嘉立创 SMT 下单页面演示视图"
+      aria-label={`${meta.label} 页面演示视图`}
       className="absolute inset-0 z-0 flex flex-col overflow-hidden bg-[#F4F7FB] text-[#1B2430]"
     >
       {/* Website top navigation */}
@@ -147,7 +166,7 @@ function DemoBrowserViewport({
         {/* Match table */}
         <div className="relative mt-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-[#DCE3ED] bg-white shadow-[0_2px_8px_rgba(19,36,64,0.04)]">
           <div className="flex shrink-0 items-center justify-between border-b border-[#E9EEF5] px-2 py-[5px]">
-            <div className="text-[8px] font-bold text-[#15233B]">匹配结果清单</div>
+            <div className="text-[8px] font-bold text-[#15233B]">{tableTitle}</div>
             <div className="flex items-center gap-1.5 text-[6.5px] text-[#6B7686]">
               <span>共 4 行</span>
               <span className="rounded bg-[#F0F4FA] px-1 py-[1px]">需确认 2</span>
@@ -163,7 +182,7 @@ function DemoBrowserViewport({
           </div>
 
           <div className="scroll-slim min-h-0 flex-1 overflow-y-auto">
-            {DEMO_ROWS.map((row, index) => (
+            {rows.map((row, index) => (
               <div
                 key={row.user}
                 className={cn(

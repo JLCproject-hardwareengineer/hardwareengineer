@@ -1,0 +1,202 @@
+{
+  "id": "wf_print_modeling_v1",
+  "scenario": "print_modeling",
+  "name": "3D 打印建模",
+  "version": "2.0.0",
+  "description": "3D 建模生成 Agent：根据板框 / 接口 / 限高生成外壳结构与 STL 模型，解析模型打印参数并与期望逐行比对，核对可打印性并估算切片与费用；参数差异未人工确认前不提交打印下单。用户每发送一条请求只推进一步，Agent 不会自动继续。",
+  "defaultPrompt": "根据 4 层 80×50 mm 板框生成 PETG 外壳 3D 模型（92×64×28 mm，壁厚 2.4 mm、层高 0.20 mm、填充 25%、装配公差 ±0.25 mm），并核对可打印性。",
+  "variables": {
+    "material": "PETG",
+    "layer_height": 0.2,
+    "infill": 25
+  },
+  "nodes": [
+    {
+      "id": "capture-model-requirements",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "data": {
+        "order": 1,
+        "title": "解析 3D 建模需求",
+        "subtitle": "3D Agent · 外壳尺寸 / 工艺 / 装配要求",
+        "kind": "intake"
+      }
+    },
+    {
+      "id": "extract-board-constraints",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 57
+      },
+      "data": {
+        "order": 2,
+        "title": "提取板框 / 接口 / 限高",
+        "subtitle": "板框尺寸、连接器开口与限高",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "design-enclosure",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 114
+      },
+      "data": {
+        "order": 3,
+        "title": "生成外壳结构与装配特征",
+        "subtitle": "壁厚 / 螺柱 / 卡扣 / 散热开口",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "generate-model",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 171
+      },
+      "data": {
+        "order": 4,
+        "title": "生成 3D 模型 STL / STEP",
+        "subtitle": "参数化建模 · 输出 STL / STEP",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "extract-model-params",
+      "type": "browser_use_atomic",
+      "position": {
+        "x": 0,
+        "y": 228
+      },
+      "data": {
+        "order": 5,
+        "title": "提取模型打印参数",
+        "subtitle": "browser_use atomic · 壁厚 / 填充 / 支撑",
+        "kind": "browser"
+      }
+    },
+    {
+      "id": "check-printability",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 285
+      },
+      "data": {
+        "order": 6,
+        "title": "壁厚 / 公差 / 可打印性核对",
+        "subtitle": "最小壁厚、悬垂与装配公差",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "slice-estimate",
+      "type": "api_or_cli",
+      "position": {
+        "x": 0,
+        "y": 342
+      },
+      "data": {
+        "order": 7,
+        "title": "切片与耗材 / 工时估算",
+        "subtitle": "切片预览 · 耗材重量与打印工时",
+        "kind": "api"
+      }
+    },
+    {
+      "id": "select-print-process",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 399
+      },
+      "data": {
+        "order": 8,
+        "title": "选择打印工艺与后处理",
+        "subtitle": "Skyvern Block · 材料、层高与后处理",
+        "kind": "browser"
+      }
+    },
+    {
+      "id": "approval-print",
+      "type": "approval_gate",
+      "position": {
+        "x": 0,
+        "y": 456
+      },
+      "data": {
+        "order": 9,
+        "title": "审批门 · 3D 打印下单",
+        "subtitle": "Approval Gate · 打印参数差异逐行确认",
+        "kind": "gate"
+      }
+    },
+    {
+      "id": "stop-print-page",
+      "type": "skyvern_block",
+      "position": {
+        "x": 0,
+        "y": 513
+      },
+      "data": {
+        "order": 10,
+        "title": "停在打印下单页",
+        "subtitle": "Skyvern Block · 人工确认后跳转下单",
+        "kind": "handoff"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1-2",
+      "source": "capture-model-requirements",
+      "target": "extract-board-constraints"
+    },
+    {
+      "id": "e2-3",
+      "source": "extract-board-constraints",
+      "target": "design-enclosure"
+    },
+    {
+      "id": "e3-4",
+      "source": "design-enclosure",
+      "target": "generate-model"
+    },
+    {
+      "id": "e4-5",
+      "source": "generate-model",
+      "target": "extract-model-params"
+    },
+    {
+      "id": "e5-6",
+      "source": "extract-model-params",
+      "target": "check-printability"
+    },
+    {
+      "id": "e6-7",
+      "source": "check-printability",
+      "target": "slice-estimate"
+    },
+    {
+      "id": "e7-8",
+      "source": "slice-estimate",
+      "target": "select-print-process"
+    },
+    {
+      "id": "e8-9",
+      "source": "select-print-process",
+      "target": "approval-print"
+    },
+    {
+      "id": "e9-10",
+      "source": "approval-print",
+      "target": "stop-print-page"
+    }
+  ]
+}

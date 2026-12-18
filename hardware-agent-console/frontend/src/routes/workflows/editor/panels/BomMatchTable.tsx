@@ -203,6 +203,7 @@ function ManualMpnDialog() {
  */
 export function BomMatchTable() {
   const { snapshot, guards } = useHardwareGuards();
+  const scenario = useHardwareRunStore((state) => state.scenario);
   const bomDecisions = useHardwareRunStore((state) => state.bomDecisions);
   const acceptAlternative = useHardwareRunStore((state) => state.acceptAlternative);
   const skipBomRow = useHardwareRunStore((state) => state.skipBomRow);
@@ -210,6 +211,10 @@ export function BomMatchTable() {
   const setExternalHandoffOpen = useHardwareRunStore((state) => state.setExternalHandoffOpen);
   const isStarting = useHardwareRunStore((state) => state.isStarting);
   const isResuming = useHardwareRunStore((state) => state.isResuming);
+
+  const isModelCheck = scenario === "print_modeling";
+  const panelTitle = isModelCheck ? "耗材与配件匹配" : "BOM 物料匹配";
+  const panelEyebrow = isModelCheck ? "MATERIAL MATCH" : "BOM MATCH";
 
   const rows = snapshot?.artifacts.bom_matches ?? [];
   const exactCount = rows.filter((row) => row.match_status === "exact").length;
@@ -220,7 +225,12 @@ export function BomMatchTable() {
 
   let disabledReason: string | undefined;
   if (!snapshot) {
-    disabledReason = "正在等待 BOM 匹配结果";
+    disabledReason = isModelCheck ? "尚未生成耗材与配件匹配结果：请发送请求推进步骤" : "尚未生成 BOM 匹配结果：请发送请求推进步骤";
+  } else if (!guards.progressionComplete) {
+    disabledReason =
+      snapshot.next_action.type === "await_user_request"
+        ? `等待你的请求继续执行下一步（${guards.stepsCompleted}/${guards.stepsTotal}）`
+        : "前置步骤尚未全部完成，到达审批门后可继续下单";
   } else if (rows.length === 0) {
     disabledReason = "没有可确认的 BOM 行";
   } else if (guards.bomPendingCount > 0) {
@@ -230,17 +240,17 @@ export function BomMatchTable() {
   }
 
   return (
-    <section className="panel" aria-label="BOM 物料匹配">
+    <section className="panel" aria-label={isModelCheck ? "耗材与配件匹配" : "BOM 物料匹配"}>
       <div className="panel-header">
         <div className="flex min-w-0 items-center gap-2">
           <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-ink text-signal">
             <CubeIcon className="h-3.5 w-3.5" />
           </div>
           <span className="whitespace-nowrap text-[13px] font-semibold tracking-[-0.01em]">
-            BOM 物料匹配
+            {panelTitle}
           </span>
           <span className="eyebrow hidden whitespace-nowrap text-[8px] text-muted 2xl:inline">
-            BOM MATCH
+            {panelEyebrow}
           </span>
         </div>
 
@@ -279,8 +289,12 @@ export function BomMatchTable() {
           ))}
 
         {snapshot && rows.length === 0 && (
-          <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-line text-[11px] text-muted">
-            本次 BOM 未包含需要匹配的物料行
+          <div className="flex h-full items-center justify-center rounded-lg border border-dashed border-line px-3 text-center text-[11px] text-muted">
+            {guards.progressionComplete
+              ? "本次 BOM 未包含需要匹配的物料行"
+              : isModelCheck
+                ? "耗材与配件匹配表尚未生成：请在左侧发送请求推进下一步"
+                : "BOM 物料匹配表尚未生成：请在左侧发送请求推进下一步"}
           </div>
         )}
 
@@ -431,7 +445,9 @@ export function BomMatchTable() {
               </div>
             </>
           ) : (
-            <span className="text-[10px] text-muted">等待 browser_use 返回匹配表…</span>
+            <span className="text-[10px] text-muted">
+              {isModelCheck ? "等待模型耗材匹配表…" : "等待 browser_use 返回匹配表…"}
+            </span>
           )}
         </div>
 

@@ -17,22 +17,22 @@ export const SCENARIOS: ScenarioMeta[] = [
     id: "pcb_prototype",
     index: "01",
     label: "PCB打样",
-    selectorHint: "Gerber 解析与制造参数核对",
+    selectorHint: "PCB 生成 Agent · 需求→网表→BOM→版图→布线→DRC→Gerber→打样（每条请求推进一步）",
     file: "pcb-prototype.json",
-    browserTitle: "PCB 打样下单 / 工艺确认",
+    browserTitle: "PCB 生成与打样下单 / 工艺确认",
     browserPath: "/pcb/order",
-    defaultPrompt: "4 层板，80×50 mm，1.6 mm 板厚，绿色阻焊，先核对 Gerber 再下单。",
+    defaultPrompt: "设计一块 4 层 STM32+ESP32 开发板，80×50 mm、1.6 mm 板厚、沉金工艺、5 片打样；生成原理图网表、版图、DRC 并导出 Gerber。",
     defaultFiles: ["gerber_pcb_rev_b.zip", "ipc356_drill.txt"],
   },
   {
     id: "smt_assembly",
     index: "02",
     label: "SMT贴片",
-    selectorHint: "Gerber + BOM + 坐标 → 费用确认",
+    selectorHint: "SMT 贴片生成 · Gerber/BOM/坐标 → 匹配表 → 贴片程序 → 钢网 → 回流曲线",
     file: "smt-assembly.json",
     browserTitle: "SMT 贴片下单 / 物料匹配",
     browserPath: "/smt/order",
-    defaultPrompt: "按 5 片 PCBA 打样，BOM 里缺料的型号先标出来，不要自动替换。",
+    defaultPrompt: "按 5 片 PCBA 打样生成 SMT 贴片方案：解析 Gerber/BOM/坐标，输出匹配表、贴片程序、钢网和回流焊曲线，缺料型号先标出来不要自动替换。",
     defaultFiles: ["gerber_smt_v1.zip", "bom_5pcs.xlsx", "pick_place.csv"],
   },
   {
@@ -68,6 +68,17 @@ export const SCENARIOS: ScenarioMeta[] = [
     defaultPrompt: "找一颗 3.3V 输入、1A 输出、SOT-23-5 封装的 LDO，并提取规格书关键参数。",
     defaultFiles: ["requirements.txt"],
   },
+  {
+    id: "print_modeling",
+    index: "06",
+    label: "3D打印建模",
+    selectorHint: "3D 建模生成 · 板框/限高 → 外壳结构 → STL → 打印参数 → 可打印性 → 切片报价",
+    file: "print-modeling.json",
+    browserTitle: "3D 打印建模 / 切片参数确认",
+    browserPath: "/3d/print/order",
+    defaultPrompt: "根据 4 层 80×50 mm 板框生成 PETG 外壳 3D 模型（92×64×28 mm，壁厚 2.4 mm、层高 0.20 mm、填充 25%、装配公差 ±0.25 mm），并核对可打印性。",
+    defaultFiles: ["gerber_pcb_rev_b.zip", "enclosure_spec.md"],
+  },
 ];
 
 export const SCENARIO_MAP: Record<ScenarioId, ScenarioMeta> = SCENARIOS.reduce(
@@ -78,4 +89,4 @@ export const SCENARIO_MAP: Record<ScenarioId, ScenarioMeta> = SCENARIOS.reduce(
   {} as Record<ScenarioId, ScenarioMeta>,
 );
 
-export const DEFAULT_SCENARIO: ScenarioId = "smt_assembly";
+export const DEFAULT_SCENARIO: ScenarioId = "pcb_prototype";

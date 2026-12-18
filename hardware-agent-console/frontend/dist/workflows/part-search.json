@@ -27,7 +27,7 @@
     },
     {
       "id": "search-parts",
-      "type": "api_or_cli",
+      "type": "browser_use_atomic",
       "position": {
         "x": 0,
         "y": 57
