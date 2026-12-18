@@ -41,6 +41,11 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
+      // Hardware Agent Studio backend (backend/studio_server.py)
+      "/api/studio": {
+        target: "http://127.0.0.1:8010",
+        changeOrigin: true,
+      },
       "/api": {
         target: "http://127.0.0.1:8000",
         changeOrigin: true,

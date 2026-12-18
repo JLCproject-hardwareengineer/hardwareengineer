@@ -1,6 +1,7 @@
 import { createBrowserRouter, Link, useRouteError } from "react-router-dom";
 
 import { RootLayout } from "@/routes/root/RootLayout";
+import { StudioPage } from "@/routes/studio/StudioPage";
 import { WorkflowPage } from "@/routes/workflows/WorkflowPage";
 
 function RouteError() {
@@ -25,6 +26,11 @@ function RouteError() {
 }
 
 export const router = createBrowserRouter([
+  {
+    path: "/studio",
+    element: <StudioPage />,
+    errorElement: <RouteError />,
+  },
   {
     path: "/",
     element: <RootLayout />,
