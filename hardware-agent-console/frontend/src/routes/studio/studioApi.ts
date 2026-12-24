@@ -58,8 +58,49 @@ export interface StudioHealth {
   library: { total: number; official_footprints: number; in_stock: number; db_path: string; attribution: string };
   cli: { mode: string; detected: boolean; authenticated: boolean; binary: string; note: string };
   ai: { configured: boolean; model: string | null };
+  generation?: { template_free: boolean; note: string };
+  video_styles?: { id: string; label: string; hint: string }[];
+  examples?: ExamplesResult;
   attribution: string;
   license_notice: string;
+}
+
+export interface StudioExample {
+  id: string;
+  title: string;
+  badge: string;
+  prompt: string;
+  highlights: string[];
+  strategy: string;
+  project_id: string | null;
+  template_free: boolean;
+}
+
+export interface ExamplesResult {
+  items: StudioExample[];
+  total: number;
+  note: string;
+}
+
+export interface VideoResult {
+  style: string;
+  name: string;
+  bytes: number;
+  frames: number;
+  fps: number;
+  seconds: number;
+  title: string;
+  download: string;
+  project_id: string;
+  attribution: string;
+}
+
+export interface VideoItem {
+  style: string;
+  name: string;
+  bytes: number;
+  modified: string;
+  download: string;
 }
 
 export interface StudioSpec {
@@ -535,6 +576,17 @@ export const studioApi = {
   deleteProject: (id: string) => jfetch<{ ok: boolean }>(`${STUDIO_API}/projects/${id}`, { method: "DELETE" }),
   reroute: (id: string, body: RerouteBody) => post<StudioProject>(`${STUDIO_API}/projects/${id}/reroute`, body),
   runDrc: (id: string) => post<{ drc: Dict; summary: StudioSummary }>(`${STUDIO_API}/projects/${id}/drc`),
+
+  // template-free examples
+  examples: () => jfetch<ExamplesResult>(`${STUDIO_API}/examples`),
+  materializeExample: (exampleId: string) =>
+    post<{ ok: boolean; created: boolean; project: StudioProject }>(`${STUDIO_API}/examples/${exampleId}/materialize`),
+
+  // PCB video (rendered locally from the project scene)
+  renderVideo: (id: string, body: { style: string; seconds: number; fps: number }) =>
+    post<VideoResult>(`${STUDIO_API}/projects/${id}/video`, body),
+  listVideos: (id: string) => jfetch<{ items: VideoItem[]; styles: string[] }>(`${STUDIO_API}/projects/${id}/videos`),
+  videoDownloadUrl: (id: string, style: string) => `${STUDIO_API}/projects/${id}/download/video-${style}`,
 
   // library
   libraryStats: () => jfetch<LibraryStats>(`${STUDIO_API}/library/stats`),

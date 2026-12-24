@@ -1,4 +1,4 @@
-import { Outlet } from "react-router-dom";
+import { Link, Outlet } from "react-router-dom";
 
 import { useHardwareRunStore } from "@/store/HardwareRunStore";
 
@@ -126,6 +126,16 @@ function ConsoleHeader() {
           </span>
           {agentLive ? (agentConfig?.model ?? "LIVE") : "LOCAL"}
         </button>
+
+        <Link
+          to="/wb"
+          data-testid="header-workbench-link"
+          title="打开统一工作台（命令行风格 / 立创元件库 / AI Agent / 分步流程）"
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-white/75 px-2.5 text-[10px] font-medium text-ink-soft transition hover:border-accent hover:text-accent-dark"
+        >
+          <span className="font-mono text-[8.5px] font-semibold tracking-[0.04em] text-muted">WB</span>
+          工作台
+        </Link>
 
         <div className="hidden h-7 items-center rounded-lg border border-line bg-white/75 px-2.5 font-mono text-[9px] font-medium text-muted sm:inline-flex">
           v2.0

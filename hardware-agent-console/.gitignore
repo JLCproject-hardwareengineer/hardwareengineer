@@ -1,0 +1,43 @@
+# GitHub-safe rules for hardware-agent-console (also kept at workspace root)
+.venv/
+venv/
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+build/
+*.spec
+
+# Keep slim Studio library DB; ignore every other sqlite DB and WAL/SHM
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+backend/data/studio/jlc_library.sqlite3
+backend/data/workbench/catalog/*.lcs
+backend/data/workbench/catalog/manifest.json
+release-assets/
+backend/data/workbench/imports/
+backend/data/workbench/cache/
+backend/data/studio/videos/
+
+# Frontend dist is prebuilt (small) so cloned repo runs without npm
+dist/
+!frontend/dist/
+!frontend/dist/**
+
+# Secrets & local configs
+providers.json
+cli_config.json
+.env
+.env.*
+
+# Archives, binaries and logs
+*.zip
+*.exe
+*.7z
+*.tgz
+tmp-*/
+.tmp/
+*.log

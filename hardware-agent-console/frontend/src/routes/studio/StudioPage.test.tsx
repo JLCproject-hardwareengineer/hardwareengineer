@@ -254,6 +254,18 @@ function baseHandler(extra?: Handler): Handler {
         rate_limit_note: "仅调用官方 API",
       };
     }
+    if (url.pathname === "/api/studio/examples") {
+      return {
+        items: [
+          { id: "stm32-dev", title: "STM32 四层黑金开发板", badge: "MCU / 4 层", prompt: "做一个 85x60mm 四层黑色沉金 STM32F103 开发板", highlights: ["四层黑色沉金"], strategy: "balanced", project_id: null, template_free: true },
+          { id: "atmega-min", title: "ATmega328P 最小系统", badge: "MCU / 2 层", prompt: "ATmega328P 最小系统板", highlights: ["16MHz 晶振"], strategy: "balanced", project_id: null, template_free: true },
+          { id: "sensor-hub", title: "多传感器采集板", badge: "IoT / 传感器", prompt: "70x50mm 两层蓝色板", highlights: ["AHT20"], strategy: "fast", project_id: null, template_free: true },
+        ],
+        total: 3,
+        note: "无模板",
+      };
+    }
+    if (url.pathname.endsWith("/videos")) return { items: [], styles: ["assembly", "orbit", "inspect"] };
     if (url.pathname === "/api/studio/library/jobs") return { items: [], attribution: ATTRIBUTION };
     if (url.pathname === "/api/studio/library/catalog-status") {
       return {
@@ -291,8 +303,8 @@ describe("StudioPage", () => {
     stubFetch(baseHandler());
     renderPage();
     expect(screen.getByText("Hardware Agent Studio · PCB 板级设计工作台")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /生成 PCB 3D 模型 \+ 自动布线/ })).toBeInTheDocument();
-    expect(screen.getByText("还没有 PCB 3D 模型")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /生成 PCB \+ 自动布线/ })).toBeInTheDocument();
+    expect(screen.getByText("还没有 PCB 模型")).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/官方封装 16/)).toBeInTheDocument());
     expect(screen.getAllByText(/嘉立创EDA\/EasyEDA官方库/).length).toBeGreaterThan(0);
     // preset chip fills the prompt textarea
@@ -317,9 +329,12 @@ describe("StudioPage", () => {
     renderPage();
     await waitFor(() => expect(screen.getByText(/官方封装 16/)).toBeInTheDocument());
 
-    await user.click(screen.getByRole("button", { name: /生成 PCB 3D 模型 \+ 自动布线/ }));
+    await user.click(screen.getByRole("button", { name: /生成 PCB \+ 自动布线/ }));
 
-    // jsdom has no WebGL: the 3D viewer degrades gracefully, pipeline log + summary are rendered
+    // default view is the PCB model (2D board design), generated from the prompt
+    await waitFor(() => expect(screen.getByTestId("board-2d-svg")).toBeInTheDocument());
+    // jsdom has no WebGL: switching to the independent 3D model viewer degrades gracefully
+    await user.click(screen.getByRole("tab", { name: /^3D 模型/ }));
     await waitFor(() => expect(screen.getByText("3D 视图不可用")).toBeInTheDocument());
     expect(calls).toHaveLength(1);
     expect((calls[0].body as { prompt: string }).prompt).toContain("STM32F103");
@@ -330,11 +345,15 @@ describe("StudioPage", () => {
     expect(screen.getByText("自动布线（双层 A* 迷宫 + 多轮重启择优）")).toBeInTheDocument();
     expect(screen.getAllByText(/布通 93.3%/).length).toBeGreaterThan(0);
 
-    // 2D routing view
-    await user.click(screen.getByRole("tab", { name: /2D 布线/ }));
+    // PCB model (2D routing) view
+    await user.click(screen.getByRole("tab", { name: /PCB 模型/ }));
     expect(screen.getByTestId("board-2d-svg")).toBeInTheDocument();
     expect(screen.getByText(/顶层走线 1 段/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /重新布线/ })).toBeInTheDocument();
+
+    // PCB 3D preview mode (read-only) + PCB video tab are present
+    expect(screen.getByRole("tab", { name: /PCB 3D 预览/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /PCB 视频/ })).toBeInTheDocument();
 
     // DRC view
     await user.click(screen.getByRole("tab", { name: /^DRC/ }));
@@ -409,6 +428,8 @@ describe("StudioPage", () => {
 
     // open the saved project from the history list
     await user.click(screen.getByRole("button", { name: /STM32 四层开发板/ }));
+    await waitFor(() => expect(screen.getByTestId("board-2d-svg")).toBeInTheDocument());
+    await user.click(screen.getByRole("tab", { name: /^3D 模型/ }));
     await waitFor(() => expect(screen.getByText("3D 视图不可用")).toBeInTheDocument());
 
     await user.click(screen.getByRole("tab", { name: "嘉立创 CLI" }));
@@ -551,6 +572,8 @@ describe("StudioPage", () => {
     renderPage();
     await waitFor(() => expect(screen.getByText(/官方封装 16/)).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: /STM32 四层开发板/ }));
+    await waitFor(() => expect(screen.getByTestId("board-2d-svg")).toBeInTheDocument());
+    await user.click(screen.getByRole("tab", { name: /^3D 模型/ }));
     await waitFor(() => expect(screen.getByText("3D 视图不可用")).toBeInTheDocument());
 
     await user.click(screen.getByRole("tab", { name: "引脚编辑" }));
@@ -617,6 +640,8 @@ describe("StudioPage", () => {
     renderPage();
     await waitFor(() => expect(screen.getByText(/官方封装 16/)).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: /STM32 四层开发板/ }));
+    await waitFor(() => expect(screen.getByTestId("board-2d-svg")).toBeInTheDocument());
+    await user.click(screen.getByRole("tab", { name: /^3D 模型/ }));
     await waitFor(() => expect(screen.getByText("3D 视图不可用")).toBeInTheDocument());
     await user.click(screen.getByRole("tab", { name: "引脚编辑" }));
 

@@ -1,0 +1,222 @@
+{
+  "电阻": [
+    {
+      "code": "C100001",
+      "mpn": "RC0603FR-0730KL",
+      "package": "0603",
+      "price": 0.0018
+    },
+    {
+      "code": "C100025",
+      "mpn": "1206W4J020KT5E",
+      "package": "1206",
+      "price": 0.0052
+    },
+    {
+      "code": "C100044",
+      "mpn": "RC0603FR-070RL",
+      "package": "0603",
+      "price": 0.0022
+    }
+  ],
+  "贴片电容": [
+    {
+      "code": "C18213105",
+      "mpn": "CL21A226KPCLRPC",
+      "package": "0805",
+      "price": 0.0282
+    },
+    {
+      "code": "C56463173",
+      "mpn": "FCC1206X226K350HT",
+      "package": "1206",
+      "price": 0.2763
+    },
+    {
+      "code": "C9900003184",
+      "mpn": "1000uf-12.5*13.525v贴片电容",
+      "package": "SMD",
+      "price": 0.0007
+    }
+  ],
+  "功率电感": [
+    {
+      "code": "C1331959",
+      "mpn": "AIAP-02-8R2K",
+      "package": "Plugin,D6.4xL14mm",
+      "price": 0.7633
+    },
+    {
+      "code": "C142422",
+      "mpn": "GSSR2-104P-4R7N",
+      "package": "SMD,10.2x10mm",
+      "price": 0.2544
+    },
+    {
+      "code": "C17525977",
+      "mpn": "CPEX3231A-270MC",
+      "package": "插件,32x32.8mm",
+      "price": 30.1293
+    }
+  ],
+  "二极管": [
+    {
+      "code": "C1016553",
+      "mpn": "LTC4359HMS8#WPBF",
+      "package": "MSOP-8",
+      "price": 4.7199
+    },
+    {
+      "code": "C1020094",
+      "mpn": "MAX16171ATA/VY+",
+      "package": "DFN-8-EP",
+      "price": 3.6437
+    },
+    {
+      "code": "C1020308",
+      "mpn": "LT3966JUJ#PBF",
+      "package": "QFN-40-EP",
+      "price": 7.6064
+    }
+  ],
+  "MOSFET": [
+    {
+      "code": "C1019475",
+      "mpn": "ADP3654ARDZ",
+      "package": "SOIC-8-EP",
+      "price": 1.0127
+    },
+    {
+      "code": "C1020307",
+      "mpn": "UCC27282D",
+      "package": "SOIC-8",
+      "price": 4.6352
+    },
+    {
+      "code": "C1021682",
+      "mpn": "PPMT2301",
+      "package": "SOT-23",
+      "price": 0.0295
+    }
+  ],
+  "LDO": [
+    {
+      "code": "C100002",
+      "mpn": "L78M10ABDT-TR",
+      "package": "TO-252-2",
+      "price": 0.3918
+    },
+    {
+      "code": "C10109",
+      "mpn": "TPS76601DR",
+      "package": "SOIC-8",
+      "price": 2.2655
+    },
+    {
+      "code": "C10116",
+      "mpn": "LM7912CT/NOPB",
+      "package": "TO-220-3",
+      "price": 1.2093
+    }
+  ],
+  "DC-DC": [
+    {
+      "code": "C10000",
+      "mpn": "LM2596S-ADJ",
+      "package": "TO-263-5-DDPAK",
+      "price": 0.3418
+    },
+    {
+      "code": "C10002",
+      "mpn": "LM2596SX-5.0/NOPB",
+      "package": "TO-263-5",
+      "price": 1.0205
+    },
+    {
+      "code": "C100023",
+      "mpn": "MC34063ADR",
+      "package": "SOIC-8",
+      "price": 0.2196
+    }
+  ],
+  "STM32": [
+    {
+      "code": "C1016344",
+      "mpn": "STM32H7B0VBT6TR",
+      "package": "LQFP-100",
+      "price": 6.0738
+    },
+    {
+      "code": "C1017842",
+      "mpn": "STM32F412RGY6TR",
+      "package": "WLCSP-64",
+      "price": 12.9596
+    },
+    {
+      "code": "C1019519",
+      "mpn": "STM32H730IBK6Q",
+      "package": "UFBGA-201",
+      "price": 12.5511
+    }
+  ],
+  "晶振": [
+    {
+      "code": "C108543",
+      "mpn": "STC15L2K08S2-28I-LQFP32",
+      "package": "TQFP-32",
+      "price": 1.5771
+    },
+    {
+      "code": "C124742",
+      "mpn": "IAP15W4K61S4-30I-LQFP64S",
+      "package": "LQFP-64",
+      "price": 2.7537
+    },
+    {
+      "code": "C126354",
+      "mpn": "IAP15W4K58S4-30I-LQFP64L",
+      "package": "LQFP-64",
+      "price": 2.2167
+    }
+  ],
+  "连接器": [
+    {
+      "code": "C1018312",
+      "mpn": "R5F51115ADFL#1A",
+      "package": "LQFP-48",
+      "price": 3.434
+    },
+    {
+      "code": "C108738",
+      "mpn": "221-413",
+      "package": "-",
+      "price": 0.6513
+    },
+    {
+      "code": "C108739",
+      "mpn": "221-412",
+      "package": "-",
+      "price": 0.5373
+    }
+  ],
+  "TVS": [
+    {
+      "code": "C1015853",
+      "mpn": "ESD2471P6-TP",
+      "package": "DFN1610-2",
+      "price": 0.1467
+    },
+    {
+      "code": "C10175",
+      "mpn": "P6KE6.8A",
+      "package": "DO-15",
+      "price": 0.0842
+    },
+    {
+      "code": "C10176",
+      "mpn": "P6KE7.5A",
+      "package": "DO-15",
+      "price": 0.0687
+    }
+  ]
+}

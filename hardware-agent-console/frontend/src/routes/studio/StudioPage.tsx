@@ -9,15 +9,16 @@ import { BomPanel } from "./BomPanel";
 import { CliPanel } from "./CliPanel";
 import { DownloadsPanel } from "./DownloadsPanel";
 import { DrcPanel } from "./DrcPanel";
+import { ExamplesPanel } from "./ExamplesPanel";
 import { LibraryPanel } from "./LibraryPanel";
 import { PinEditorPanel } from "./PinEditorPanel";
 import { PipelinePanel } from "./PipelinePanel";
+import { VideoPanel } from "./VideoPanel";
 import { DEFAULT_PROMPT_OPTIONS, PromptPanel, type PromptOptions } from "./PromptPanel";
 import {
   CLI_MODE_LABELS,
   STUDIO_API,
   STRATEGY_LABELS,
-  fmtMs,
   studioApi,
   type CreateProjectBody,
   type ProjectListItem,
@@ -26,11 +27,13 @@ import {
 } from "./studioApi";
 import { Badge, EmptyState, Spinner } from "./ui";
 
-type TabId = "model3d" | "layout2d" | "pins" | "drc" | "bom" | "library" | "cli" | "export";
+type TabId = "pcb" | "model3d" | "pcb3d" | "video" | "pins" | "drc" | "bom" | "library" | "cli" | "export";
 
 const TABS: { id: TabId; label: string }[] = [
+  { id: "pcb", label: "PCB 模型" },
   { id: "model3d", label: "3D 模型" },
-  { id: "layout2d", label: "2D 布线" },
+  { id: "pcb3d", label: "PCB 3D 预览" },
+  { id: "video", label: "PCB 视频" },
   { id: "pins", label: "引脚编辑" },
   { id: "drc", label: "DRC" },
   { id: "bom", label: "BOM" },
@@ -78,7 +81,7 @@ export function StudioPage() {
   const [busy, setBusy] = useState<null | "generate" | "reroute" | "drc" | "open">(null);
   const [runStart, setRunStart] = useState<number | null>(null);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<TabId>("model3d");
+  const [tab, setTab] = useState<TabId>("pcb");
   const [history, setHistory] = useState<ProjectListItem[]>([]);
   const [routeStrategy, setRouteStrategy] = useState("balanced");
   const [routeChamfer, setRouteChamfer] = useState(true);
@@ -139,7 +142,7 @@ export function StudioPage() {
       if (cl) body.min_clearance_mm = cl;
       const proj = await studioApi.createProject(body);
       setProject(proj);
-      setTab("model3d");
+      setTab("pcb");
       void refreshHistory();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -153,7 +156,7 @@ export function StudioPage() {
     async (id: string) => {
       if (busy) return;
       if (projectRef.current?.id === id) {
-        setTab("model3d");
+        setTab("pcb");
         return;
       }
       setBusy("open");
@@ -161,7 +164,7 @@ export function StudioPage() {
       try {
         const proj = await studioApi.getProject(id);
         setProject(proj);
-        setTab("model3d");
+        setTab("pcb");
       } catch (err) {
         setError(err instanceof Error ? err.message : String(err));
       } finally {
@@ -243,7 +246,7 @@ export function StudioPage() {
               Hardware Agent Studio · PCB 板级设计工作台
             </h1>
             <div className="mt-[2px] flex items-center gap-1.5">
-              <span className="eyebrow text-[7.5px] leading-none text-muted">PROMPT → SCHEMATIC → AUTO-ROUTE → DRC → 3D PCB</span>
+              <span className="eyebrow text-[7.5px] leading-none text-muted">PROMPT → SCHEMATIC → AUTO-ROUTE → DRC → PCB / 3D / VIDEO</span>
               <span className="h-[3px] w-[3px] rounded-full bg-muted/50" />
               <span className="eyebrow text-[7.5px] leading-none text-accent-dark">JLC / LCEDA LIBRARY · CLI BRIDGE</span>
             </div>
@@ -296,6 +299,11 @@ export function StudioPage() {
             aiConfigured={Boolean(health?.ai.configured)}
             onSubmit={() => void handleGenerate()}
           />
+          <ExamplesPanel
+            onUsePrompt={(text) => setPrompt(text)}
+            onOpen={(id) => void handleOpen(id)}
+            onRefreshHistory={() => void refreshHistory()}
+          />
           <PipelinePanel
             project={project}
             running={busy === "generate"}
@@ -332,6 +340,7 @@ export function StudioPage() {
                       />
                     )}
                     {t.id === "model3d" && project && <span className="font-mono text-[8.5px] opacity-70">STL</span>}
+                    {t.id === "pcb3d" && project && <span className="font-mono text-[8.5px] opacity-70">预览</span>}
                   </button>
                 );
               })}
@@ -366,46 +375,12 @@ export function StudioPage() {
             </div>
           )}
 
-          {/* ---- 3D ---- */}
-          {tab === "model3d" && (
-            project ? (
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-3 py-1.5 text-[10.5px] text-muted">
-                  <span>元件 <b className="font-mono text-ink">{project.summary.components}</b></span>
-                  <span>网络 <b className="font-mono text-ink">{project.summary.nets}</b></span>
-                  <span>走线段 <b className="font-mono text-ink">{project.summary.traces}</b></span>
-                  <span>过孔 <b className="font-mono text-ink">{project.summary.vias}</b></span>
-                  <span>线长 <b className="font-mono text-ink">{project.summary.wire_length_mm} mm</b></span>
-                  <span>布通 <b className={cn("font-mono", project.summary.routed_pct >= 85 ? "text-emerald-700" : "text-amber-700")}>{project.summary.routed_connections}/{project.summary.total_connections}（{project.summary.routed_pct}%）</b></span>
-                  <span>布局/布线 <b className="font-mono text-ink">{fmtMs((project.timings?.design_ms || 0) + (project.timings?.route_ms || 0))}</b></span>
-                  <span className="ml-auto flex items-center gap-1.5">
-                    <a href={`${STUDIO_API}/projects/${project.id}/download/model.stl`} className="inline-flex h-6 items-center rounded-md border border-line bg-white px-2 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
-                      下载 STL
-                    </a>
-                    <a href={`${STUDIO_API}/projects/${project.id}/download/model.obj`} className="inline-flex h-6 items-center rounded-md border border-line bg-white px-2 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
-                      下载 OBJ
-                    </a>
-                  </span>
-                </div>
-                <Board3DView scene={project.scene} />
-              </div>
-            ) : busy === "generate" ? (
-              <EmptyState
-                icon={<Spinner className="h-5 w-5 text-accent" />}
-                title="正在从指令生成 PCB 板 3D 模型"
-                hint="解析需求 → 网表/BOM/布局 → 自动布线 → DRC → 3D 场景。均衡 / 质量优先策略需要数秒，请稍候…"
-              />
-            ) : (
-              renderNoProject("还没有 PCB 3D 模型", "在左侧输入一条板子需求（或点选示例标签），点击「生成 PCB 3D 模型 + 自动布线」。完成后这里会显示可旋转、可切换视角与图层的 3D 板子，并可导出 STL / OBJ。")
-            )
-          )}
-
-          {/* ---- 2D ---- */}
-          {tab === "layout2d" && (
+          {/* ---- PCB 模型（2D 板级设计，非 3D） ---- */}
+          {tab === "pcb" && (
             project ? (
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line/60 px-3 py-1.5">
-                  <span className="eyebrow text-[8px] text-muted">自动布线</span>
+                  <span className="eyebrow text-[8px] text-muted">PCB 模型 · 板级设计数据</span>
                   <label className="flex h-7 items-center gap-1 rounded-lg border border-line bg-white/80 px-2 text-[10.5px] text-muted">
                     <span>策略</span>
                     <select value={routeStrategy} onChange={(e) => setRouteStrategy(e.target.value)} className="bg-transparent text-[10.5px] font-medium text-ink outline-none" aria-label="重新布线策略">
@@ -441,14 +416,74 @@ export function StudioPage() {
                     {busy === "reroute" ? "重新布线中…" : "重新布线"}
                   </button>
                   <span className="text-[10px] text-muted">
-                    当前：{STRATEGY_LABELS[project.summary.strategy] || project.summary.strategy} · 布通 {project.summary.routed_connections}/{project.summary.total_connections} · {project.summary.vias} 过孔 · 线长 {project.summary.wire_length_mm} mm
+                    {STRATEGY_LABELS[project.summary.strategy] || project.summary.strategy} · 布通 {project.summary.routed_connections}/{project.summary.total_connections} · {project.summary.vias} 过孔 · 线长 {project.summary.wire_length_mm} mm
                     {routeStrategy !== project.summary.strategy || routeChamfer !== project.summary.chamfer ? <b className="ml-1 text-amber-700">（参数已修改，点击「重新布线」生效）</b> : null}
                   </span>
                 </div>
                 <Board2DView project={project} />
               </div>
             ) : (
-              renderNoProject("还没有可查看的布线", "生成 PCB 后，这里用 2D 视图显示板框、元件轮廓、焊盘、顶层/底层走线、过孔与未布通飞线；支持图层切换、网络高亮、缩放平移与修改策略后重新布线。")
+              renderNoProject("还没有 PCB 模型", "这是与 3D 模型分开的板级设计模型：2D 显示板框、元件轮廓、焊盘、顶/底层走线、过孔与飞线，支持图层切换、网络高亮与重新布线。制造文件（Gerber / 钻孔 / 网表）在「导出下载」中。")
+            )
+          )}
+
+          {/* ---- 3D 模型（独立网格 STL/OBJ，非 PCB 设计） ---- */}
+          {tab === "model3d" && (
+            project ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 px-3 py-1.5 text-[10.5px] text-muted">
+                  <span className="eyebrow text-[8px] text-muted">3D 模型 · 独立网格文件</span>
+                  <span>元件 <b className="font-mono text-ink">{project.summary.components}</b></span>
+                  <span>过孔 <b className="font-mono text-ink">{project.summary.vias}</b></span>
+                  <span>板体 <b className="font-mono text-ink">{project.summary.board.width_mm}×{project.summary.board.height_mm}×{project.summary.board.thickness_mm} mm</b></span>
+                  <span className="ml-auto flex items-center gap-1.5">
+                    <a href={`${STUDIO_API}/projects/${project.id}/download/model.stl`} className="inline-flex h-6 items-center rounded-md border border-line bg-white px-2 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+                      下载 STL
+                    </a>
+                    <a href={`${STUDIO_API}/projects/${project.id}/download/model.obj`} className="inline-flex h-6 items-center rounded-md border border-line bg-white px-2 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+                      下载 OBJ
+                    </a>
+                  </span>
+                </div>
+                <Board3DView scene={project.scene} />
+              </div>
+            ) : busy === "generate" ? (
+              <EmptyState
+                icon={<Spinner className="h-5 w-5 text-accent" />}
+                title="正在生成独立 3D 模型"
+                hint="解析需求 → 网表/BOM/布局 → 自动布线 → DRC → 3D 网格。均衡 / 质量优先策略需要数秒，请稍候…"
+              />
+            ) : (
+              renderNoProject("还没有独立 3D 模型", "这里是由设计数据实时生成的独立 3D 网格（STL / OBJ，毫米单位），可用于切片 3D 打印或导入机械 CAD；与「PCB 模型」分开。想在浏览器内查看可旋转预览，请切到「PCB 3D 预览」。")
+            )
+          )}
+
+          {/* ---- PCB 3D 预览模式（仅预览，不导出模型） ---- */}
+          {tab === "pcb3d" && (
+            project ? (
+              <div className="flex min-h-0 flex-1 flex-col">
+                <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line/60 bg-accent-soft/40 px-3 py-1.5 text-[10.5px] text-ink-soft">
+                  <span className="inline-flex items-center gap-1.5 rounded-md border border-accent/40 bg-white px-2 py-0.5 font-medium text-accent-dark">
+                    <span className="h-1.5 w-1.5 rounded-full bg-accent" />PCB 3D 预览模式
+                  </span>
+                  <span>只读可视化 · 可旋转 / 切视角 / 切图层 · 不修改 PCB 模型</span>
+                  <button type="button" onClick={() => setTab("model3d")} className="ml-auto text-[10.5px] font-medium text-accent-dark underline decoration-dotted hover:no-underline">
+                    去导出 3D 模型 →
+                  </button>
+                </div>
+                <Board3DView scene={project.scene} />
+              </div>
+            ) : (
+              renderNoProject("还没有可预览的 PCB 3D 场景", "生成 PCB 后，这里以只读预览模式展示板子在三维空间中的样子：旋转、切换轴测/俯视/侧视/底视、开关元件/走线/焊盘/过孔/位号图层。此模式仅用于预览，导出网格请到「3D 模型」。")
+            )
+          )}
+
+          {/* ---- PCB 视频 ---- */}
+          {tab === "video" && (
+            project ? (
+              <VideoPanel project={project} />
+            ) : (
+              renderNoProject("还没有可生成视频的 PCB", "生成 PCB 后，这里把当前工程的真实板框、焊盘、走线、过孔与元件逐帧绘制并本地编码为 MP4：装配演示 / 3D 环绕 / 布线巡检三种风格可选。")
             )
           )}
 
@@ -464,7 +499,7 @@ export function StudioPage() {
                   setProject(proj);
                   void refreshHistory();
                 }}
-                onOpenLayout={() => setTab("layout2d")}
+                onOpenLayout={() => setTab("pcb")}
               />
             ) : (
               renderNoProject("还没有可编辑的引脚表", "生成 PCB 后，这里列出每个元件的全部焊盘、引脚名与所属网络：可逐脚改网络、新建自定义网络、在同元件内交换两脚网络，应用后自动重建网表并重新自动布线。")
@@ -503,7 +538,7 @@ export function StudioPage() {
           <b className="font-medium text-ink-soft">元件库来源声明：</b>
           {health?.attribution || "嘉立创EDA/EasyEDA官方库 · https://lceda.cn/ · https://easyeda.com"}
         </span>
-        <span className="hidden xl:inline">3D 预览由本地设计数据实时生成，非官方 3D 模型文件</span>
+        <span className="hidden xl:inline">PCB / 3D 模型 / 视频均由本地设计数据实时生成 · 无模板 · 预览非官方 3D 模型文件</span>
         <span className="ml-auto">不提供付款 / 自动下单能力 · 制造与贴片参数请人工确认</span>
       </footer>
     </div>

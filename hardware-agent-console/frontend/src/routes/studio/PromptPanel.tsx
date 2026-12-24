@@ -41,7 +41,7 @@ export function PromptPanel({ prompt, onPrompt, options, onOptions, presets, bus
       <div className="panel-header">
         <div className="flex items-center gap-2">
           <span className="eyebrow text-accent-dark">STEP 01 · 指令输入</span>
-          <span className="text-[11px] font-semibold text-ink">一句话生成 PCB 3D 模型并自动布线</span>
+          <span className="text-[11px] font-semibold text-ink">一句话无模板生成 PCB 并自动布线</span>
         </div>
         <span className={cn("inline-flex h-[19px] items-center rounded-full border px-1.5 font-mono text-[9px]", aiConfigured ? "border-accent/35 bg-accent-soft text-accent-dark" : "border-line bg-white/70 text-muted")}>
           AI {aiConfigured ? "已配置" : "本地规则"}
@@ -152,7 +152,7 @@ export function PromptPanel({ prompt, onPrompt, options, onOptions, presets, bus
               <path d="m8 9 4-2 4 2v4l-4 2-4-2V9Z" />
             </svg>
           )}
-          {busy ? "正在生成原理图 → 布线 → DRC → 3D 模型…" : "生成 PCB 3D 模型 + 自动布线"}
+          {busy ? "正在从指令生成 PCB → 布线 → DRC → 3D…" : "生成 PCB + 自动布线"}
         </button>
         <div className="text-center text-[9.5px] text-muted">Ctrl / ⌘ + Enter 运行 · 布线较慢时可先选「快速」策略</div>
       </div>

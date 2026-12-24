@@ -1,7 +1,10 @@
 import { createBrowserRouter, Link, useRouteError } from "react-router-dom";
 
+import { HubPage } from "@/routes/hub/HubPage";
+import { OpenCodePage } from "@/routes/opencode/OpenCodePage";
 import { RootLayout } from "@/routes/root/RootLayout";
 import { StudioPage } from "@/routes/studio/StudioPage";
+import { WorkbenchPage } from "@/routes/workbench/WorkbenchPage";
 import { WorkflowPage } from "@/routes/workflows/WorkflowPage";
 
 function RouteError() {
@@ -27,12 +30,22 @@ function RouteError() {
 
 export const router = createBrowserRouter([
   {
+    path: "/wb",
+    element: <WorkbenchPage />,
+    errorElement: <RouteError />,
+  },
+  {
+    path: "/wb/*",
+    element: <WorkbenchPage />,
+    errorElement: <RouteError />,
+  },
+  {
     path: "/studio",
     element: <StudioPage />,
     errorElement: <RouteError />,
   },
   {
-    path: "/",
+    path: "/workflows",
     element: <RootLayout />,
     errorElement: <RouteError />,
     children: [
@@ -41,5 +54,15 @@ export const router = createBrowserRouter([
         element: <WorkflowPage />,
       },
     ],
+  },
+  {
+    path: "/opencode",
+    element: <OpenCodePage />,
+    errorElement: <RouteError />,
+  },
+  {
+    path: "/",
+    element: <HubPage />,
+    errorElement: <RouteError />,
   },
 ]);
