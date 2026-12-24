@@ -2280,3 +2280,4 @@ curl -X POST http://127.0.0.1:8010/api/wb/providers/deepseek -H "Content-Type: a
 ---
 
 *本文档基于真实代码、真实 CLI 帮助文本、真实 `netlist_help()` 和实测跑通的仿真结果整理。*
+#嘉立创EDA #AI生态热身赛
