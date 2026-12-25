@@ -231,6 +231,54 @@ def run_turn(session_id: str | None, text: str, *, provider: str | None = None, 
         lines.append("\n下一步：\n" + "\n".join(f"- {a}" for a in answer["next_actions"][:5]))
     content = "\n".join(lines).strip()
 
+    # ---- 4.5 3D preview images visible directly inside Agent chat -----------------
+    images: list[dict[str, Any]] = []
+    image_error = ""
+    wants_3d = any(k in text.lower() for k in ("3d", "三维", "立体", "预览图", "外观图"))
+    if board_project is not None or wants_3d:
+        try:
+            from . import board_sim
+            src_design = src_routing = src_spec = None
+            pid_tag = "preview"
+            if board_project is not None and isinstance(board_project.get("design"), dict):
+                src_design = board_project.get("design")
+                src_routing = board_project.get("routing") or {}
+                src_spec = board_project.get("spec") or {}
+                pid_tag = str(board_project.get("id") or "preview")
+            else:
+                for row in store.list_projects()[:8]:
+                    pj = store.get_project(str(row.get("id")))
+                    if pj and isinstance(pj.get("design"), dict):
+                        src_design, src_routing, src_spec = pj["design"], pj.get("routing") or {}, pj.get("spec") or {}
+                        pid_tag = str(pj.get("id"))
+                        break
+            if src_design is None:
+                # Fallback to newest Studio run JSON on disk
+                try:
+                    from app.studio import jlc_library
+                    rdir = jlc_library.data_dir() / "runs"
+                    files = sorted(rdir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+                    if files:
+                        rd = json.loads(files[0].read_text(encoding="utf-8"))
+                        src_design, src_routing, src_spec = rd.get("design"), rd.get("routing") or {}, rd.get("spec") or {}
+                        pid_tag = str(rd.get("id") or files[0].stem)
+                except Exception:  # noqa: BLE001
+                    pass
+            if src_design is not None:
+                safe_tag = re.sub(r"[^A-Za-z0-9_-]", "_", pid_tag)[:48]
+                out_dir = cat.data_dir().parent / "lab_runs" / f"agent_{safe_tag}"
+                out_dir.mkdir(parents=True, exist_ok=True)
+                png_path = out_dir / "board_3d_preview.png"
+                board_sim.render_board_3d_png(src_design, src_routing, src_spec, png_path, title="Agent 整板 3D 预览图")
+                images.append({
+                    "kind": "board_3d", "label": "整板 3D 预览图（点击可放大）",
+                    "url": f"/api/lab/artifacts/agent_{safe_tag}/board_3d_preview.png",
+                    "source": "local_zbuffer_3d",
+                })
+                content += "\n\n已为你生成整板 3D 预览图（见下方图片）。如需嘉立创官方软件内的 2D/3D 原图，可打开「AI 实验室」勾选嘉立创 CLI 出图。"
+        except Exception as exc:  # noqa: BLE001
+            image_error = f"{type(exc).__name__}: {str(exc)[:200]}"
+
     assistant_msg = {
         "role": "assistant", "content": content, "ts": _now(),
         "intent": reasoned["intent"], "intent_label": reasoned["intent_label"],
@@ -240,12 +288,16 @@ def run_turn(session_id: str | None, text: str, *, provider: str | None = None, 
         "project_id": board_project["id"] if board_project else None,
         "suggested_tools": answer.get("suggested_tools") or [],
         "timings_ms": reasoned["timings_ms"],
+        "images": images,
     }
+    if image_error:
+        assistant_msg["image_error"] = image_error
     session["messages"].append(assistant_msg)
     turn = {
         "id": store.new_id("turn"), "ts": _now(), "prompt": text, "content": content,
         "plan": plan, "tool_calls": tool_calls, "reasoning": reasoned,
         "project_id": board_project["id"] if board_project else None,
+        "images": images,
         "ms": round((time.perf_counter() - started) * 1000, 1),
     }
     session.setdefault("turns", []).append(turn)
@@ -253,7 +305,7 @@ def run_turn(session_id: str | None, text: str, *, provider: str | None = None, 
     session["provider"] = provider or ""
     session["model"] = model or ""
     store.save_session(session)
-    _emit(emit, {"type": "answer", "content": content, "message": assistant_msg})
+    _emit(emit, {"type": "answer", "content": content, "message": assistant_msg, "images": images})
     _emit(emit, {"type": "done", "ms": turn["ms"], "session_id": session["id"]})
     return {"session": session, "turn": turn}
 

@@ -36,7 +36,8 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import agent_ai
-from app.studio import autorouter, design as design_mod, drc, examples as examples_mod, exporters, jlc_cli, jlc_library, model3d, pcb_video, pin_edit, prompt_parser
+from app.studio import autorouter, design as design_mod, drc, exporters, jlc_cli, jlc_library, model3d, pcb_video, pin_edit, prompt_parser
+from app.workbench import agent_config
 
 APP_VERSION = "1.0.0"
 STEPS = ("parse", "design", "route", "drc", "scene")
@@ -73,6 +74,16 @@ except Exception as _wb_exc:  # noqa: BLE001
 
     _logging.getLogger(__name__).warning("workbench router unavailable: %s", _wb_exc)
 
+# AI Lab: whole-board experiments, JLC native CLI, EA+RL, rollback DAG & multi-agent /api/lab/*
+try:  # pragma: no cover - optional module, studio keeps working without it
+    from app.workbench.lab_api import router as lab_router
+
+    app.include_router(lab_router)
+except Exception as _lab_exc:  # noqa: BLE001
+    import logging as _logging
+
+    _logging.getLogger(__name__).warning("lab router unavailable: %s", _lab_exc)
+
 
 def _runs_dir() -> Path:
     d = jlc_library.data_dir() / "runs"
@@ -94,6 +105,14 @@ def _ms(t0: float) -> int:
 
 def _new_id() -> str:
     return datetime.now().strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(2)
+
+
+def _require_board_creation_key() -> dict[str, Any]:
+    """Board creation / routing requires a configured model API key (HTTP 403 code=api_key_required)."""
+    try:
+        return agent_config.require_agent_api_key()
+    except agent_config.AgentAPIKeyRequired as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from exc
 
 
 def _run_path(pid: str) -> Path:
@@ -462,7 +481,11 @@ def studio_health() -> dict[str, Any]:
             {"id": "dense", "label": "高密过孔", "hint": "交替过孔代价，适合细间距器件"},
         ],
         "presets": STUDIO_PRESETS,
-        "examples": examples_mod.list_examples(),
+        "board_creation": {
+            "requires_api_key": True,
+            "api_key_configured": bool(agent_config.global_api_key_status().get("configured")),
+            "message": "创建电路板前必须先配置模型 API Key（可在「AI 实验室 → API Keys」或「Workbench → 服务商」中配置）。",
+        },
         "video_styles": [
             {"id": "assembly", "label": "装配演示", "hint": "基板→焊盘→走线→元件逐步呈现"},
             {"id": "orbit", "label": "3D 环绕", "hint": "伪 3D 倾斜板缓慢旋转"},
@@ -523,6 +546,7 @@ def studio_projects() -> dict[str, Any]:
 
 @app.post("/api/studio/projects")
 async def studio_create_project(body: ProjectCreate) -> dict[str, Any]:
+    _require_board_creation_key()
     prompt = body.prompt.strip()
     t0 = time.perf_counter()
     spec = await prompt_parser.parse_prompt(prompt, use_ai=body.use_ai)
@@ -576,6 +600,7 @@ def studio_delete_project(pid: str) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/reroute")
 async def studio_reroute(pid: str, body: RerouteBody) -> dict[str, Any]:
+    _require_board_creation_key()
     proj = _load_project(pid)
     applied = _apply_overrides(
         proj["spec"], strategy=body.strategy, chamfer=body.chamfer, layers=body.layers,
@@ -606,6 +631,7 @@ def studio_project_pins(pid: str) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/pins")
 async def studio_project_edit_pins(pid: str, body: PinEditBody) -> dict[str, Any]:
+    _require_board_creation_key()
     proj = _load_project(pid)
     edits = [e.model_dump() for e in body.edits]
     result = pin_edit.apply_pin_edits(proj["design"], proj["spec"], edits)
@@ -695,42 +721,6 @@ def studio_list_videos(pid: str) -> dict[str, Any]:
                 "download": f"/api/studio/projects/{pid}/download/video-{style}",
             })
     return {"items": items, "styles": list(styles)}
-
-
-# ---------------------------------------------------------------------------
-# Template-free example projects
-# ---------------------------------------------------------------------------
-
-
-@app.get("/api/studio/examples")
-def studio_examples() -> dict[str, Any]:
-    return examples_mod.list_examples()
-
-
-@app.post("/api/studio/examples/{example_id}/materialize")
-async def studio_materialize_example(example_id: str) -> dict[str, Any]:
-    ex = next((e for e in examples_mod.EXAMPLES if e["id"] == example_id), None)
-    if not ex:
-        raise HTTPException(status_code=404, detail=f"示例不存在：{example_id}")
-    mapping = examples_mod.list_examples()
-    existing = next((i["project_id"] for i in mapping["items"] if i["id"] == example_id and i.get("project_id")), None)
-    if existing and _run_path(existing).is_file():
-        return {"ok": True, "created": False, "project": _require_project(existing)}
-    spec = await prompt_parser.parse_prompt(ex["prompt"], use_ai=False)
-    result = await asyncio.to_thread(_run_full_pipeline, ex["prompt"], spec, 0)
-    pid = _new_id()
-    proj: dict[str, Any] = {
-        "id": pid, "prompt": ex["prompt"], "created_at": _now(), "updated_at": _now(),
-        "revision": 1, "spec": spec, "design": result["design"], "routing": result["routing"],
-        "drc": result["drc"], "scene": result["scene"], "log": result["log"],
-        "timings": result["timings"], "package": None, "last_cli": None,
-        "example_id": example_id, "template_free": True,
-    }
-    proj["summary"] = _summary_of(spec, proj["design"], proj["routing"], proj["drc"], proj["timings"])
-    proj["artifacts"] = _artifacts(pid)
-    await asyncio.to_thread(_save_project, proj)
-    examples_mod.set_project_id(example_id, pid)
-    return {"ok": True, "created": True, "project": proj}
 
 
 # ---------------------------------------------------------------------------
@@ -1129,6 +1119,12 @@ def studio_spa(rest: str = "") -> HTMLResponse:
 @app.get("/wb", include_in_schema=False)
 @app.get("/wb/{rest:path}", include_in_schema=False)
 def workbench_spa(rest: str = "") -> HTMLResponse:
+    return HTMLResponse(_index_html())
+
+
+@app.get("/lab", include_in_schema=False)
+@app.get("/lab/{rest:path}", include_in_schema=False)
+def lab_spa(rest: str = "") -> HTMLResponse:
     return HTMLResponse(_index_html())
 
 

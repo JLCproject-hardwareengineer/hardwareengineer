@@ -5,8 +5,6 @@ import { CommandLine } from "./CommandLine";
 import { runCliLine, type CliCtx, type LineKind } from "./cliMode";
 import { AgentScreen } from "./screens/AgentScreen";
 import { CatalogScreen } from "./screens/CatalogScreen";
-import { ExampleScreen } from "./screens/ExampleScreen";
-import { ExamplesScreen } from "./screens/ExamplesScreen";
 import { FlowScreen } from "./screens/FlowScreen";
 import { HelpScreen } from "./screens/HelpScreen";
 import { HomeScreen } from "./screens/HomeScreen";
@@ -39,7 +37,6 @@ const NAV_ITEMS: { id: ScreenId; label: string }[] = [
   { id: "sim", label: "仿真" },
   { id: "providers", label: "服务商" },
   { id: "tools", label: "工具" },
-  { id: "examples", label: "实例" },
   { id: "legacy", label: "桥接" },
   { id: "reason", label: "推理" },
 ];
@@ -72,10 +69,6 @@ function renderScreen(props: ScreenProps, screen: ScreenId) {
       return <ToolScreen {...props} />;
     case "legacy":
       return <LegacyScreen {...props} />;
-    case "examples":
-      return <ExamplesScreen {...props} />;
-    case "example":
-      return <ExampleScreen {...props} />;
     case "reason":
       return <ReasonScreen {...props} />;
     case "sim":
@@ -199,11 +192,8 @@ export function WorkbenchPage() {
           navigate("legacy", arg ? { args: arg } : {});
           break;
         case "/examples":
-          navigate("examples");
-          break;
         case "/example":
-          if (!arg) navigate("examples");
-          else navigate("example", { id: arg });
+          notify("项目实例已全部删除；创建电路板需要先在「服务商」或 AI Lab 中配置 API Key", "err");
           break;
         case "/reason":
         case "/ask":

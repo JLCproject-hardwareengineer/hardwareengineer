@@ -47,10 +47,23 @@ def tool(name: str, group: str, title: str, description: str,
     return deco
 
 
+def is_board_creation_tool(name: str) -> bool:
+    """Tools that generate/route/DRC/export a circuit board from a prompt."""
+    spec = TOOLS.get(name)
+    return bool(spec and spec.get("group") == "pcb")
+
+
 def run_tool(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
     spec = TOOLS.get(name)
     if not spec:
         return {"ok": False, "tool": name, "error": f"unknown tool: {name}", "result": None, "ms": 0}
+    if is_board_creation_tool(name):
+        from . import agent_config
+        try:
+            agent_config.require_agent_api_key()
+        except agent_config.AgentAPIKeyRequired as exc:
+            return {"ok": False, "tool": name, "error": "api_key_required", "code": "api_key_required",
+                    "detail": exc.detail, "result": None, "ms": 0}
     started = time.perf_counter()
     try:
         result = spec["handler"](dict(args or {}))
@@ -796,13 +809,13 @@ def _legacy_run(args):
 
 
 # ===========================================================================
-# SYSTEM / PROJECTS / EXAMPLES
+# SYSTEM / PROJECTS
 # ===========================================================================
 
 
-@tool("system_overview", "system", "系统总览", "Catalog, providers, tools, legacy CLI and examples at a glance.", properties={})
+@tool("system_overview", "system", "系统总览", "Catalog, providers, tools and legacy CLI at a glance.", properties={})
 def _system_overview(_args):
-    from . import catalog as cat, examples, legacy_cli, providers
+    from . import agent_config, catalog as cat, legacy_cli, providers
     store = cat.get_store()
     stats = store.stats()
     return {
@@ -811,7 +824,11 @@ def _system_overview(_args):
         "tools": len(TOOLS),
         "tool_groups": groups_summary(),
         "legacy": legacy_cli.status(),
-        "examples": len(examples.list_examples()),
+        "board_creation": {
+            "requires_api_key": True,
+            "api_key_configured": bool(agent_config.global_api_key_status().get("configured")),
+            "message": "创建电路板前必须配置 AI API Key（服务商或 AI Lab）",
+        },
     }
 
 
@@ -828,21 +845,6 @@ def _project_get(args):
     if not proj:
         raise KeyError("project not found")
     return proj
-
-
-@tool("example_list", "system", "示例项目列表", "List the three example projects generated outside the agent.", properties={})
-def _example_list(_args):
-    from . import examples
-    return {"examples": examples.list_examples()}
-
-
-@tool("example_get", "system", "示例项目详情", "Get one example project by id.", properties={"id": {"type": "string"}}, required=["id"])
-def _example_get(args):
-    from . import examples
-    ex = examples.get_example(str(args.get("id") or ""))
-    if not ex:
-        raise KeyError("example not found")
-    return ex
 
 
 @tool("tool_list", "system", "工具列表", "List registered tools, optionally filtered by group.", properties={"group": {"type": "string"}})

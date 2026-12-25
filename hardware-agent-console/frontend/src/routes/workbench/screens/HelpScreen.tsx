@@ -7,12 +7,10 @@ const COMMANDS: [string, string][] = [
   ["/flow [需求描述]", "新建 PCB 流程并进入分步界面（一步一屏，完成后自动跳转下一步）"],
   ["/catalog [关键词]", "检索立创元件库"],
   ["/part <料号>", "查看元件详情，例如 /part C8734"],
-  ["/providers", "配置 AI 服务商与 API Key（32 家，14 家常用置顶）"],
-  ["/tools [分组]", "浏览工具集（55 个工具，8 个分组）"],
+  ["/providers", "配置 AI 服务商与 API Key（76 家，14 家常用置顶，按国际/国内/聚合/云/本地分类）"],
+  ["/tools [分组]", "浏览工具集（64 个工具，9 个分组）"],
   ["/tool <名称> [JSON 参数]", "直接运行某个工具，例如 /tool calc_ohm {\"voltage\":5,\"current\":0.02}"],
   ["/legacy <参数>", "调用原命令行程序，例如 /legacy engine list"],
-  ["/examples", "查看三个项目实例"],
-  ["/example <实例 ID>", "打开某个实例的详情"],
   ["/reason <问题> · /ask <问题>", "推理与证据检索（本地分析 + 计算器 + 元件库 + 联网 + LLM）"],
   ["/cli", "切换到纯命令行单行模式（只显示命令行一行 + 文本输出）"],
   ["/clear", "清空终端输出记录"],
@@ -28,7 +26,6 @@ const SCREENS: [string, string][] = [
   ["AI 服务商", "管理 API Key、模型、Base URL、默认服务商与连通性测试"],
   ["工具集 / 工具运行", "按分组浏览工具，按 JSON Schema 自动生成表单并运行"],
   ["命令行桥接", "原 hw_audit 命令行程序 105 条命令的桥接执行"],
-  ["示例项目", "三个完整项目实例：流程步骤、BOM、布线、DRC、导出文件"],
   ["推理面板", "带证据链与自检的硬件推理"],
   ["帮助", "本界面"],
 ];
@@ -69,7 +66,8 @@ export function HelpScreen({ navigate }: ScreenProps) {
 
         <Section title="设计约定">
           <ul className="flex flex-col gap-1.5 text-xs leading-relaxed text-[#b9c7bf]">
-            <li>· AI Agent 不含任何项目模板或预设提示词；示例项目单独存放在「示例项目」界面。</li>
+            <li>· 全部项目实例与示例已删除；AI Agent 不含任何项目模板或预设板子。</li>
+            <li>· 创建电路板（Studio 工程、Workbench 流程、PCB 工具、AI Lab 提示词建板）前必须先配置任意 AI 服务商 API Key，否则返回 403 api_key_required。</li>
             <li>· 立创元件库以 lcscat/1 分片格式存储，单个分片不超过 100MB，查询时只解压所需数据块，内存预算 100MB。</li>
             <li>· AI 服务商 Key 只保存在本机配置中，界面仅显示掩码；也可用环境变量提供。</li>
             <li>· 原命令行程序保持可独立运行，同时通过桥接融合进图形界面与 MCP。</li>

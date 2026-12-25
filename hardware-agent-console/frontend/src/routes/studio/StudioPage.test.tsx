@@ -17,6 +17,7 @@ const HEALTH = {
   library: { total: 41, official_footprints: 16, in_stock: 41, db_path: "/tmp/jlc.sqlite3", attribution: ATTRIBUTION },
   cli: { mode: "command_only", detected: false, authenticated: false, binary: "", note: "未检测到 CLI" },
   ai: { configured: false, model: null },
+  board_creation: { requires_api_key: true, api_key_configured: true },
   attribution: ATTRIBUTION,
   license_notice: "使用官方库时请声明出处为嘉立创EDA/EasyEDA官方库",
 };
@@ -252,17 +253,6 @@ function baseHandler(extra?: Handler): Handler {
         total_keywords: 2,
         attribution: ATTRIBUTION,
         rate_limit_note: "仅调用官方 API",
-      };
-    }
-    if (url.pathname === "/api/studio/examples") {
-      return {
-        items: [
-          { id: "stm32-dev", title: "STM32 四层黑金开发板", badge: "MCU / 4 层", prompt: "做一个 85x60mm 四层黑色沉金 STM32F103 开发板", highlights: ["四层黑色沉金"], strategy: "balanced", project_id: null, template_free: true },
-          { id: "atmega-min", title: "ATmega328P 最小系统", badge: "MCU / 2 层", prompt: "ATmega328P 最小系统板", highlights: ["16MHz 晶振"], strategy: "balanced", project_id: null, template_free: true },
-          { id: "sensor-hub", title: "多传感器采集板", badge: "IoT / 传感器", prompt: "70x50mm 两层蓝色板", highlights: ["AHT20"], strategy: "fast", project_id: null, template_free: true },
-        ],
-        total: 3,
-        note: "无模板",
       };
     }
     if (url.pathname.endsWith("/videos")) return { items: [], styles: ["assembly", "orbit", "inspect"] };
@@ -696,6 +686,28 @@ describe("StudioPage", () => {
     await user.click(screen.getByRole("button", { name: "重置筛选" }));
     expect(screen.getByText("第 1/2 页 · 12 个")).toBeInTheDocument();
     expect(screen.getByText("全部类型")).toBeInTheDocument();
+  });
+
+  it("blocks board creation without an API key and links to key settings", async () => {
+    stubFetch(
+      baseHandler((url, init) => {
+        if (url.pathname === "/api/studio/health") {
+          return { ...HEALTH, board_creation: { requires_api_key: true, api_key_configured: false } };
+        }
+        if (url.pathname === "/api/studio/projects" && init?.method === "POST") {
+          return { detail: { code: "api_key_required", message: "创建电路板前必须配置 AI 服务商 API Key" } };
+        }
+        return undefined;
+      }),
+    );
+    renderPage();
+    await waitFor(() => expect(screen.getByTestId("studio-gate-banner")).toBeInTheDocument());
+    expect(screen.getByTestId("studio-gate-banner")).toHaveTextContent("创建电路板前必须配置 AI API Key");
+    expect(screen.getByRole("link", { name: /去配置 API Key/ })).toHaveAttribute("href", "/lab?tab=keys");
+    const submit = screen.getByRole("button", { name: /创建电路板需先配置 API Key/ });
+    expect(submit).toBeDisabled();
+    expect(screen.getByRole("button", { name: "需先配置 API Key" })).toBeDisabled();
+    expect(screen.queryByText("无模板")).not.toBeInTheDocument();
   });
 
   it("starts a full-catalog enumeration job from the library panel", async () => {

@@ -1,4 +1,4 @@
-"""Local persistence for workbench projects, flows, agent sessions and examples.
+"""Local persistence for workbench projects, flows and agent sessions.
 
 Everything lives under ``data/workbench/``.  Public payloads never contain
 absolute filesystem paths: locations are exposed as workspace-relative names.
@@ -150,44 +150,6 @@ def delete_project(pid: str) -> bool:
         path.unlink()
         return True
     return False
-
-
-# ---------------------------------------------------------------------------
-# Examples (generated projects that live OUTSIDE the agent)
-# ---------------------------------------------------------------------------
-
-
-def save_example(example: dict[str, Any]) -> dict[str, Any]:
-    eid = example.get("id") or new_id("ex")
-    example["id"] = eid
-    example["location"] = f"examples/{eid}"
-    with _LOCK:
-        _write(_sub("examples") / f"{eid}.json", example)
-    return example
-
-
-def get_example(eid: str) -> dict[str, Any] | None:
-    return _read(_sub("examples") / f"{eid}.json")
-
-
-def list_examples() -> list[dict[str, Any]]:
-    items = []
-    for path in sorted(_sub("examples").glob("*.json")):
-        data = _read(path)
-        if not data:
-            continue
-        items.append({
-            "id": data.get("id"),
-            "title": data.get("title", ""),
-            "prompt": data.get("prompt", ""),
-            "created_at": data.get("created_at", ""),
-            "created_via": data.get("created_via", "cli"),
-            "location": data.get("location", ""),
-            "summary": data.get("summary") or {},
-            "artifacts": [a.get("name") for a in (data.get("artifacts") or [])],
-            "steps": len(data.get("steps") or []),
-        })
-    return items
 
 
 # ---------------------------------------------------------------------------

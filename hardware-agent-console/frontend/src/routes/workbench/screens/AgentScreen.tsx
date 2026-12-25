@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 
-import { agentStream, wbApi } from "../wbApi";
+import { agentStream, wbApi, WbError as WbApiError } from "../wbApi";
+import type { ProviderInfo } from "../wbTypes";
 import type { AgentEvent, AgentMessage, AgentSession, ScreenProps } from "../wbTypes";
 import { CARD, ScreenShell, WbBadge, WbButton, WbEmpty, WbError, errText, fmtTime } from "../ui";
 
@@ -59,6 +61,25 @@ function MessageBlock({
         {msg.project_id && <WbBadge tone="ok">项目 {msg.project_id}</WbBadge>}
       </div>
       <div className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[#dfe9e3]">{msg.content}</div>
+      {msg.images && msg.images.length > 0 && (
+        <div className="mt-3 grid grid-cols-1 gap-2.5 md:grid-cols-2" data-testid="agent-images">
+          {msg.images.map((im, idx) => (
+            <a
+              key={`${im.url}-${idx}`}
+              href={im.url}
+              target="_blank"
+              rel="noreferrer"
+              className="group block overflow-hidden rounded-lg border border-[#26352c] bg-[#0d1310] hover:border-[#c9f25c]"
+            >
+              <div className="flex items-center justify-between border-b border-[#1d2a23] px-2.5 py-1.5 font-mono text-[10px] text-[#9fb0a6] group-hover:text-[#c9f25c]">
+                <span>{im.label || "3D 预览图"}</span>
+                <span>点击放大 ↗</span>
+              </div>
+              <img src={im.url} alt={im.label || "board 3d preview"} className="block h-auto w-full object-contain" loading="lazy" />
+            </a>
+          ))}
+        </div>
+      )}
       {msg.tool_calls && <ToolCalls calls={msg.tool_calls} />}
       {msg.citations && msg.citations.length > 0 && (
         <div className="mt-2.5 border-t border-[#1f2b25] pt-2">
@@ -94,6 +115,73 @@ function MessageBlock({
   );
 }
 
+function AgentKeyGateCard({ onSaved }: { onSaved: () => void }) {
+  const [provs, setProvs] = useState<ProviderInfo[]>([]);
+  const [pid, setPid] = useState("deepseek");
+  const [apiKey, setApiKey] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+
+  useEffect(() => {
+    wbApi.providers().then((r) => {
+      setProvs(r.providers || []);
+      if (r.default) setPid(r.default);
+    }).catch(() => undefined);
+  }, []);
+
+  const save = async () => {
+    if (!apiKey.trim()) return;
+    setSaving(true);
+    setMsg("");
+    try {
+      await wbApi.saveProvider(pid, { api_key: apiKey.trim(), make_default: true });
+      setApiKey("");
+      onSaved();
+    } catch (e) {
+      setMsg(errText(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="rounded-xl border border-[#6b5522] bg-[#1d180d] p-3.5 text-xs text-[#f3d48a]" data-testid="agent-key-gate-card">
+      <div className="font-semibold">未配置模型 API Key —— Agent 无法在未配置 API 的情况下启动</div>
+      <p className="mt-1 leading-relaxed text-[#cbb988]">
+        在下方直接填入厂商 API Key（保存后自动设为默认，所有未单独设 Key 的 Agent 均可共用），或前往 AI 实验室为每个 Agent 配置不同 Key。
+      </p>
+      <div className="mt-2.5 flex flex-wrap items-center gap-2">
+        <select
+          value={pid}
+          onChange={(e) => setPid(e.target.value)}
+          className="h-8 rounded border border-[#3c351f] bg-[#12120d] px-2 font-mono text-xs text-[#e8efe9]"
+        >
+          {(provs.length ? provs : [{ id: "deepseek", name: "DeepSeek" } as ProviderInfo]).map((p) => (
+            <option key={p.id} value={p.id}>{p.name || p.id}</option>
+          ))}
+        </select>
+        <input
+          type="password"
+          value={apiKey}
+          onChange={(e) => setApiKey(e.target.value)}
+          placeholder="粘贴你的 API Key（sk-...）"
+          className="h-8 min-w-[200px] flex-1 rounded border border-[#3c351f] bg-[#12120d] px-2.5 font-mono text-xs text-[#e8efe9]"
+        />
+        <button
+          type="button"
+          disabled={saving || !apiKey.trim()}
+          onClick={() => void save()}
+          className="h-8 rounded bg-[#c9f25c] px-3 font-semibold text-[#0b0e0c] disabled:opacity-50"
+        >
+          {saving ? "保存中…" : "保存并解锁 Agent"}
+        </button>
+        <Link to="/lab" className="text-[#c9f25c] hover:underline">AI 实验室高级配置 →</Link>
+      </div>
+      {msg && <div className="mt-2 text-[#ff8b82]">{msg}</div>}
+    </div>
+  );
+}
+
 export function AgentScreen({ params, navigate, notify }: ScreenProps) {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [sid, setSid] = useState<string | undefined>(params.session_id);
@@ -103,6 +191,7 @@ export function AgentScreen({ params, navigate, notify }: ScreenProps) {
   const [liveAnswer, setLiveAnswer] = useState("");
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
+  const [gateBlocked, setGateBlocked] = useState(false);
   const [loadError, setLoadError] = useState("");
   const sidRef = useRef<string | undefined>(params.session_id);
   const streamingRef = useRef(false);
@@ -184,7 +273,10 @@ export function AgentScreen({ params, navigate, notify }: ScreenProps) {
         }
         refreshSessions();
       } catch (e) {
-        if (!ctrl.signal.aborted && aliveRef.current) setError(errText(e));
+        if (!ctrl.signal.aborted && aliveRef.current) {
+          setError(errText(e));
+          setGateBlocked((e instanceof WbApiError && (e.status === 403 || e.code === "api_key_required")) || /api_key_required|未配置.*API Key|配置模型 API/i.test(errText(e)));
+        }
       } finally {
         streamingRef.current = false;
         if (aliveRef.current) {
@@ -347,6 +439,7 @@ export function AgentScreen({ params, navigate, notify }: ScreenProps) {
               </div>
             </div>
           )}
+          {gateBlocked && <AgentKeyGateCard onSaved={() => { setGateBlocked(false); setError(""); notify("API Key 已保存，Agent 已解锁，可以重新发送消息了", "ok"); }} />}
           {error && <WbError error={error} />}
           <div ref={bottomRef} />
         </div>

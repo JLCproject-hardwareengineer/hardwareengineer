@@ -1,6 +1,7 @@
 import { createBrowserRouter, Link, useRouteError } from "react-router-dom";
 
 import { HubPage } from "@/routes/hub/HubPage";
+import { LabPage } from "@/routes/lab/LabPage";
 import { OpenCodePage } from "@/routes/opencode/OpenCodePage";
 import { RootLayout } from "@/routes/root/RootLayout";
 import { StudioPage } from "@/routes/studio/StudioPage";
@@ -58,6 +59,16 @@ export const router = createBrowserRouter([
   {
     path: "/opencode",
     element: <OpenCodePage />,
+    errorElement: <RouteError />,
+  },
+  {
+    path: "/lab",
+    element: <LabPage />,
+    errorElement: <RouteError />,
+  },
+  {
+    path: "/lab/*",
+    element: <LabPage />,
     errorElement: <RouteError />,
   },
   {

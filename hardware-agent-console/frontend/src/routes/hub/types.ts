@@ -1,5 +1,5 @@
 export type HubMode = "CUI" | "GUI" | "CLI";
-export type HubTab = "flow" | "chips" | "encyclopedia" | "order";
+export type HubTab = "flow" | "chips" | "encyclopedia" | "order" | "lab";
 
 export interface CartLine {
   code: string;

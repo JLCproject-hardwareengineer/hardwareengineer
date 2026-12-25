@@ -23,8 +23,6 @@ const CLI_HELP: [string, string][] = [
   ["/tools [分组]", "列出工具"],
   ["/tool <名称> [JSON]", "运行工具"],
   ["/sim <网表>", "电路仿真（; 分隔各行，如 /sim V1 in 0 5; R1 in a 150; D1 a 0 LED; .op）"],
-  ["/examples", "列出项目实例"],
-  ["/example <ID>", "查看实例摘要与 BOM"],
   ["/legacy <参数>", "调用原命令行程序"],
   ["/reason <问题>", "推理与证据检索"],
   ["/flow <需求>", "分步执行 PCB 流程（每步一行）"],
@@ -110,7 +108,10 @@ export async function runCliLine(line: string, ctx: CliCtx): Promise<void> {
       ctx.print(`AI 服务商   默认 ${o.providers.default} (${o.providers.model || "-"}) · ${o.providers.has_key ? "已配置 Key" : "未配置 Key"} · 已配置 ${o.providers.configured}/${o.providers.total}`, "info");
       ctx.print(`工具        ${o.tools} 个 · ${o.tool_groups.map((g) => `${g.title}(${g.count})`).join(" ")}`, "dim");
       ctx.print(`原命令行    ${o.legacy.commands} 条命令 · ${o.legacy.available ? "桥接可用" : "桥接不可用"}`, "dim");
-      ctx.print(`项目实例    ${o.examples} 个`, "dim");
+      ctx.print(
+        `建板门禁    ${o.board_creation?.api_key_configured ?? o.providers.has_key ? "已配置 API Key，可创建电路板" : "未配置 API Key，禁止创建电路板"}`,
+        o.board_creation?.api_key_configured ?? o.providers.has_key ? "dim" : "err",
+      );
       return;
     }
 
@@ -255,39 +256,8 @@ export async function runCliLine(line: string, ctx: CliCtx): Promise<void> {
       return;
     }
 
-    if (cmd === "/examples") {
-      const r = await wbApi.examples();
-      if (!r.examples.length) {
-        ctx.print("还没有项目实例", "dim");
-        return;
-      }
-      r.examples.forEach((ex) => {
-        const s = ex.summary || {};
-        ctx.print(`${pad(ex.id, 24)} ${ex.title}`, "ok");
-        ctx.print(
-          `  ${s.size || "-"} · ${s.layers ?? "-"} 层 · ${s.components ?? "-"} 元件 · ${s.nets ?? "-"} 网络 · 布线 ${s.routed ?? 0}/${s.total_connections ?? 0} · DRC ${s.drc_clean ? "通过" : `${s.drc_violations ?? 0} 项`} · ¥${Number(s.total_cost ?? 0).toFixed(2)}`,
-          "dim",
-        );
-      });
-      return;
-    }
-
-    if (cmd === "/example") {
-      if (!arg) {
-        ctx.print("用法: /example ex_env_sensor_node", "err");
-        return;
-      }
-      const d = await wbApi.example(arg);
-      const s = d.summary || {};
-      ctx.print(`${d.title}  [${d.id}]`, "ok");
-      ctx.print(`  ${d.prompt}`, "dim");
-      ctx.print(`  ${s.size || "-"} · ${s.layers ?? "-"} 层 · ${s.components ?? "-"} 元件 · ${s.nets ?? "-"} 网络 · 布线 ${s.routed ?? 0}/${s.total_connections ?? 0} · DRC ${s.drc_clean ? "通过" : `${s.drc_violations ?? 0} 项`} · 成本 ¥${Number(s.total_cost ?? 0).toFixed(2)}`);
-      ctx.print(`  步骤: ${d.steps.map((x) => `${x.title}(${x.ms}ms)`).join(" → ")}`, "dim");
-      ctx.print(`  BOM (${d.bom_rows.length} 行):`, "ok");
-      d.bom_rows.slice(0, 20).forEach((b) =>
-        ctx.print(`    ${pad(b.refs, 16)} ${pad(b.comment, 22)} ${pad(b.lcsc || "-", 9)} x${b.quantity} @${Number(b.unit_price || 0).toFixed(4)}`),
-      );
-      ctx.print(`  导出文件: ${d.artifacts.map((a) => `${a.name}(${fmtBytes(a.bytes)})`).join(" ")}`, "dim");
+    if (cmd === "/examples" || cmd === "/example") {
+      ctx.print("项目实例已全部删除；创建电路板前请先在 /providers 配置 API Key", "err");
       return;
     }
 

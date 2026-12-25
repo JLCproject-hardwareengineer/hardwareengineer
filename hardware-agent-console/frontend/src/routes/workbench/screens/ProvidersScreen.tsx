@@ -18,6 +18,7 @@ export function ProvidersScreen({ notify }: ScreenProps) {
   const [busy, setBusy] = useState<string>("");
   const [testOut, setTestOut] = useState<Record<string, { ok: boolean; text: string }>>({});
   const [filter, setFilter] = useState("");
+  const [cat, setCat] = useState("");
 
   const openEdit = (p: ProviderInfo) => {
     if (editing === p.id) {
@@ -91,10 +92,12 @@ export function ProvidersScreen({ notify }: ScreenProps) {
     }
   };
 
+  const categories = Array.from(new Set((data?.providers || []).map((p) => p.category || "其他")));
   const providers = (data?.providers || []).filter((p) => {
+    if (cat && (p.category || "其他") !== cat) return false;
     const q = filter.trim().toLowerCase();
     if (!q) return true;
-    return `${p.id} ${p.name} ${p.name_zh}`.toLowerCase().includes(q);
+    return `${p.id} ${p.name} ${p.name_zh} ${p.category || ""}`.toLowerCase().includes(q);
   });
 
   return (
@@ -103,8 +106,8 @@ export function ProvidersScreen({ notify }: ScreenProps) {
       title="AI 服务商与 API Key"
       subtitle={
         data
-          ? `默认 ${data.default} · 已配置 ${data.configured.length} / ${data.count} 个服务商 · Key 仅保存在本机，界面只显示掩码`
-          : "配置 DeepSeek / Mimo / 豆包 / GLM / Kimi / Gemini / ChatGPT / Claude / Grok / Qwen / Mistral / HuggingFace / MiniMax 等"
+          ? `默认 ${data.default} · 已配置 ${data.configured.length} / ${data.count} 个全球 AI 服务商（14 家常用置顶）· Key 仅保存在本机，界面只显示掩码`
+          : "配置全球 AI 大模型厂商：OpenAI / Claude / Gemini / Grok / DeepSeek / 豆包 / GLM / Kimi / Qwen / Mistral / Llama / Azure / Vertex / OpenRouter / Ollama / vLLM 等 76 家"
       }
       actions={
         <>
@@ -121,6 +124,24 @@ export function ProvidersScreen({ notify }: ScreenProps) {
     >
       {loading && !data && <WbSpinner label="读取服务商配置…" />}
       {error && <WbError error={error} onRetry={reload} />}
+      {data && (
+        <div className="mb-2 flex flex-wrap gap-1.5" role="group" aria-label="服务商分类">
+          {["", ...categories].map((c) => (
+            <button
+              key={c || "all"}
+              type="button"
+              onClick={() => setCat(c)}
+              className={`rounded border px-2 py-0.5 font-mono text-[10px] ${
+                cat === c
+                  ? "border-[#7ce8b4] bg-[#10281f] text-[#7ce8b4]"
+                  : "border-[#2b3a31] bg-[#131c18] text-[#9fb0a6] hover:border-[#3f7a5f]"
+              }`}
+            >
+              {c || "全部"} {(data.providers || []).filter((p) => !c || (p.category || "其他") === c).length}
+            </button>
+          ))}
+        </div>
+      )}
       {data && providers.length === 0 && <WbEmpty title="没有匹配的服务商" />}
       <div className="flex flex-col gap-2">
         {providers.map((p) => {
@@ -133,6 +154,7 @@ export function ProvidersScreen({ notify }: ScreenProps) {
                 <div className="flex min-w-[180px] items-center gap-2">
                   <span className="font-mono text-xs text-[#e8efe9]">{p.name_zh || p.name}</span>
                   <span className="font-mono text-[10px] text-[#5f6f67]">{p.id}</span>
+                  {p.category && <WbBadge>{p.category}</WbBadge>}
                   {p.featured && <WbBadge tone="lime">推荐</WbBadge>}
                   {isDefault && <WbBadge tone="ok">默认</WbBadge>}
                 </div>

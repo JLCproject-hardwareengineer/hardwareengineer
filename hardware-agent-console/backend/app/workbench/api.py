@@ -13,7 +13,7 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from . import agent, catalog, encyclopedia, examples, flow, jlc_live, legacy_cli, providers, reasoning, sim as sim_mod, store, web_search
+from . import agent, agent_config, catalog, encyclopedia, flow, jlc_live, legacy_cli, providers, reasoning, sim as sim_mod, store, web_search
 from . import tools as tools_mod
 
 router = APIRouter(prefix="/api/wb", tags=["workbench"])
@@ -139,7 +139,6 @@ def wb_health() -> dict[str, Any]:
         "providers": {"configured": prov["configured"], "total": prov["total"], "default": prov["default"], "has_key": prov["has_key"]},
         "tools": len(tools_mod.TOOLS),
         "legacy_cli": {"available": legacy["available"], "commands": legacy["commands"]},
-        "examples": len(examples.list_examples()),
     })
 
 
@@ -350,6 +349,11 @@ def wb_tools(group: str | None = Query(None)) -> dict[str, Any]:
 def wb_tool_run(name: str, body: ToolRunBody) -> dict[str, Any]:
     if name not in tools_mod.TOOLS:
         raise HTTPException(status_code=404, detail=f"unknown tool: {name}")
+    if tools_mod.is_board_creation_tool(name):
+        try:
+            agent_config.require_agent_api_key()
+        except agent_config.AgentAPIKeyRequired as exc:
+            raise HTTPException(status_code=403, detail=exc.detail) from exc
     res = tools_mod.run_tool(name, body.args)
     return _pub(res)
 
@@ -385,6 +389,10 @@ def wb_agent_session_delete(sid: str) -> dict[str, Any]:
 @router.post("/agent/message")
 def wb_agent_message(body: MessageBody) -> dict[str, Any]:
     try:
+        agent_config.require_agent_api_key()
+    except agent_config.AgentAPIKeyRequired as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from exc
+    try:
         res = agent.run_turn(body.session_id, body.text, provider=body.provider, model=body.model,
                              use_web=body.use_web, use_llm=body.use_llm)
         return _pub(res)
@@ -394,6 +402,11 @@ def wb_agent_message(body: MessageBody) -> dict[str, Any]:
 
 @router.post("/agent/stream")
 def wb_agent_stream(body: MessageBody) -> StreamingResponse:
+    # Gate BEFORE StreamingResponse starts so callers get an HTTP 403 JSON detail (parseable by UI).
+    try:
+        agent_config.require_agent_api_key()
+    except agent_config.AgentAPIKeyRequired as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from exc
     q: "queue.Queue[dict[str, Any]]" = queue.Queue()
 
     def emit(event: dict[str, Any]) -> None:
@@ -439,6 +452,8 @@ def wb_flows() -> dict[str, Any]:
 def wb_flow_create(body: FlowBody) -> dict[str, Any]:
     try:
         return store.public(flow.create_flow(body.prompt, strategy=body.strategy, chamfer=body.chamfer))
+    except agent_config.AgentAPIKeyRequired as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -455,6 +470,8 @@ def wb_flow_get(fid: str) -> dict[str, Any]:
 def wb_flow_next(fid: str) -> dict[str, Any]:
     try:
         return store.public(flow.advance_flow(fid))
+    except agent_config.AgentAPIKeyRequired as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -463,12 +480,14 @@ def wb_flow_next(fid: str) -> dict[str, Any]:
 def wb_flow_run(fid: str) -> dict[str, Any]:
     try:
         return store.public(flow.run_flow_all(fid))
+    except agent_config.AgentAPIKeyRequired as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
-# Projects & examples
+# Projects
 # ---------------------------------------------------------------------------
 
 
@@ -488,19 +507,6 @@ def wb_project_get(pid: str) -> dict[str, Any]:
 @router.delete("/projects/{pid}")
 def wb_project_delete(pid: str) -> dict[str, Any]:
     return {"ok": store.delete_project(pid)}
-
-
-@router.get("/examples")
-def wb_examples() -> dict[str, Any]:
-    return {"examples": examples.list_examples()}
-
-
-@router.get("/examples/{eid}")
-def wb_example_get(eid: str) -> dict[str, Any]:
-    ex = examples.get_example(eid)
-    if not ex:
-        raise HTTPException(status_code=404, detail="example not found")
-    return store.public(ex)
 
 
 # ---------------------------------------------------------------------------

@@ -5,8 +5,6 @@ import type {
   CatalogPart,
   CatalogSearchResult,
   CatalogStats,
-  ExampleDetail,
-  ExampleItem,
   Flow,
   LegacyCommand,
   LegacyResult,
@@ -29,10 +27,22 @@ const BASE = "/api/wb";
 
 export class WbError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
+}
+
+export function parseHttpDetail(data: unknown, fallback: string): { message: string; code: string | undefined } {
+  const d = (data as { detail?: unknown })?.detail;
+  if (typeof d === "string" && d.trim()) return { message: d, code: undefined };
+  if (d && typeof d === "object") {
+    const obj = d as { message?: string; code?: string };
+    return { message: obj.message || fallback, code: obj.code };
+  }
+  return { message: fallback, code: undefined };
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -41,14 +51,13 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
   });
   if (!res.ok) {
-    let detail = `HTTP ${res.status}`;
+    let info: { message: string; code: string | undefined } = { message: `HTTP ${res.status}`, code: undefined };
     try {
-      const data = (await res.json()) as { detail?: string };
-      if (data?.detail) detail = data.detail;
+      info = parseHttpDetail(await res.json(), info.message);
     } catch {
       /* keep default */
     }
-    throw new WbError(detail, res.status);
+    throw new WbError(info.message, res.status, info.code);
   }
   return (await res.json()) as T;
 }
@@ -129,9 +138,6 @@ export const wbApi = {
 
   legacyCommands: () => request<{ available: boolean; commands: LegacyCommand[]; count: number }>("/cli/commands"),
   legacyRun: (args: string, timeout_s = 40) => post<LegacyResult>("/cli/run", { args, timeout_s }),
-
-  examples: () => request<{ examples: ExampleItem[] }>("/examples"),
-  example: (eid: string) => request<ExampleDetail>(`/examples/${encodeURIComponent(eid)}`),
 
   // Real JLCPCB live lookup + hardware encyclopedia
   jlcPart: (code: string) => request<JlcLivePart>(`/jlc/part/${encodeURIComponent(code)}`),
@@ -228,7 +234,13 @@ export async function agentStream(
     signal,
   });
   if (!res.ok || !res.body) {
-    throw new WbError(`stream failed: HTTP ${res.status}`, res.status);
+    let info: { message: string; code: string | undefined } = { message: `stream failed: HTTP ${res.status}`, code: undefined };
+    try {
+      info = parseHttpDetail(await res.json(), info.message);
+    } catch {
+      /* keep default */
+    }
+    throw new WbError(info.message, res.status, info.code);
   }
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

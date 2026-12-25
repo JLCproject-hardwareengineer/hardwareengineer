@@ -9,7 +9,6 @@ import { BomPanel } from "./BomPanel";
 import { CliPanel } from "./CliPanel";
 import { DownloadsPanel } from "./DownloadsPanel";
 import { DrcPanel } from "./DrcPanel";
-import { ExamplesPanel } from "./ExamplesPanel";
 import { LibraryPanel } from "./LibraryPanel";
 import { PinEditorPanel } from "./PinEditorPanel";
 import { PipelinePanel } from "./PipelinePanel";
@@ -121,6 +120,10 @@ export function StudioPage() {
 
   const handleGenerate = useCallback(async () => {
     if (busy) return;
+    if (health?.board_creation && !health.board_creation.api_key_configured) {
+      setError("创建电路板前必须配置 AI API Key（服务商或 AI Lab）");
+      return;
+    }
     const text = prompt.trim();
     if (text.length < 4) {
       setError("请输入至少 4 个字符的板子需求描述");
@@ -221,15 +224,16 @@ export function StudioPage() {
 
   const presets = health?.presets?.length ? health.presets : FALLBACK_PRESETS;
   const cliInfo = health ? CLI_MODE_LABELS[health.cli.mode] || { label: health.cli.mode, tone: "idle" as const } : null;
+  const gateBlocked = Boolean(health?.board_creation && !health.board_creation.api_key_configured);
 
   const renderNoProject = (title: string, hint: string) => (
     <EmptyState
       title={title}
       hint={hint}
       action={
-        <button type="button" onClick={() => void handleGenerate()} disabled={busy !== null} className="mt-1 inline-flex h-7 items-center gap-1.5 rounded-lg bg-ink px-3 text-[11px] font-medium text-panel transition hover:bg-ink-soft disabled:opacity-50">
+        <button type="button" onClick={() => void handleGenerate()} disabled={busy !== null || gateBlocked} className="mt-1 inline-flex h-7 items-center gap-1.5 rounded-lg bg-ink px-3 text-[11px] font-medium text-panel transition hover:bg-ink-soft disabled:cursor-not-allowed disabled:opacity-50">
           {busy === "generate" ? <Spinner /> : null}
-          {busy === "generate" ? "正在生成…" : "用左侧当前指令生成"}
+          {busy === "generate" ? "正在生成…" : gateBlocked ? "需先配置 API Key" : "用左侧当前指令生成"}
         </button>
       }
     />
@@ -277,6 +281,20 @@ export function StudioPage() {
         </div>
       </header>
 
+      {gateBlocked && (
+        <div data-testid="studio-gate-banner" className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11.5px] text-amber-900">
+          <span className="min-w-0 break-words">
+            🔒 创建电路板前必须配置 AI API Key：新建工程、重新布线、引脚编辑都会被拒绝（403 api_key_required）。全部项目实例与示例已删除。
+          </span>
+          <Link
+            to="/lab?tab=keys"
+            className="shrink-0 rounded-md border border-amber-400 bg-white px-2.5 py-1 text-[10.5px] font-semibold text-amber-900 hover:border-amber-500"
+          >
+            去配置 API Key →
+          </Link>
+        </div>
+      )}
+
       {error && (
         <div className="flex shrink-0 items-center justify-between gap-3 rounded-xl border border-red-300 bg-red-50 px-3 py-1.5 text-[11.5px] text-red-700">
           <span className="min-w-0 break-words">操作未完成：{error}</span>
@@ -297,12 +315,8 @@ export function StudioPage() {
             presets={presets}
             busy={busy === "generate"}
             aiConfigured={Boolean(health?.ai.configured)}
+            gateBlocked={gateBlocked}
             onSubmit={() => void handleGenerate()}
-          />
-          <ExamplesPanel
-            onUsePrompt={(text) => setPrompt(text)}
-            onOpen={(id) => void handleOpen(id)}
-            onRefreshHistory={() => void refreshHistory()}
           />
           <PipelinePanel
             project={project}

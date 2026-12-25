@@ -70,15 +70,15 @@ const OVERVIEW = {
     key_source: "",
     base_url: "https://api.deepseek.com/v1",
     configured: 0,
-    total: 32,
+    total: 76,
   },
-  tools: 55,
+  tools: 64,
   tool_groups: [
     { id: "catalog", title: "立创元件库", count: 6 },
     { id: "calc", title: "电子计算", count: 24 },
   ],
   legacy: { available: true, commands: 105, command_names: [] },
-  examples: 3,
+  board_creation: { requires_api_key: true, api_key_configured: false },
 };
 
 const PART = {
@@ -197,87 +197,6 @@ const PROVIDERS = {
   ],
 };
 
-const EXAMPLES = {
-  examples: [
-    {
-      id: "ex_env_sensor_node",
-      title: "温湿度采集节点",
-      prompt: "50x35mm 两层蓝色板",
-      created_at: "2026-01-01T00:00:00",
-      created_via: "cli: wb examples build",
-      location: "examples/ex_env_sensor_node",
-      summary: {
-        size: "58×41mm",
-        layers: 2,
-        components: 39,
-        nets: 26,
-        routed: 87,
-        total_connections: 98,
-        drc_clean: false,
-        drc_violations: 11,
-        total_cost: 3.44,
-        bom_lines: 20,
-      },
-      artifacts: ["bom.csv", "manifest.json"],
-      steps: 8,
-    },
-    {
-      id: "ex_atmega328_minimal",
-      title: "ATmega328P 最小系统板",
-      prompt: "双层绿色板",
-      created_at: "2026-01-01T00:00:00",
-      created_via: "cli: wb examples build",
-      location: "examples/ex_atmega328_minimal",
-      summary: { layers: 2, components: 37, drc_clean: false, drc_violations: 4 },
-      artifacts: ["bom.csv"],
-      steps: 8,
-    },
-    {
-      id: "ex_ws2812_controller",
-      title: "WS2812 灯效控制板",
-      prompt: "4 层紫色板",
-      created_at: "2026-01-01T00:00:00",
-      created_via: "cli: wb examples build",
-      location: "examples/ex_ws2812_controller",
-      summary: { layers: 4, components: 47, drc_clean: false, drc_violations: 10 },
-      artifacts: ["bom.csv"],
-      steps: 8,
-    },
-  ],
-};
-
-const EXAMPLE_DETAIL = {
-  ...EXAMPLES.examples[0],
-  tags: ["sensor", "2-layer"],
-  project_id: "p1",
-  spec: { title: "测试" },
-  steps: [
-    { id: "spec", title: "需求解析", status: "done", ms: 120 },
-    { id: "export", title: "导出制造文件", status: "done", ms: 300 },
-  ],
-  components: [{ ref: "U1", name: "STM32F103C8T6", value: "STM32F103C8T6", package: "LQFP-48" }],
-  bom_rows: [
-    {
-      refs: "U2",
-      comment: "AMS1117-3.3",
-      footprint: "SOT-223",
-      quantity: 1,
-      unit_price: 0.2002,
-      lcsc: "C6186",
-      stock: 626404,
-      match_mpn: "AMS1117-3.3",
-      verified: true,
-    },
-  ],
-  route: { routed_connections: 87, total_connections: 98, unrouted_connections: 11, via_count: 30, wire_length_mm: 900 },
-  drc: { clean: false, violation_count: 11, counts_by_rule: { unrouted_connection: 11 }, violations: [{ rule: "unrouted_connection", message: "IO_PB1 未布通" }] },
-  research: { citations: [] },
-  artifacts: [
-    { name: "bom.csv", bytes: 6331, preview: "Item,Qty\n1,1" },
-    { name: "gerber.zip", bytes: 102400 },
-  ],
-};
-
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -304,8 +223,10 @@ describe("WorkbenchPage", () => {
     expect(await screen.findByText("HardwareEngineer Workbench")).toBeInTheDocument();
     expect(await screen.findByText("737,760")).toBeInTheDocument();
     expect(screen.getByText("deepseek-chat")).toBeInTheDocument();
-    expect(screen.getByText("55 个工具")).toBeInTheDocument();
-    expect(screen.getByText("3 个实例")).toBeInTheDocument();
+    expect(screen.getByText("64 个工具")).toBeInTheDocument();
+    expect(screen.getByText("需要 API Key")).toBeInTheDocument();
+    expect(screen.getByText("尚未配置 API Key")).toBeInTheDocument();
+    expect(screen.getByText("全部项目实例与示例已删除。仅当已配置任意 AI 服务商 API Key 时，才允许创建新的电路板（Studio 工程、Workbench 流程、PCB 工具、AI Lab 提示词建板）。")).toBeInTheDocument();
     // Only one screen is mounted at a time.
     expect(screen.queryByText("AI Agent")).not.toBeInTheDocument();
   });
@@ -493,22 +414,13 @@ describe("WorkbenchPage", () => {
     expect(saved).toMatchObject({ api_key: "sk-test-123" });
   });
 
-  it("lists the three example projects and opens one detail screen", async () => {
-    routes.push({ method: "GET", re: /\/api\/wb\/examples$/, handler: () => EXAMPLES });
-    routes.push({ method: "GET", re: /\/api\/wb\/examples\/ex_env_sensor_node$/, handler: () => EXAMPLE_DETAIL });
-
+  it("removes example screens and reports that project instances were deleted", async () => {
     const user = userEvent.setup();
     renderPage();
     await user.type(await screen.findByLabelText("command line"), "/examples{Enter}");
 
-    expect(await screen.findByText("温湿度采集节点")).toBeInTheDocument();
-    expect(screen.getByText("ATmega328P 最小系统板")).toBeInTheDocument();
-    expect(screen.getByText("WS2812 灯效控制板")).toBeInTheDocument();
-
-    await user.click(screen.getAllByText("查看详情 →")[0]);
-    expect((await screen.findAllByText("AMS1117-3.3")).length).toBeGreaterThan(0);
-    expect(screen.getByTestId("wb-screen")).toHaveAttribute("data-screen", "example");
-    expect(screen.getByText(/如实说明/)).toBeInTheDocument();
-    expect(screen.queryByText("ATmega328P 最小系统板")).not.toBeInTheDocument();
+    expect(await screen.findByTestId("wb-notice")).toHaveTextContent("项目实例已全部删除");
+    expect(screen.getByTestId("wb-screen")).toHaveAttribute("data-screen", "home");
+    expect(screen.queryByText("温湿度采集节点")).not.toBeInTheDocument();
   });
 });

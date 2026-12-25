@@ -26,13 +26,18 @@ SMALL_PROMPT = "60x45mm 两层蓝色板，STM32F103 + AHT20 传感器，2 颗 LE
 
 @pytest.fixture(scope="module")
 def client(tmp_path_factory: pytest.TempPathFactory):
-    old = {k: os.environ.get(k) for k in (*CLEAR_ENV, "STUDIO_DATA_DIR", "STUDIO_LIBRARY_DB")}
+    old = {k: os.environ.get(k) for k in (*CLEAR_ENV, "STUDIO_DATA_DIR", "STUDIO_LIBRARY_DB", "WB_DATA_DIR")}
     data_dir = tmp_path_factory.mktemp("studio_data")
+    wb_dir = tmp_path_factory.mktemp("studio_wb_data")
     os.environ["STUDIO_DATA_DIR"] = str(data_dir)
     os.environ["STUDIO_LIBRARY_DB"] = "test_library.sqlite3"
+    os.environ["WB_DATA_DIR"] = str(wb_dir)
     for k in CLEAR_ENV:
         os.environ.pop(k, None)
     jlc_library.init_db()
+    # Board creation is gated on a configured API key; tests run in isolated temp dirs.
+    from app.workbench import agent_config
+    agent_config.update_config({"shared": {"provider": "deepseek", "api_key": "sk-test-studio-key", "model": "deepseek-chat", "use_shared": True}})
     with TestClient(studio_server.app) as c:
         yield c
     for k, v in old.items():
@@ -60,6 +65,9 @@ def test_health_and_library_seeded(client: TestClient) -> None:
     health = client.get("/api/studio/health").json()
     assert health["ok"] is True
     assert "嘉立创EDA" in health["attribution"]
+    assert "examples" not in health
+    assert health["board_creation"]["requires_api_key"] is True
+    assert health["board_creation"]["api_key_configured"] is True
     assert health["library"]["total"] >= 41
     assert health["library"]["official_footprints"] >= 16
 
@@ -82,6 +90,18 @@ def test_health_and_library_seeded(client: TestClient) -> None:
     official = client.get("/api/studio/library/parts", params={"footprint_source": "jlc_library", "page_size": 50}).json()
     assert official["total"] >= 16
     assert all(it["footprint_source"] == "jlc_library" for it in official["items"])
+
+
+def test_board_creation_gate_without_key(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WB_DATA_DIR", str(tmp_path))
+    c = TestClient(studio_server.app)
+    health = c.get("/api/studio/health").json()
+    assert health["board_creation"]["requires_api_key"] is True
+    assert health["board_creation"]["api_key_configured"] is False
+    assert c.get("/api/studio/examples").status_code == 404
+    r = c.post("/api/studio/projects", json={"prompt": SMALL_PROMPT, "strategy": "fast"})
+    assert r.status_code == 403
+    assert r.json()["detail"]["code"] == "api_key_required"
 
 
 def test_library_part_detail(client: TestClient) -> None:

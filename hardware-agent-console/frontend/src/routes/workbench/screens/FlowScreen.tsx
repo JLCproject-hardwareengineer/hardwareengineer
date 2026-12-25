@@ -641,7 +641,6 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
       actions={
         <>
           <WbButton onClick={() => navigate("flow")}>+ 新建流程</WbButton>
-          <WbButton onClick={() => navigate("examples")}>实例</WbButton>
         </>
       }
     >
@@ -731,11 +730,11 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
             {flow.status === "done" && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#2c5a45] bg-[#10281f] px-3.5 py-3">
                 <div className="text-xs text-[#b9c7bf]">
-                  全部 {total} 步完成，项目已保存。可以新建流程、查看实例，或在 Agent 中继续修改需求。
+                  全部 {total} 步完成，项目已保存。可以新建流程，或在 Agent 中继续修改需求。
                 </div>
                 <div className="flex gap-2">
                   <WbButton onClick={() => navigate("flow")}>新建流程</WbButton>
-                  <WbButton onClick={() => navigate("examples")}>查看实例</WbButton>
+                  <WbButton onClick={() => navigate("providers")}>服务商 / API Key</WbButton>
                 </div>
               </div>
             )}

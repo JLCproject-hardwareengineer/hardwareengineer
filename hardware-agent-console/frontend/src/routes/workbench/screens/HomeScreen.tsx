@@ -12,8 +12,7 @@ const QUICK: { label: string; hint: string; run: (nav: ScreenProps["navigate"]) 
   { label: "/providers", hint: "配置 AI 服务商 Key", run: (nav) => nav("providers") },
   { label: "/tools", hint: "浏览全部工具", run: (nav) => nav("tools") },
   { label: "/reason …", hint: "推理与证据检索", run: (nav) => nav("reason") },
-  { label: "/flow …", hint: "分步 PCB 流程（一步一屏）", run: (nav) => nav("flow") },
-  { label: "/examples", hint: "查看三个示例项目", run: (nav) => nav("examples") },
+  { label: "/flow …", hint: "分步 PCB 流程（需先配置 API Key）", run: (nav) => nav("flow") },
   { label: "/legacy --help", hint: "原命令行程序桥接", run: (nav) => nav("legacy", { args: "--help" }) },
   { label: "/help", hint: "命令与界面说明", run: (nav) => nav("help") },
 ];
@@ -102,14 +101,22 @@ export function HomeScreen({ navigate }: ScreenProps) {
               </div>
             </Section>
 
-            <Section title="项目实例" extra={<WbBadge tone="accent">{data.examples} 个实例</WbBadge>}>
-              <div className="font-mono text-2xl font-semibold text-[#e8efe9]">{data.examples}</div>
-              <div className="mt-0.5 text-[11px] text-[#8a9a91]">由图形界面 / 命令行 / API 生成并保存</div>
+            <Section
+              title="建板门禁"
+              extra={
+                <WbBadge tone={data.board_creation?.api_key_configured ?? data.providers.has_key ? "ok" : "warn"}>
+                  {data.board_creation?.api_key_configured ?? data.providers.has_key ? "可创建电路板" : "需要 API Key"}
+                </WbBadge>
+              }
+            >
+              <div className="font-mono text-sm font-semibold text-[#e8efe9]">
+                {data.board_creation?.api_key_configured ?? data.providers.has_key ? "API Key 已配置" : "尚未配置 API Key"}
+              </div>
               <p className="mt-2 text-[11px] leading-relaxed text-[#8a9a91]">
-                AI Agent 不包含任何项目模板；实例独立存放，可单独查看 BOM、布线、DRC 与导出文件。
+                全部项目实例与示例已删除。仅当已配置任意 AI 服务商 API Key 时，才允许创建新的电路板（Studio 工程、Workbench 流程、PCB 工具、AI Lab 提示词建板）。
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                <WbButton onClick={() => navigate("examples")}>查看实例 →</WbButton>
+                <WbButton onClick={() => navigate("providers")}>配置 API Key →</WbButton>
                 <WbButton onClick={() => navigate("flow")}>新建流程 →</WbButton>
               </div>
             </Section>

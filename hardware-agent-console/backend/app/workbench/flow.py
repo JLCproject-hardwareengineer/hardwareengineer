@@ -97,7 +97,12 @@ def _compact_components(design: dict[str, Any]) -> list[dict[str, Any]]:
 
 def run_pipeline(prompt: str, *, strategy: str = "balanced", chamfer: bool | None = True,
                  spec: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Synchronous full pipeline: parse → design → route → DRC → 3D scene."""
+    """Synchronous full pipeline: parse → design → route → DRC → 3D scene.
+
+    Board creation is strictly gated: an API key must be configured first.
+    """
+    from . import agent_config
+    agent_config.require_agent_api_key()
     prompt_parser, design_mod, autorouter, drc_mod, _exporters, model3d = _studio()
     prompt = (prompt or "").strip()
     if not prompt:
@@ -150,6 +155,8 @@ def run_pipeline(prompt: str, *, strategy: str = "balanced", chamfer: bool | Non
 
 
 def create_flow(prompt: str, *, strategy: str = "balanced", chamfer: bool = True) -> dict[str, Any]:
+    from . import agent_config
+    agent_config.require_agent_api_key()
     prompt = (prompt or "").strip()
     if not prompt:
         raise ValueError("prompt is required")
@@ -193,6 +200,8 @@ def _load_or_create_project(flow: dict[str, Any]) -> dict[str, Any]:
 
 def advance_flow(fid: str) -> dict[str, Any]:
     """Execute the flow's current step and persist.  Returns the updated flow."""
+    from . import agent_config
+    agent_config.require_agent_api_key()
     flow = store.get_flow(fid)
     if not flow:
         raise KeyError("flow not found")

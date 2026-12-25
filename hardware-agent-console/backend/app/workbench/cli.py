@@ -10,7 +10,6 @@ Run::
     python -m app.workbench.cli              # interactive TUI
     python -m app.workbench.cli overview     # one-shot commands
     python -m app.workbench.cli flow "..."   # step-by-step flow screens
-    python -m app.workbench.cli examples build
 """
 
 from __future__ import annotations
@@ -105,7 +104,7 @@ def wait_enter(prompt: str = "按 Enter 继续 · 输入 q 返回命令行") -> 
 
 
 def screen_home() -> str:
-    from . import catalog, examples, legacy_cli, providers
+    from . import catalog, legacy_cli, providers
     from . import tools as tools_mod
 
     st = catalog.get_store().stats()
@@ -117,16 +116,15 @@ def screen_home() -> str:
     lines.append(f"  {_c('AI 模型', C.GREEN)}     {prov['configured']}/{prov['total']} 已配置密钥 · 默认 {prov['default']} / {prov['model']} {'（已就绪）' if prov['has_key'] else '（未配置 Key，使用本地推理）'}")
     lines.append(f"  {_c('工具', C.GREEN)}        {len(tools_mod.TOOLS)} 个工具 · {len(tools_mod.groups_summary())} 个分组 · MCP stdio 服务可用")
     lines.append(f"  {_c('旧版 CLI', C.GREEN)}    {legacy['commands']} 个命令已桥接" if legacy["available"] else f"  {_c('旧版 CLI', C.GREEN)}    未找到")
-    lines.append(f"  {_c('示例项目', C.GREEN)}    {len(examples.list_examples())} 个（独立于 Agent，不含模板）")
+    lines.append(f"  {_c('建板门禁', C.GREEN)}    创建电路板前必须先配置 API Key（/provider set <id> <key>）")
     lines.append("")
     lines.append(hr())
     lines.append(_c("  常用命令", C.BOLD))
     lines.append("  /flow <需求>      分步流程：每个步骤一个独立界面，完成后跳到下一屏")
     lines.append("  /ask <问题>       让 Agent 规划、调用工具并给出带证据的回答")
     lines.append("  /catalog <关键词> 搜索立创元件库（分片存储，内存占用 < 100MB）")
-    lines.append("  /providers        查看 14+ 模型厂商，配置 API Key 与默认模型")
+    lines.append(f"  /providers        查看 {prov['total']} 家全球模型厂商，配置 API Key 与默认模型")
     lines.append("  /tools            查看全部工具，/tool <名称> {json} 直接运行")
-    lines.append("  /examples         查看三个示例项目")
     lines.append("  /sim <网表>       电路仿真（工作点 / 瞬态 / 直流扫描 / 交流小信号）")
     lines.append("  /mc <网表>        蒙特卡洛容差分析（种子随机数、统计与直方图）")
     lines.append("  /fourier <网表>   傅里叶 / THD / 信噪比分析")
@@ -225,53 +223,6 @@ def screen_tools(group: str = "") -> str:
         lines.append(f"    {t['name']:<28} {t['title']:<14} {t['description'][:60]}")
     lines.append("")
     lines.append(_c("  运行：/tool <名称> {json 参数}   查看参数：/toolinfo <名称>", C.GREY))
-    return "\n".join(lines)
-
-
-def screen_examples() -> str:
-    from . import examples
-
-    items = examples.list_examples()
-    lines = [header("示例项目", f"{len(items)} 个 · 由 CLI/流程生成，独立存放，Agent 内无项目模板")]
-    lines.append("")
-    if not items:
-        lines.append("  暂无示例。运行 `python -m app.workbench.cli examples build` 生成三个示例项目。")
-        return "\n".join(lines)
-    for i, ex in enumerate(items, 1):
-        s = ex.get("summary") or {}
-        lines.append(f"  {i}. {_c(ex['title'], C.BOLD)}  {_c(ex['id'], C.GREY)}")
-        lines.append(f"     {s.get('size', '')} · {s.get('layers', '')} 层 · {s.get('components', '')} 元件 · {s.get('nets', '')} 网络 · 布通 {s.get('routed', '')}/{s.get('total_connections', '')} · DRC {'通过' if s.get('drc_clean') else '待处理'}")
-        lines.append(f"     {ex['prompt'][:90]}")
-        lines.append("")
-    lines.append(_c("  查看详情：/example <id>", C.GREY))
-    return "\n".join(lines)
-
-
-def screen_example(eid: str) -> str:
-    from . import examples
-
-    ex = examples.get_example(eid)
-    if not ex:
-        return header("示例项目", eid) + "\n\n  未找到该示例。"
-    s = ex.get("summary") or {}
-    lines = [header("示例项目", ex["title"], ex["id"])]
-    lines.append("")
-    lines.append(f"  需求        {ex['prompt']}")
-    lines.append(f"  生成方式    {ex.get('created_via')}")
-    lines.append(f"  板子        {s.get('size')} · {s.get('layers')} 层 · {s.get('solder_mask_color')} · {s.get('surface_finish')}")
-    lines.append(f"  设计        {s.get('components')} 个元件 · {s.get('nets')} 个网络 · BOM {s.get('bom_lines')} 行 · 参考成本 ¥{s.get('total_cost')}")
-    lines.append(f"  布线        布通 {s.get('routed')}/{s.get('total_connections')} · 过孔 {s.get('vias')} · 线长 {s.get('wire_length_mm')} mm · 策略 {s.get('strategy')}")
-    lines.append(f"  DRC         {'通过' if s.get('drc_clean') else '有 ' + str(s.get('drc_violations')) + ' 项'}")
-    lines.append("")
-    lines.append(_c("  步骤：", C.BOLD) + " → ".join(f"{st['title']}({st['ms']}ms)" for st in ex.get("steps") or []))
-    lines.append("")
-    lines.append(_c("  导出文件：", C.BOLD))
-    for a in ex.get("artifacts") or []:
-        lines.append(f"    {a['name']:<14} {a['bytes']:>10,} bytes")
-    lines.append("")
-    lines.append(_c("  BOM（前 10 行）：", C.BOLD))
-    for r in (ex.get("bom_rows") or [])[:10]:
-        lines.append(f"    {str(r.get('refs'))[:16]:<16} {str(r.get('comment'))[:18]:<18} {str(r.get('footprint'))[:12]:<12} x{r.get('quantity')}  {r.get('lcsc') or '—':<10} ¥{r.get('unit_price')}")
     return "\n".join(lines)
 
 
@@ -580,8 +531,6 @@ HELP = """  命令（TUI 内以 / 开头；命令行参数形式相同，去掉 
   /tools [分组]           工具列表
   /toolinfo <名称>        工具参数 Schema
   /tool <名称> {json}     运行工具
-  /examples               示例项目列表
-  /example <id>           示例详情
   /sim [op|tran|dc|ac] <网表，; 分隔>   电路仿真
   /mc [runs=N tol=0.05 seed=42 watch=out] <网表>   蒙特卡洛容差分析
   /fourier [node=out n=10 f0=1000] <网表>   傅里叶/THD 分析
@@ -682,7 +631,7 @@ def screen_svg(rest: str) -> str:
 
 def handle_command(line: str, state: dict[str, Any]) -> tuple[str | None, bool]:
     """Handle one command line.  Returns (screen_text | None, keep_running)."""
-    from . import catalog, examples, legacy_cli, providers
+    from . import catalog, legacy_cli, providers
     from . import tools as tools_mod
 
     raw = line.strip()
@@ -702,8 +651,12 @@ def handle_command(line: str, state: dict[str, Any]) -> tuple[str | None, bool]:
         return screen_home(), True
     if cmd == "flow":
         if not rest:
-            return header("分步流程") + "\n\n  用法：/flow <需求描述>", True
-        fl = run_flow_screens(rest, all_steps=not _tty(), strategy=state.get("strategy", "balanced"))
+            return header("分步流程") + "\n\n  用法：/flow <需求描述>（创建电路板前需先配置 API Key）", True
+        from . import agent_config
+        try:
+            fl = run_flow_screens(rest, all_steps=not _tty(), strategy=state.get("strategy", "balanced"))
+        except agent_config.AgentAPIKeyRequired as exc:
+            return header("分步流程", "需要 API Key") + "\n\n  " + str(exc) + "\n\n  请先执行：/provider set <id> <api_key>", True
         state["last_flow"] = fl["id"]
         return None, True
     if cmd == "ask":
@@ -806,10 +759,8 @@ def handle_command(line: str, state: dict[str, Any]) -> tuple[str | None, bool]:
         return screen_fourier(rest), True
     if cmd == "svg":
         return screen_svg(rest), True
-    if cmd == "examples":
-        return screen_examples(), True
-    if cmd == "example":
-        return screen_example(rest), True
+    if cmd in ("examples", "example"):
+        return header("示例项目", "已全部删除") + "\n\n  项目实例已全部删除。请先配置 API Key（/provider set <id> <api_key>），再用 /flow <需求> 创建你自己的电路板。", True
     if cmd == "legacy":
         if not rest:
             return header("旧版命令行", "用法：/legacy <命令>，例如 /legacy engine list") + "\n\n  " + "\n  ".join(
@@ -911,18 +862,16 @@ def main(argv: list[str] | None = None) -> int:
         prompt = " ".join(w for w in words if w != "--all")
         if not prompt:
             print("usage: flow <prompt> [--strategy fast|balanced|quality|dense] [--all]"); return 2
-        fl = run_flow_screens(prompt, all_steps=("--all" in args) or not _tty(), strategy=strategy)
+        from . import agent_config
+        try:
+            fl = run_flow_screens(prompt, all_steps=("--all" in args) or not _tty(), strategy=strategy)
+        except agent_config.AgentAPIKeyRequired as exc:
+            print(f"需要 API Key：{exc}\n请先运行：python -m app.workbench.cli provider set <id> <api_key>")
+            return 3
         return 0 if fl.get("status") == "done" else 1
-    if cmd == "examples":
-        sub = args[1] if len(args) > 1 else "list"
-        if sub == "build":
-            from . import examples
-            res = examples.build_examples(force="--force" in args, progress=lambda m: print(m, flush=True))
-            print(json.dumps(res, ensure_ascii=False, indent=2))
-            return 0 if not res["errors"] else 1
-        if sub == "show" and len(args) > 2:
-            print(screen_example(args[2])); return 0
-        print(screen_examples()); return 0
+    if cmd in ("examples", "example"):
+        print("项目实例已全部删除。请先配置 API Key，再用 flow <需求> 创建你自己的电路板。")
+        return 0
     if cmd == "sim":
         print(screen_sim(rest)); return 0
     if cmd == "mc":

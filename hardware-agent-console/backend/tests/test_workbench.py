@@ -206,6 +206,27 @@ def test_providers_config_roundtrip(tmp_path, monkeypatch):
         providers.set_provider("no-such-provider", api_key="x")
 
 
+def test_providers_global_catalog_coverage():
+    ids = [p["id"] for p in providers.PROVIDERS]
+    assert len(ids) == len(set(ids)) >= 70
+    for spec in providers.PROVIDERS:
+        assert spec["base_url"].startswith(("http://", "https://")), spec["id"]
+        assert spec.get("models"), spec["id"]
+        assert spec.get("category"), spec["id"]
+    # Global, China, aggregator, local and cloud providers are all represented.
+    cats = {p.get("category") for p in providers.PROVIDERS}
+    assert {"国际", "国内", "聚合平台", "本地/自建", "云平台", "自定义"} <= cats
+    for pid in ("openai", "claude", "gemini", "grok", "mistral", "cohere", "azure-openai", "vertex-ai",
+                "openrouter", "perplexity", "meta-llama", "nvidia", "cloudflare", "databricks",
+                "deepseek", "qwen", "kimi", "glm", "doubao", "minimax", "siliconflow", "modelscope",
+                "ollama", "lmstudio", "vllm", "litellm", "custom"):
+        assert pid in providers.PROVIDER_BY_ID
+    # Azure OpenAI client gets the api-key header for its OpenAI-compatible v1 endpoint.
+    cfg = {"base_url": "https://demo.openai.azure.com/openai/v1", "api_key": "az-key", "id": "azure-openai"}
+    client = providers._client(cfg, timeout=5)
+    assert client.default_headers.get("api-key") == "az-key"
+
+
 # ---------------------------------------------------------------------------
 # Tools & reasoning
 # ---------------------------------------------------------------------------
@@ -268,6 +289,8 @@ def test_reasoning_offline_calculator_and_cache(tmp_path, monkeypatch):
 
 def test_flow_state_machine(tmp_path, monkeypatch):
     monkeypatch.setenv("WB_DATA_DIR", str(tmp_path))
+    from app.workbench import agent_config
+    agent_config.update_config({"shared": {"api_key": "sk-test-flow-key"}})
 
     def fake_step(_flow, step):
         if step["id"] == "drc":
@@ -447,20 +470,18 @@ def test_api_providers_never_leak_raw_keys(client: TestClient):
         assert "key_masked" in p and "has_key" in p
 
 
-def test_api_overview_examples_and_mcp(client: TestClient):
+def test_api_overview_and_mcp(client: TestClient):
     ov = client.get("/api/wb/overview")
     assert ov.status_code == 200
     data = ov.json()
     assert data["tools"] >= 55
-    assert data["providers"]["total"] >= 30
+    assert data["providers"]["total"] >= 70
+    assert "examples" not in data
     assert "C:\\\\Users" not in ov.text and "/Users/" not in ov.text
 
-    ex = client.get("/api/wb/examples")
-    assert ex.status_code == 200
-    items = ex.json()["examples"]
-    assert isinstance(items, list)
-    for item in items:
-        assert item["id"] and isinstance(item["summary"], dict)
+    # All project instances/examples were removed.
+    assert client.get("/api/wb/examples").status_code == 404
+    assert client.get("/api/wb/examples/ex_env_sensor_node").status_code == 404
 
     info = client.get("/api/wb/mcp/info")
     assert info.status_code == 200
@@ -471,6 +492,31 @@ def test_api_overview_examples_and_mcp(client: TestClient):
     sessions = client.get("/api/wb/agent/sessions")
     assert sessions.status_code == 200
     assert isinstance(sessions.json()["sessions"], list)
+
+
+def test_board_creation_requires_api_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("WB_DATA_DIR", str(tmp_path))
+    app = FastAPI()
+    app.include_router(wb_api.router)
+    c = TestClient(app)
+
+    flow_res = c.post("/api/wb/flows", json={"prompt": "40x30mm 双层板 STM32F103", "strategy": "fast"})
+    assert flow_res.status_code == 403
+    assert flow_res.json()["detail"]["code"] == "api_key_required"
+
+    tool_res = c.post("/api/wb/tools/pcb_full_flow/run", json={"args": {"prompt": "40x30mm 双层板 STM32F103"}})
+    assert tool_res.status_code == 403
+    assert tool_res.json()["detail"]["code"] == "api_key_required"
+
+    # Pure local calculator stays available without any key.
+    calc_res = c.post("/api/wb/tools/calc_ohm/run", json={"args": {"voltage": 5, "current": 0.02}})
+    assert calc_res.status_code == 200 and calc_res.json()["ok"] is True
+
+    # After configuring a key in the temp data dir, board flow creation is allowed.
+    from app.workbench import agent_config
+    agent_config.update_config({"shared": {"api_key": "sk-test-gate-key"}})
+    flow_ok = c.post("/api/wb/flows", json={"prompt": "40x30mm 双层板 STM32F103", "strategy": "fast"})
+    assert flow_ok.status_code == 200 and flow_ok.json()["id"].startswith("flow_")
 
 
 # ---------------------------------------------------------------------------
@@ -498,7 +544,10 @@ def test_legacy_bridge_lists_and_runs_commands():
     assert time.perf_counter() - started < 40
 
 
-def test_pcb_routing_rip_up_and_drc_extras():
+def test_pcb_routing_rip_up_and_drc_extras(tmp_path, monkeypatch):
+    monkeypatch.setenv("WB_DATA_DIR", str(tmp_path))
+    from app.workbench import agent_config
+    agent_config.update_config({"shared": {"api_key": "sk-test-pcb-key"}})
     prompt = "做一个 40x30mm 双层板，STM32F103，两个 LED，SWD 接口"
     route = tools.run_tool("pcb_route", {"prompt": prompt, "strategy": "quality", "rip_up_passes": 2})
     assert route["ok"] is True

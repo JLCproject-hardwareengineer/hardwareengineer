@@ -4,9 +4,11 @@ export const STUDIO_API = "/api/studio";
 
 export class StudioApiError extends Error {
   status: number;
+  code?: string;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, code?: string) {
     super(message);
+    this.code = code;
     this.name = "StudioApiError";
     this.status = status;
   }
@@ -21,15 +23,24 @@ async function jfetch<T>(url: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     let detail = `${res.status} ${res.statusText}`;
+    let code: string | undefined;
     try {
       const body = (await res.json()) as { detail?: unknown };
       if (body?.detail !== undefined) {
-        detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
+        if (typeof body.detail === "string") {
+          detail = body.detail;
+        } else if (body.detail && typeof body.detail === "object") {
+          const obj = body.detail as { message?: string; code?: string };
+          detail = obj.message || JSON.stringify(body.detail);
+          code = obj.code;
+        } else {
+          detail = JSON.stringify(body.detail);
+        }
       }
     } catch {
       /* non-JSON error body */
     }
-    throw new StudioApiError(detail, res.status);
+    throw new StudioApiError(detail, res.status, code);
   }
   return (await res.json()) as T;
 }
@@ -60,26 +71,9 @@ export interface StudioHealth {
   ai: { configured: boolean; model: string | null };
   generation?: { template_free: boolean; note: string };
   video_styles?: { id: string; label: string; hint: string }[];
-  examples?: ExamplesResult;
+  board_creation?: { requires_api_key: boolean; api_key_configured: boolean; message?: string };
   attribution: string;
   license_notice: string;
-}
-
-export interface StudioExample {
-  id: string;
-  title: string;
-  badge: string;
-  prompt: string;
-  highlights: string[];
-  strategy: string;
-  project_id: string | null;
-  template_free: boolean;
-}
-
-export interface ExamplesResult {
-  items: StudioExample[];
-  total: number;
-  note: string;
 }
 
 export interface VideoResult {
@@ -576,11 +570,6 @@ export const studioApi = {
   deleteProject: (id: string) => jfetch<{ ok: boolean }>(`${STUDIO_API}/projects/${id}`, { method: "DELETE" }),
   reroute: (id: string, body: RerouteBody) => post<StudioProject>(`${STUDIO_API}/projects/${id}/reroute`, body),
   runDrc: (id: string) => post<{ drc: Dict; summary: StudioSummary }>(`${STUDIO_API}/projects/${id}/drc`),
-
-  // template-free examples
-  examples: () => jfetch<ExamplesResult>(`${STUDIO_API}/examples`),
-  materializeExample: (exampleId: string) =>
-    post<{ ok: boolean; created: boolean; project: StudioProject }>(`${STUDIO_API}/examples/${exampleId}/materialize`),
 
   // PCB video (rendered locally from the project scene)
   renderVideo: (id: string, body: { style: string; seconds: number; fps: number }) =>

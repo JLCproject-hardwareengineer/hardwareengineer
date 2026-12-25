@@ -30,11 +30,12 @@ interface Props {
   presets: { label: string; prompt: string }[];
   busy: boolean;
   aiConfigured: boolean;
+  gateBlocked?: boolean;
   onSubmit: () => void;
 }
 
-export function PromptPanel({ prompt, onPrompt, options, onOptions, presets, busy, aiConfigured, onSubmit }: Props) {
-  const canSubmit = prompt.trim().length >= 4 && !busy;
+export function PromptPanel({ prompt, onPrompt, options, onOptions, presets, busy, aiConfigured, gateBlocked = false, onSubmit }: Props) {
+  const canSubmit = prompt.trim().length >= 4 && !busy && !gateBlocked;
 
   return (
     <section className="panel shrink-0">
@@ -152,7 +153,7 @@ export function PromptPanel({ prompt, onPrompt, options, onOptions, presets, bus
               <path d="m8 9 4-2 4 2v4l-4 2-4-2V9Z" />
             </svg>
           )}
-          {busy ? "正在从指令生成 PCB → 布线 → DRC → 3D…" : "生成 PCB + 自动布线"}
+          {busy ? "正在从指令生成 PCB → 布线 → DRC → 3D…" : gateBlocked ? "🔒 创建电路板需先配置 API Key" : "生成 PCB + 自动布线"}
         </button>
         <div className="text-center text-[9.5px] text-muted">Ctrl / ⌘ + Enter 运行 · 布线较慢时可先选「快速」策略</div>
       </div>

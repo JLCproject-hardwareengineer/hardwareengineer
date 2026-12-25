@@ -7,6 +7,7 @@ import { CliView } from "./CliView";
 import { CuiFlow } from "./CuiFlow";
 import { EncyclopediaView } from "./EncyclopediaView";
 import { OrderScreen } from "./OrderScreen";
+import { LabPage } from "@/routes/lab/LabPage";
 import type { CartLine, HubMode, HubTab } from "./types";
 
 const MODES: { id: HubMode; label: string }[] = [
@@ -20,6 +21,7 @@ const TABS: { id: HubTab; label: string }[] = [
   { id: "chips", label: "芯片库" },
   { id: "encyclopedia", label: "硬件百科" },
   { id: "order", label: "下单界面" },
+  { id: "lab", label: "AI 实验室" },
 ];
 
 export function HubPage() {
@@ -91,6 +93,9 @@ export function HubPage() {
           <Link to="/wb" className="hidden rounded px-1.5 py-1 text-[10px] text-[#8a9a91] hover:text-[#c9f25c] sm:inline">
             /wb
           </Link>
+          <Link to="/lab" className="hidden rounded px-1.5 py-1 text-[10px] text-[#8a9a91] hover:text-[#c9f25c] md:inline">
+            /lab
+          </Link>
         </div>
       </header>
 
@@ -131,6 +136,8 @@ export function HubPage() {
           <ChipBrowser cart={cart} onAdd={addOne} />
         ) : tab === "encyclopedia" ? (
           <EncyclopediaView onAdd={addOne} />
+        ) : tab === "lab" ? (
+          <LabPage embedded />
         ) : (
           <OrderScreen cart={cart} setQty={setQty} remove={removeCode} addCodes={addCodes} />
         )}

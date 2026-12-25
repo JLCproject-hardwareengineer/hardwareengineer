@@ -29,6 +29,12 @@ dist/
 
 # Secrets & local configs
 providers.json
+**/agent_api_config.json
+agent_api_config.json
+backend/data/lab_runs/
+backend/data/workbench/multi_agent_runs/
+backend/data/external_frameworks/
+backend/data/studio/jlc_native_test/
 cli_config.json
 .env
 .env.*

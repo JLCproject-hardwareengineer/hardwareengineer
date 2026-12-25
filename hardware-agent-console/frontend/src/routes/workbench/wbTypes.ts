@@ -16,8 +16,6 @@ export type ScreenId =
   | "tools"
   | "tool"
   | "legacy"
-  | "examples"
-  | "example"
   | "reason"
   | "sim"
   | "help";
@@ -90,6 +88,7 @@ export interface ProviderInfo {
   id: string;
   name: string;
   name_zh: string;
+  category?: string;
   featured: boolean;
   base_url: string;
   default_base_url: string;
@@ -173,6 +172,7 @@ export interface AgentMessage {
   tool_calls?: { tool: string; ok: boolean; ms: number; summary: Record<string, unknown> }[];
   project_id?: string | null;
   suggested_tools?: string[];
+  images?: { kind?: string; url: string; label?: string; source?: string }[];
 }
 
 export interface AgentSession {
@@ -206,6 +206,7 @@ export interface AgentEvent {
   summary?: Record<string, unknown>;
   content?: string;
   message?: AgentMessage;
+  images?: { kind?: string; url: string; label?: string; source?: string }[];
   session_id?: string;
   turn?: AgentTurn;
   error?: string;
@@ -254,68 +255,13 @@ export interface LegacyResult {
   ms: number;
 }
 
-export interface ExampleSummary {
-  title?: string;
-  size?: string;
-  layers?: number;
-  components?: number;
-  nets?: number;
-  routed?: number;
-  total_connections?: number;
-  vias?: number;
-  wire_length_mm?: number;
-  strategy?: string;
-  drc_clean?: boolean;
-  drc_violations?: number;
-  total_cost?: number;
-  bom_lines?: number;
-  solder_mask_color?: string;
-  surface_finish?: string;
-  [key: string]: unknown;
-}
-
-export interface ExampleItem {
-  id: string;
-  title: string;
-  prompt: string;
-  created_at: string;
-  created_via: string;
-  location: string;
-  summary: ExampleSummary;
-  artifacts: string[];
-  steps: number;
-}
-
-export interface ExampleDetail extends Omit<ExampleItem, "steps" | "artifacts"> {
-  tags: string[];
-  project_id?: string;
-  spec?: Record<string, unknown>;
-  steps: { id: string; title: string; status: string; ms: number }[];
-  components: { ref: string; name: string; value: string; package: string }[];
-  bom_rows: {
-    refs: string;
-    comment: string;
-    footprint: string;
-    quantity: number;
-    unit_price: number;
-    lcsc: string;
-    stock: number;
-    match_mpn: string;
-    verified?: boolean;
-  }[];
-  route?: Record<string, unknown>;
-  drc?: Record<string, unknown>;
-  research?: { citations?: Citation[]; queries?: string[]; key_parts?: Record<string, unknown>[]; errors?: string[] };
-  artifacts: { name: string; bytes: number; preview?: string }[];
-}
-
 export interface Overview {
   catalog: { total: number; shard_count: number; largest_shard_bytes: number; disk_bytes: number; memory_budget_bytes: number; rss_bytes: number };
   providers: { default: string; model: string; has_key: boolean; key_source: string; base_url: string; configured: number; total: number };
   tools: number;
   tool_groups: ToolGroup[];
   legacy: { available: boolean; commands: number; command_names: string[] };
-  examples: number;
+  board_creation?: { requires_api_key: boolean; api_key_configured: boolean; message?: string };
 }
 
 
