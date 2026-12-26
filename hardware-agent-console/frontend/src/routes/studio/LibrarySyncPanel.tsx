@@ -208,7 +208,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
               type="button"
               onClick={() => setSelectedIds(presets.map((p) => p.id))}
               disabled={running || !presets.length}
-              className="h-6 rounded-md border border-line bg-white px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark disabled:opacity-40"
+              className="h-6 rounded-md border border-line bg-surface px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark disabled:opacity-40"
             >
               全选
             </button>
@@ -216,7 +216,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
               type="button"
               onClick={() => setSelectedIds([])}
               disabled={running || !presets.length}
-              className="h-6 rounded-md border border-line bg-white px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark disabled:opacity-40"
+              className="h-6 rounded-md border border-line bg-surface px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark disabled:opacity-40"
             >
               清空
             </button>
@@ -235,7 +235,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
                 title={p.keywords.join("、")}
                 className={cn(
                   "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[10.5px] font-medium transition disabled:opacity-50",
-                  active ? "border-accent/50 bg-accent-soft text-accent-dark" : "border-line bg-white text-muted hover:border-accent/40 hover:text-ink-soft",
+                  active ? "border-accent/50 bg-accent-soft text-accent-dark" : "border-line bg-surface text-muted hover:border-accent/40 hover:text-ink-soft",
                 )}
               >
                 <span className={cn("h-1.5 w-1.5 rounded-full", active ? "bg-accent" : "bg-line")} />
@@ -253,10 +253,10 @@ export function LibrarySyncPanel({ onFinished }: Props) {
           value={extraKeywords}
           onChange={(e) => setExtraKeywords(e.target.value)}
           placeholder="追加关键词（逗号/空格分隔），例如 STM32H743, LIS3DH"
-          className="h-8 min-w-[220px] flex-1 rounded-lg border border-line bg-white px-2.5 text-[11px] text-ink outline-none placeholder:text-muted/80 focus:border-accent/60"
+          className="h-8 min-w-[220px] flex-1 rounded-lg border border-line bg-surface px-2.5 text-[11px] text-ink outline-none placeholder:text-muted/80 focus:border-accent/60"
           aria-label="追加批量同步关键词"
         />
-        <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2 text-[10.5px] text-muted">
+        <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[10.5px] text-muted">
           <span>每个关键词页数</span>
           <select
             value={pages}
@@ -272,7 +272,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
             ))}
           </select>
         </label>
-        <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2 text-[10.5px] text-muted">
+        <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[10.5px] text-muted">
           <span>每关键词最多入库</span>
           <select
             value={maxParts}
@@ -295,7 +295,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
           title="逐个调用 EasyEDA 官方库 API 获取官方符号/封装（带限速；失败时仍保留元数据 + 合成封装）"
           className={cn(
             "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[10.5px] font-medium transition disabled:opacity-50",
-            fetchDetail ? "border-accent/40 bg-accent-soft text-accent-dark" : "border-line bg-white text-muted",
+            fetchDetail ? "border-accent/40 bg-accent-soft text-accent-dark" : "border-line bg-surface text-muted",
           )}
         >
           <span className={cn("h-1.5 w-1.5 rounded-full", fetchDetail ? "bg-accent" : "bg-line")} />
@@ -308,7 +308,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
           title="强制重新拉取并更新已存在的料号（默认跳过已有，增量更快）"
           className={cn(
             "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[10.5px] font-medium transition disabled:opacity-50",
-            forceRefresh ? "border-amber-400 bg-amber-50 text-amber-900" : "border-line bg-white text-muted",
+            forceRefresh ? "border-amber-400 bg-amber-50 text-amber-900" : "border-line bg-surface text-muted",
           )}
         >
           <span className={cn("h-1.5 w-1.5 rounded-full", forceRefresh ? "bg-amber-500" : "bg-line")} />
@@ -328,7 +328,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
       {err && <div className="mt-2 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[10.5px] text-amber-900">{err}</div>}
 
       {/* full-catalog enumeration */}
-      <div className="mt-3 rounded-xl border border-accent/30 bg-white/70 p-3">
+      <div className="mt-3 rounded-xl border border-accent/30 bg-surface/70 p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <div className="text-[12px] font-semibold text-ink">全库枚举 · 官方接口分页持续补全</div>
@@ -361,7 +361,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
         </div>
 
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2 text-[10.5px] text-muted">
+          <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[10.5px] text-muted">
             <span>范围</span>
             <select
               value={enumScope}
@@ -375,7 +375,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
               <option value="custom">自定义关键词</option>
             </select>
           </label>
-          <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2 text-[10.5px] text-muted">
+          <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[10.5px] text-muted">
             <span>本次页数</span>
             <select
               value={enumPages}
@@ -391,7 +391,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
               ))}
             </select>
           </label>
-          <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2 text-[10.5px] text-muted">
+          <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[10.5px] text-muted">
             <span>每页</span>
             <select
               value={enumPageSize}
@@ -407,7 +407,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
               ))}
             </select>
           </label>
-          <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2 text-[10.5px] text-muted">
+          <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[10.5px] text-muted">
             <span>请求间隔</span>
             <select
               value={enumDelay}
@@ -430,14 +430,14 @@ export function LibrarySyncPanel({ onFinished }: Props) {
             title="额外调用 EasyEDA 官方接口取符号/封装；带预算与限速，失败时仍保留元数据"
             className={cn(
               "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[10.5px] font-medium transition disabled:opacity-50",
-              enumDetail ? "border-accent/40 bg-accent-soft text-accent-dark" : "border-line bg-white text-muted",
+              enumDetail ? "border-accent/40 bg-accent-soft text-accent-dark" : "border-line bg-surface text-muted",
             )}
           >
             <span className={cn("h-1.5 w-1.5 rounded-full", enumDetail ? "bg-accent" : "bg-line")} />
             官方符号/封装
           </button>
           {enumDetail && (
-            <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-white px-2 text-[10.5px] text-muted">
+            <label className="flex h-8 items-center gap-1 rounded-lg border border-line bg-surface px-2 text-[10.5px] text-muted">
               <span>详情预算</span>
               <select
                 value={enumDetailBudget}
@@ -461,7 +461,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
             title="从头重新枚举（会覆盖已有料号的元数据，谨慎使用）"
             className={cn(
               "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[10.5px] font-medium transition disabled:opacity-50",
-              enumReset ? "border-amber-400 bg-amber-50 text-amber-900" : "border-line bg-white text-muted",
+              enumReset ? "border-amber-400 bg-amber-50 text-amber-900" : "border-line bg-surface text-muted",
             )}
           >
             <span className={cn("h-1.5 w-1.5 rounded-full", enumReset ? "bg-amber-500" : "bg-line")} />
@@ -482,7 +482,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
 
       {/* active / latest job */}
       {job && statusInfo && (
-        <div className="mt-2.5 rounded-lg border border-line bg-white/85 p-2.5">
+        <div className="mt-2.5 rounded-lg border border-line bg-surface/85 p-2.5">
           <div className="flex flex-wrap items-center gap-2">
             <Badge tone={statusInfo.tone}>{statusInfo.label}</Badge>
             <span className="font-mono text-[9.5px] text-muted">{job.id}</span>
@@ -514,7 +514,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
                 type="button"
                 onClick={() => void cancel()}
                 disabled={cancelling || job.cancel_requested}
-                className="shrink-0 rounded-md border border-line bg-white px-2 py-0.5 text-[10px] font-medium text-ink-soft transition hover:border-red-300 hover:text-red-600 disabled:opacity-45"
+                className="shrink-0 rounded-md border border-line bg-surface px-2 py-0.5 text-[10px] font-medium text-ink-soft transition hover:border-red-300 hover:text-red-600 disabled:opacity-45"
               >
                 {job.cancel_requested ? "正在取消…" : cancelling ? "取消中…" : "取消任务"}
               </button>
@@ -526,7 +526,7 @@ export function LibrarySyncPanel({ onFinished }: Props) {
           {job.items && job.items.length > 0 && (
             <ul className="scroll-slim mt-1.5 flex max-h-[64px] flex-wrap gap-1 overflow-auto">
               {job.items.slice(-16).map((it, i) => (
-                <li key={`${it.code || it.keyword}-${i}`} className="inline-flex items-center gap-1 rounded-md border border-line bg-white px-1.5 py-0.5 font-mono text-[9px]">
+                <li key={`${it.code || it.keyword}-${i}`} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-1.5 py-0.5 font-mono text-[9px]">
                   {it.code ? <span className="font-semibold text-ink">{it.code}</span> : <span className="text-muted">{it.keyword}</span>}
                   {it.mpn && <span className="text-muted">{it.mpn}</span>}
                   <span

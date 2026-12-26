@@ -204,6 +204,111 @@
   display: none;
 }
 
+/* ------------------------------------------------------- Studio theme scope */
+.studio-shell {
+  color-scheme: light;
+  --paper-rgb: 239 236 228;
+  --panel-rgb: 251 250 247;
+  --surface-rgb: 255 255 255;
+  --ink-rgb: 24 33 30;
+  --ink-soft-rgb: 62 74 69;
+  --muted-rgb: 108 119 114;
+  --line-rgb: 217 212 200;
+  --accent-rgb: 14 107 80;
+  --accent-dark-rgb: 10 82 62;
+  --accent-soft-rgb: 225 240 233;
+  --signal-rgb: 201 242 92;
+}
+
+.studio-shell[data-theme="dark"] {
+  color-scheme: dark;
+  --paper-rgb: 11 16 21;
+  --panel-rgb: 18 25 32;
+  --surface-rgb: 25 34 43;
+  --ink-rgb: 232 239 245;
+  --ink-soft-rgb: 186 201 214;
+  --muted-rgb: 128 145 160;
+  --line-rgb: 44 58 71;
+  --accent-rgb: 45 212 168;
+  --accent-dark-rgb: 110 240 200;
+  --accent-soft-rgb: 19 58 51;
+  --signal-rgb: 201 242 92;
+}
+
+.studio-shell .paper-dots {
+  background-color: rgb(var(--paper-rgb));
+  background-image: radial-gradient(circle at 1px 1px, rgb(var(--ink-rgb) / 0.14) 1px, transparent 0);
+}
+
+.studio-shell .scroll-slim {
+  scrollbar-color: rgb(var(--line-rgb)) transparent;
+}
+
+.studio-shell[data-theme="dark"] .paper-dots {
+  background-image: radial-gradient(circle at 1px 1px, rgb(140 170 195 / 0.14) 1px, transparent 0);
+}
+
+.studio-shell[data-theme="dark"] .text-emerald-700,
+.studio-shell[data-theme="dark"] .text-emerald-800,
+.studio-shell[data-theme="dark"] .text-emerald-900 {
+  color: #34d399;
+}
+
+.studio-shell[data-theme="dark"] .text-amber-700,
+.studio-shell[data-theme="dark"] .text-amber-800,
+.studio-shell[data-theme="dark"] .text-amber-900 {
+  color: #fbbf24;
+}
+
+.studio-shell[data-theme="dark"] .text-red-700 {
+  color: #f87171;
+}
+
+.studio-shell[data-theme="dark"] .bg-emerald-50 {
+  background-color: rgb(16 185 129 / 0.12);
+}
+
+.studio-shell[data-theme="dark"] .bg-emerald-50\/70 {
+  background-color: rgb(16 185 129 / 0.12);
+}
+
+.studio-shell[data-theme="dark"] .bg-amber-50,
+.studio-shell[data-theme="dark"] .bg-amber-50\/60 {
+  background-color: rgb(245 158 11 / 0.11);
+}
+
+.studio-shell[data-theme="dark"] .bg-amber-100 {
+  background-color: rgb(245 158 11 / 0.22);
+}
+
+.studio-shell[data-theme="dark"] .bg-red-50 {
+  background-color: rgb(239 68 68 / 0.12);
+}
+
+.studio-shell[data-theme="dark"] .bg-sky-50 {
+  background-color: rgb(56 189 248 / 0.12);
+}
+
+.studio-shell[data-theme="dark"] .text-sky-800 {
+  color: #38bdf8;
+}
+
+.studio-shell[data-theme="dark"] .border-emerald-300\/70,
+.studio-shell[data-theme="dark"] .border-emerald-300 {
+  border-color: rgb(52 211 153 / 0.35);
+}
+
+.studio-shell[data-theme="dark"] .border-amber-300,
+.studio-shell[data-theme="dark"] .border-amber-300\/70,
+.studio-shell[data-theme="dark"] .border-amber-300\/80 {
+  border-color: rgb(251 191 36 / 0.35);
+}
+
+.studio-shell[data-theme="dark"] .border-red-300,
+.studio-shell[data-theme="dark"] .border-red-300\/80 {
+  border-color: rgb(248 113 113 / 0.35);
+}
+
 /* --------------------------------------------------------------- Browser demo */
 .demo-scan-beam {
   background: linear-gradient(

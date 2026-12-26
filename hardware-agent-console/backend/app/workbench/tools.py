@@ -54,16 +54,21 @@ def is_board_creation_tool(name: str) -> bool:
 
 
 def run_tool(name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Execute a registered tool.
+
+    Strict global gate: without a configured API key EVERY tool call is rejected with
+    ``code=api_key_required`` (no local bypass), matching the product contract that the
+    system is unusable until the user configures an API key.
+    """
     spec = TOOLS.get(name)
     if not spec:
         return {"ok": False, "tool": name, "error": f"unknown tool: {name}", "result": None, "ms": 0}
-    if is_board_creation_tool(name):
-        from . import agent_config
-        try:
-            agent_config.require_agent_api_key()
-        except agent_config.AgentAPIKeyRequired as exc:
-            return {"ok": False, "tool": name, "error": "api_key_required", "code": "api_key_required",
-                    "detail": exc.detail, "result": None, "ms": 0}
+    from . import agent_config
+    try:
+        agent_config.require_agent_api_key()
+    except agent_config.AgentAPIKeyRequired as exc:
+        return {"ok": False, "tool": name, "error": "api_key_required", "code": "api_key_required",
+                "detail": exc.detail, "result": None, "ms": 0}
     started = time.perf_counter()
     try:
         result = spec["handler"](dict(args or {}))
@@ -503,6 +508,376 @@ def _calc_resistor_network(args):
     return {"equivalent_ohm": round(eq, 4), "count": len(vals), "mode": args.get("mode")}
 
 
+@tool("calc_rc_charge", "calc", "RC 充电时间与能量",
+      "RC charge time to a target voltage, time constant, 5τ settling time, capacitor energy and peak inrush current.",
+      properties={"vin": {"type": "number"}, "r": {"type": "number"}, "c_value": {"type": "string"},
+                  "v_target": {"type": "number"}}, required=["vin", "r", "c_value", "v_target"])
+def _calc_rc_charge(args):
+    vin, r, vt = _num(args, "vin"), _num(args, "r"), _num(args, "v_target")
+    c = parse_quantity(args.get("c_value"), "F")
+    if r <= 0 or c <= 0 or vin <= 0:
+        raise ValueError("vin, r and c must be positive")
+    ratio = min(max(vt / vin, 0.0), 0.999999)
+    tau = r * c
+    t = -tau * math.log(1 - ratio)
+    return {
+        "tau_ms": round(tau * 1000, 4),
+        "charge_time_ms": round(t * 1000, 4),
+        "settling_5tau_ms": round(5 * tau * 1000, 4),
+        "peak_current_ma": round(vin / r * 1000, 3),
+        "energy_mj": round(0.5 * c * vin * vin * 1000, 4),
+        "charge_uc": round(c * vin * 1e6, 4),
+        "formula": "t = -R·C·ln(1 - Vt/Vin), E = ½·C·V², Q = C·V",
+    }
+
+
+@tool("calc_boost_duty", "calc", "Boost 升压占空比与电感",
+      "Ideal boost converter duty cycle, average/peak inductor current, ripple, minimum inductance and output ripple.",
+      properties={"vin": {"type": "number"}, "vout": {"type": "number"}, "iout": {"type": "number"},
+                  "f_sw_hz": {"type": "number"}, "ripple_ratio": {"type": "number"},
+                  "l_value": {"type": "string"}, "c_value": {"type": "string"}},
+      required=["vin", "vout", "iout", "f_sw_hz"])
+def _calc_boost_duty(args):
+    vin, vout, iout, fsw = _num(args, "vin"), _num(args, "vout"), _num(args, "iout"), _num(args, "f_sw_hz")
+    if vin <= 0 or vout <= vin or fsw <= 0:
+        raise ValueError("boost requires 0 < vin < vout and f_sw_hz > 0")
+    ripple_ratio = _num(args, "ripple_ratio", 0.3)
+    duty = 1.0 - vin / vout
+    i_avg = iout / (1.0 - duty)
+    delta_i = ripple_ratio * i_avg
+    l_min = vin * duty / (delta_i * fsw)
+    out: dict[str, Any] = {
+        "duty_pct": round(duty * 100, 2),
+        "inductor_avg_a": round(i_avg, 3),
+        "inductor_peak_a": round(i_avg + delta_i / 2, 3),
+        "ripple_ratio": ripple_ratio,
+        "min_inductance_uH": round(l_min * 1e6, 3),
+        "note": "ideal (lossless) boost; real duty is higher due to diode/MOSFET drops and DCR",
+    }
+    if args.get("l_value"):
+        l = parse_quantity(args["l_value"], "H")
+        di = vin * duty / (l * fsw)
+        out["inductor_value_uH"] = round(l * 1e6, 3)
+        out["ripple_a"] = round(di, 3)
+        out["inductor_peak_a"] = round(i_avg + di / 2, 3)
+    if args.get("c_value"):
+        c = parse_quantity(args["c_value"], "F")
+        out["output_ripple_mv"] = round(iout * duty / (fsw * c) * 1000, 3)
+    return out
+
+
+@tool("calc_mosfet_gate_drive", "calc", "MOSFET 栅极驱动",
+      "Gate drive current, switching time from total gate charge Qg, gate drive power and gate resistor power.",
+      properties={"qg_nc": {"type": "number"}, "vgs": {"type": "number"}, "f_sw_hz": {"type": "number"},
+                  "i_drive_ma": {"type": "number"}, "r_gate_ohm": {"type": "number"}},
+      required=["qg_nc", "vgs", "f_sw_hz"])
+def _calc_mosfet_gate_drive(args):
+    qg, vgs, fsw = _num(args, "qg_nc") * 1e-9, _num(args, "vgs"), _num(args, "f_sw_hz")
+    if qg <= 0 or vgs <= 0 or fsw <= 0:
+        raise ValueError("qg_nc, vgs and f_sw_hz must be positive")
+    p_drive = qg * vgs * fsw
+    i_drive = _num(args, "i_drive_ma", 0.0) / 1000.0
+    if i_drive <= 0 and args.get("r_gate_ohm"):
+        i_drive = vgs / _num(args, "r_gate_ohm")
+    out: dict[str, Any] = {
+        "gate_charge_uc": round(qg * 1e6, 4),
+        "gate_drive_power_mw": round(p_drive * 1000, 4),
+        "gate_resistor_power_mw": round(p_drive * 500, 4),
+        "formula": "P_gate = Qg·Vgs·f_sw, t_sw ≈ Qg/I_drive",
+    }
+    if i_drive > 0:
+        out["drive_current_ma"] = round(i_drive * 1000, 2)
+        out["switching_time_ns"] = round(qg / i_drive * 1e9, 2)
+    if args.get("r_gate_ohm"):
+        out["gate_resistor_ohm"] = _num(args, "r_gate_ohm")
+        out["rc_gate_time_ns"] = round(_num(args, "r_gate_ohm") * qg / vgs * 1e9, 2)
+    return out
+
+
+@tool("calc_db_convert", "calc", "dB / dBm / 功率换算",
+      "Convert between dB, linear ratio, dBm, mW and Vrms (50 Ω).",
+      properties={"value": {"type": "number"}, "kind": {"type": "string", "enum": ["ratio", "db", "dbm", "vrms50"]}},
+      required=["value", "kind"])
+def _calc_db_convert(args):
+    v, kind = _num(args, "value"), str(args.get("kind") or "ratio")
+    if kind == "ratio":
+        if v <= 0:
+            raise ValueError("ratio must be > 0")
+        db = 20 * math.log10(v)
+        return {"kind": kind, "value": v, "db": round(db, 3), "power_ratio": round(v * v, 6), "dbm": round(db + 30, 3)}
+    if kind == "db":
+        ratio = 10 ** (v / 20)
+        return {"kind": kind, "value": v, "voltage_ratio": round(ratio, 6), "power_ratio": round(10 ** (v / 10), 6),
+                "dbm": round(v + 30, 3)}
+    if kind == "dbm":
+        mw = 10 ** (v / 10)
+        w = mw / 1000.0
+        return {"kind": kind, "value": v, "milliwatt": round(mw, 6), "watt": round(w, 9),
+                "vrms_50ohm": round(math.sqrt(w * 50.0), 6), "vpp_50ohm": round(2 * math.sqrt(2) * math.sqrt(w * 50.0), 6)}
+    if kind == "vrms50":
+        if v < 0:
+            raise ValueError("vrms must be >= 0")
+        w = v * v / 50.0
+        dbm = 10 * math.log10(w * 1000) if w > 0 else float("-inf")
+        return {"kind": kind, "value": v, "watt": round(w, 9), "milliwatt": round(w * 1000, 6),
+                "dbm": round(dbm, 3) if w > 0 else None, "vpp_50ohm": round(2 * math.sqrt(2) * v, 6)}
+    raise ValueError(f"unknown kind: {kind}")
+
+
+@tool("calc_uart_baud", "calc", "UART 波特率分频",
+      "USARTDIV / BRR mantissa & fraction for a given clock and baud rate, actual baud and error %.",
+      properties={"fclk_hz": {"type": "number"}, "baud": {"type": "number"},
+                  "oversampling": {"type": "integer", "enum": [8, 16]}}, required=["fclk_hz", "baud"])
+def _calc_uart_baud(args):
+    fclk, baud = _num(args, "fclk_hz"), _num(args, "baud")
+    ovs = int(args.get("oversampling") or 16)
+    if fclk <= 0 or baud <= 0 or ovs not in (8, 16):
+        raise ValueError("fclk_hz and baud must be positive, oversampling must be 8 or 16")
+    div = fclk / (ovs * baud)
+    mant = int(div)
+    frac = int(round((div - mant) * ovs))
+    if frac >= ovs:
+        mant, frac = mant + 1, 0
+    actual = fclk / (ovs * (mant + frac / ovs))
+    return {
+        "usartdiv": round(div, 4), "mantissa": mant, "fraction": frac,
+        "brr_hex": hex((mant << 4) | frac), "oversampling": ovs,
+        "actual_baud": round(actual, 2), "error_pct": round((actual - baud) / baud * 100, 4),
+        "ok": abs((actual - baud) / baud) <= 0.02,
+    }
+
+
+@tool("calc_can_bit_timing", "calc", "CAN 位时序",
+      "Find prescaler / time-quantum split for a CAN baud rate and sample point from the peripheral clock.",
+      properties={"fclk_hz": {"type": "number"}, "baud": {"type": "number"},
+                  "sample_point_pct": {"type": "number"}}, required=["fclk_hz", "baud"])
+def _calc_can_bit_timing(args):
+    fclk, baud = _num(args, "fclk_hz"), _num(args, "baud")
+    sp = _num(args, "sample_point_pct", 87.5)
+    if fclk <= 0 or baud <= 0:
+        raise ValueError("fclk_hz and baud must be positive")
+    best = None
+    for ntq in range(8, 26):
+        brp = round(fclk / (baud * ntq))
+        if brp < 1:
+            continue
+        actual = fclk / (brp * ntq)
+        err = abs(actual - baud) / baud
+        tseg1 = max(1, min(ntq - 2, int(round(ntq * sp / 100.0)) - 1))
+        tseg2 = ntq - 1 - tseg1
+        cand = {"prescaler": brp, "ntq": ntq, "sync_seg": 1, "tseg1": tseg1, "tseg2": tseg2,
+                "actual_baud": round(actual, 2), "error_pct": round((actual - baud) / baud * 100, 4),
+                "sample_point_pct": round((1 + tseg1) / ntq * 100, 2), "sjw": max(1, min(tseg2, 4))}
+        if best is None or (err, abs(cand["sample_point_pct"] - sp)) < (best[0], abs(best[1]["sample_point_pct"] - sp)):
+            best = (err, cand)
+    if best is None:
+        raise ValueError("no valid CAN timing for this clock/baud (clock too low)")
+    out = best[1]
+    out["ok"] = abs(out["error_pct"]) <= 1.0
+    out["note"] = "sample point and SJW must be verified against the transceiver/MCU reference and bus length"
+    return out
+
+
+@tool("calc_awg_wire", "calc", "AWG 线径与压降",
+      "Copper wire diameter/area from AWG, resistance per metre (with temperature), voltage drop, loss and current-density estimate.",
+      properties={"awg": {"type": "integer"}, "length_m": {"type": "number"}, "current_a": {"type": "number"},
+                  "temp_c": {"type": "number"}, "max_density_a_per_mm2": {"type": "number"}},
+      required=["awg", "length_m", "current_a"])
+def _calc_awg_wire(args):
+    awg = int(_num(args, "awg"))
+    length, current = _num(args, "length_m"), _num(args, "current_a")
+    temp = _num(args, "temp_c", 20.0)
+    density = _num(args, "max_density_a_per_mm2", 4.0)
+    if not 0 <= awg <= 40 or length < 0 or current < 0:
+        raise ValueError("awg must be 0..40, length_m and current_a must be >= 0")
+    d = 0.127 * (92 ** ((36 - awg) / 39.0))
+    area = math.pi * d * d / 4.0
+    rho = 0.017241 * (1 + 0.00393 * (temp - 20.0))
+    r_per_m = rho / area
+    r_total = r_per_m * length
+    drop = current * r_total
+    return {
+        "awg": awg, "diameter_mm": round(d, 4), "area_mm2": round(area, 5),
+        "resistance_ohm_per_m": round(r_per_m, 6), "resistance_ohm": round(r_total, 5),
+        "voltage_drop_v": round(drop, 4), "power_loss_w": round(current * current * r_total, 4),
+        "current_density_a_per_mm2": round(current / area, 3),
+        "suggested_max_current_a": round(area * density, 3),
+        "note": "ampacity is a rule-of-thumb from current density (default 4 A/mm²); verify insulation rating, bundling and temperature rise",
+    }
+
+
+@tool("calc_opamp_slew", "calc", "运放压摆率与全功率带宽",
+      "Full-power bandwidth from slew rate and peak output, or required slew rate for a given frequency/amplitude.",
+      properties={"slew_v_per_us": {"type": "number"}, "vpeak": {"type": "number"}, "freq_hz": {"type": "number"}},
+      required=["slew_v_per_us", "vpeak"])
+def _calc_opamp_slew(args):
+    sr, vpk = _num(args, "slew_v_per_us"), _num(args, "vpeak")
+    if sr <= 0 or vpk <= 0:
+        raise ValueError("slew_v_per_us and vpeak must be positive")
+    f_max = sr * 1e6 / (2 * math.pi * vpk)
+    out: dict[str, Any] = {
+        "full_power_bandwidth_hz": round(f_max, 2),
+        "full_power_bandwidth_khz": round(f_max / 1000, 3),
+        "max_amplitude_vpp_at_1khz": round(2 * sr * 1e6 / (2 * math.pi * 1000), 3),
+        "formula": "f_FPB = SR / (2π·Vpeak)",
+    }
+    if args.get("freq_hz"):
+        f = _num(args, "freq_hz")
+        need = 2 * math.pi * f * vpk / 1e6
+        out["freq_hz"] = f
+        out["required_slew_v_per_us"] = round(need, 3)
+        out["ok"] = sr >= need
+    return out
+
+
+@tool("calc_trace_resistance", "calc", "铜走线电阻与压降",
+      "Copper trace resistance from length/width/copper weight/temperature, plus voltage drop, loss and current density.",
+      properties={"length_mm": {"type": "number"}, "width_mm": {"type": "number"},
+                  "thickness_oz": {"type": "number"}, "temp_c": {"type": "number"}, "current_a": {"type": "number"}},
+      required=["length_mm", "width_mm"])
+def _calc_trace_resistance(args):
+    length, width = _num(args, "length_mm"), _num(args, "width_mm")
+    oz = _num(args, "thickness_oz", 1.0)
+    temp = _num(args, "temp_c", 25.0)
+    if length <= 0 or width <= 0 or oz <= 0:
+        raise ValueError("length_mm, width_mm and thickness_oz must be positive")
+    t_mm = oz * 0.035
+    area = width * t_mm
+    rho = 0.017241 * (1 + 0.00393 * (temp - 20.0))
+    r = rho * (length / 1000.0) / area
+    out: dict[str, Any] = {
+        "thickness_mm": round(t_mm, 4), "area_mm2": round(area, 5),
+        "resistance_milliohm": round(r * 1000, 3), "resistance_ohm": round(r, 6),
+        "rho_ohm_mm2_per_m": round(rho, 6),
+    }
+    if args.get("current_a") is not None:
+        i = _num(args, "current_a")
+        out["current_a"] = i
+        out["voltage_drop_mv"] = round(i * r * 1000, 3)
+        out["power_loss_mw"] = round(i * i * r * 1000, 3)
+        out["current_density_a_per_mm2"] = round(i / area, 3)
+    return out
+
+
+@tool("calc_diff_pair_impedance", "calc", "差分对阻抗",
+      "Edge-coupled microstrip differential impedance estimate from single-ended Z0, spacing and height.",
+      properties={"w_mm": {"type": "number"}, "s_mm": {"type": "number"}, "h_mm": {"type": "number"},
+                  "t_mm": {"type": "number"}, "er": {"type": "number"}}, required=["w_mm", "s_mm", "h_mm"])
+def _calc_diff_pair_impedance(args):
+    w, s, h = _num(args, "w_mm"), _num(args, "s_mm"), _num(args, "h_mm")
+    t, er = _num(args, "t_mm", 0.035), _num(args, "er", 4.3)
+    if w <= 0 or s <= 0 or h <= 0:
+        raise ValueError("w_mm, s_mm and h_mm must be positive")
+    z0 = 87 / math.sqrt(er + 1.41) * math.log(5.98 * h / (0.8 * w + t))
+    coupling = math.exp(-0.96 * s / h)
+    zdiff = 2 * z0 * (1 - 0.48 * coupling)
+    return {
+        "z0_single_ohm": round(z0, 2), "zdiff_ohm": round(zdiff, 2),
+        "coupling_factor": round(coupling, 4),
+        "formula": "Zdiff ≈ 2·Z0·(1 - 0.48·e^(-0.96·S/H))",
+        "note": "empirical approximation for edge-coupled microstrip; verify with a field solver / fab stackup for production",
+    }
+
+
+@tool("calc_thermal_via", "calc", "散热过孔热阻",
+      "Thermal resistance of a plated via array (copper barrel) and temperature rise for a given power.",
+      properties={"via_count": {"type": "integer"}, "drill_mm": {"type": "number"},
+                  "board_thickness_mm": {"type": "number"}, "plating_um": {"type": "number"},
+                  "copper_k_w_per_mk": {"type": "number"}, "power_w": {"type": "number"}},
+      required=["via_count"])
+def _calc_thermal_via(args):
+    n = int(_num(args, "via_count"))
+    d = _num(args, "drill_mm", 0.3)
+    length = _num(args, "board_thickness_mm", 1.6)
+    plating = _num(args, "plating_um", 20.0)
+    k = _num(args, "copper_k_w_per_mk", 385.0)
+    if n < 1 or d <= 0 or length <= 0 or plating <= 0:
+        raise ValueError("via_count >= 1 and geometry must be positive")
+    r_inner = d / 2 - plating / 1000.0
+    if r_inner <= 0:
+        raise ValueError("plating_um too large for drill diameter")
+    area = math.pi * ((d / 2) ** 2 - r_inner ** 2) * 1e-6  # m²
+    r_one = (length / 1000.0) / (k * area)
+    r_total = r_one / n
+    out: dict[str, Any] = {
+        "via_count": n, "wall_area_mm2": round(area * 1e6, 5),
+        "r_single_k_per_w": round(r_one, 3), "r_total_k_per_w": round(r_total, 3),
+        "note": "copper barrel only; solder/thermal relief and planes add resistance",
+    }
+    if args.get("power_w") is not None:
+        out["delta_t_c"] = round(_num(args, "power_w") * r_total, 3)
+    return out
+
+
+@tool("calc_heatsink", "calc", "散热器选型",
+      "Maximum allowable heatsink-to-ambient thermal resistance from power, Tj_max, ambient and Rθjc/Rθcs.",
+      properties={"p_w": {"type": "number"}, "tj_max_c": {"type": "number"}, "ta_c": {"type": "number"},
+                  "rth_jc_k_per_w": {"type": "number"}, "rth_cs_k_per_w": {"type": "number"}}, required=["p_w", "tj_max_c"])
+def _calc_heatsink(args):
+    p, tj = _num(args, "p_w"), _num(args, "tj_max_c")
+    ta = _num(args, "ta_c", 25.0)
+    rjc = _num(args, "rth_jc_k_per_w", 0.0)
+    rcs = _num(args, "rth_cs_k_per_w", 0.5)
+    if p <= 0:
+        raise ValueError("p_w must be > 0")
+    allowed = (tj - ta) / p
+    rsa = allowed - rjc - rcs
+    return {
+        "allowed_total_k_per_w": round(allowed, 3), "rth_sa_max_k_per_w": round(rsa, 3),
+        "rth_jc_k_per_w": rjc, "rth_cs_k_per_w": rcs,
+        "feasible": rsa > 0,
+        "formula": "Rθsa = (Tj_max - Ta)/P - Rθjc - Rθcs",
+    }
+
+
+@tool("calc_current_shunt", "calc", "电流采样电阻",
+      "Shunt resistor value for a full-scale sense voltage and max current, dissipation and ADC current resolution.",
+      properties={"i_max_a": {"type": "number"}, "v_fullscale_mv": {"type": "number"}, "adc_bits": {"type": "integer"}},
+      required=["i_max_a"])
+def _calc_current_shunt(args):
+    imax, vfs = _num(args, "i_max_a"), _num(args, "v_fullscale_mv", 50.0) / 1000.0
+    if imax <= 0 or vfs <= 0:
+        raise ValueError("i_max_a and v_fullscale_mv must be positive")
+    r = vfs / imax
+    out: dict[str, Any] = {
+        "shunt_ohm": round(r, 6), "shunt_milliohm": round(r * 1000, 4),
+        "nearest_e24_ohm": _nearest_e24(r),
+        "power_w": round(imax * imax * r, 4),
+        "recommended_rating_w": round(imax * imax * r * 2, 3),
+    }
+    if args.get("adc_bits"):
+        bits = int(_num(args, "adc_bits"))
+        out["adc_bits"] = bits
+        out["current_lsb_ma"] = round(imax / (2 ** bits) * 1000, 4)
+    out["note"] = "choose a 1% or better low-TCR shunt and Kelvin-sense it to the ADC"
+    return out
+
+
+@tool("calc_fuse_select", "calc", "保险丝选型",
+      "Fuse current rating from steady current (1.25× margin), nearest standard value and inrush I²t lower bound.",
+      properties={"steady_current_a": {"type": "number"}, "inrush_a": {"type": "number"},
+                  "inrush_ms": {"type": "number"}, "margin": {"type": "number"}}, required=["steady_current_a"])
+def _calc_fuse_select(args):
+    i = _num(args, "steady_current_a")
+    margin = _num(args, "margin", 1.25)
+    if i <= 0 or margin < 1.0:
+        raise ValueError("steady_current_a must be > 0 and margin >= 1.0")
+    series = [0.5, 0.75, 1, 1.5, 2, 2.5, 3, 3.5, 4, 5, 6, 7, 8, 10, 12, 15, 20, 25, 30, 40]
+    need = i * margin
+    pick = next((v for v in series if v >= need), None)
+    out: dict[str, Any] = {
+        "required_min_rating_a": round(need, 3),
+        "recommended_standard_a": pick,
+        "margin_pct": round((pick / i - 1) * 100, 1) if pick else None,
+        "standard_series_a": series,
+    }
+    if args.get("inrush_a") and args.get("inrush_ms"):
+        i_in, t_ms = _num(args, "inrush_a"), _num(args, "inrush_ms")
+        out["inrush_i2t_a2s"] = round(i_in * i_in * t_ms / 1000.0, 5)
+        out["note"] = "fuse I²t (melting integral) must exceed the inrush I²t with margin — check the fuse datasheet"
+    return out
+
+
 # ===========================================================================
 # PCB ENGINE
 # ===========================================================================
@@ -544,7 +919,7 @@ def _pcb_build(args):
 
 
 @tool("pcb_full_flow", "pcb", "完整 PCB 流程", "Run design → auto-route → DRC → 3D scene for a board request and return a compact report.",
-      properties={"prompt": {"type": "string"}, "strategy": {"type": "string", "enum": ["fast", "balanced", "quality", "dense"]},
+      properties={"prompt": {"type": "string"}, "strategy": {"type": "string", "enum": ["fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid"]},
                   "chamfer": {"type": "boolean"}}, required=["prompt"])
 def _pcb_flow(args):
     from . import flow as flow_mod
@@ -553,8 +928,8 @@ def _pcb_flow(args):
     return {k: res[k] for k in ("spec", "summary", "components", "bom", "drc", "route", "scene", "timings") if k in res}
 
 
-@tool("pcb_route", "pcb", "自动布线", "Run the two-layer A* maze router on a board request, with rip-up and reroute on failed nets.",
-      properties={"prompt": {"type": "string"}, "strategy": {"type": "string", "enum": ["fast", "balanced", "quality", "dense"]},
+@tool("pcb_route", "pcb", "自动布线", "Run the 2/4/6/8-layer multi-engine router (weighted/orientation A*, blocker-aware rip-up, negotiated congestion, anneal/evolution/tabu/ACO/RL/ILS/PSO/beam order search) on a board request.",
+      properties={"prompt": {"type": "string"}, "strategy": {"type": "string", "enum": ["fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid"]},
                   "rip_up_passes": {"type": "number"}},
       required=["prompt"])
 def _pcb_route(args):
@@ -621,6 +996,47 @@ def _pcb_export(args):
         return {"kind": kind, "bytes": len(text.encode("utf-8"))}
     zip_bytes = exporters.gerber_zip("wb", prompt, spec, d, routing)
     return {"kind": "gerber", "bytes": len(zip_bytes), "files": ["GTL", "GBL", "GTS", "GBS", "GTO", "GKO", "DRL", "BOM", "CPL"]}
+
+
+@tool("pcb_panelize", "pcb", "PCB 拼板估算",
+      "Estimate panelization: boards per panel, rows/cols, rotation choice, board area utilization and edge-rail allowance.",
+      properties={"board_w_mm": {"type": "number"}, "board_h_mm": {"type": "number"},
+                  "panel_w_mm": {"type": "number"}, "panel_h_mm": {"type": "number"},
+                  "spacing_mm": {"type": "number"}, "rail_mm": {"type": "number"},
+                  "rotation_allowed": {"type": "boolean"}},
+      required=["board_w_mm", "board_h_mm", "panel_w_mm", "panel_h_mm"])
+def _pcb_panelize(args):
+    bw, bh = _num(args, "board_w_mm"), _num(args, "board_h_mm")
+    pw, ph = _num(args, "panel_w_mm"), _num(args, "panel_h_mm")
+    gap = _num(args, "spacing_mm", 2.0)
+    rail = _num(args, "rail_mm", 5.0)
+    if min(bw, bh, pw, ph) <= 0 or gap < 0 or rail < 0:
+        raise ValueError("dimensions must be positive, spacing/rail >= 0")
+    usable_w = pw - 2 * rail
+    usable_h = ph - 2 * rail
+
+    def fit(w: float, h: float) -> tuple[int, int]:
+        cols = int((usable_w + gap) // (w + gap)) if usable_w >= w else 0
+        rows = int((usable_h + gap) // (h + gap)) if usable_h >= h else 0
+        return max(0, cols), max(0, rows)
+
+    options = []
+    for rotated, (w, h) in ((False, (bw, bh)), (True, (bh, bw))):
+        if rotated and not args.get("rotation_allowed", True):
+            continue
+        cols, rows = fit(w, h)
+        count = cols * rows
+        util = count * bw * bh / (pw * ph) * 100.0
+        options.append({"rotated": rotated, "cols": cols, "rows": rows, "count": count, "utilization_pct": round(util, 2)})
+    if not options:
+        raise ValueError("no placement fits the panel")
+    best = max(options, key=lambda o: (o["count"], o["utilization_pct"]))
+    return {
+        "best": best, "options": options,
+        "usable_panel_mm": {"w": round(usable_w, 2), "h": round(usable_h, 2)},
+        "spacing_mm": gap, "rail_mm": rail,
+        "note": "geometric estimate only: confirm V-cut/mouse-bite clearances, fiducials and conveyor rail rules with the fab",
+    }
 
 
 # ===========================================================================
@@ -712,6 +1128,84 @@ def _bom_risk_check(args):
         elif not rec.get("price"):
             risks.append({"input": key, "code": rec["code"], "risk": "missing_price"})
     return {"risks": risks, "checked": min(len(args.get("items") or []), 60), "clean": not risks}
+
+
+def _bom_rows_from_csv(text: str) -> list[dict[str, Any]]:
+    reader = csv.DictReader(io.StringIO(text or ""))
+    rows = []
+    for row in reader:
+        norm = {str(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+        qty_raw = norm.get("quantity") or norm.get("qty") or norm.get("数量") or "1"
+        try:
+            qty = int(float(qty_raw))
+        except ValueError:
+            qty = 1
+        rows.append({
+            "designator": norm.get("designator") or norm.get("ref") or norm.get("位号") or norm.get("reference") or "",
+            "comment": norm.get("comment") or norm.get("value") or norm.get("型号") or norm.get("mpn") or "",
+            "footprint": norm.get("footprint") or norm.get("package") or norm.get("封装") or "",
+            "quantity": max(1, qty),
+        })
+    return rows
+
+
+@tool("bom_group", "bom", "BOM 归并汇总",
+      "Group BOM CSV lines by comment + footprint, merge designators and sum quantities; returns grouped lines and summary.",
+      properties={"csv_text": {"type": "string"}}, required=["csv_text"])
+def _bom_group(args):
+    rows = _bom_rows_from_csv(str(args.get("csv_text") or ""))
+    grouped: dict[tuple[str, str], dict[str, Any]] = {}
+    for r in rows:
+        key = (r["comment"], r["footprint"])
+        g = grouped.setdefault(key, {"comment": r["comment"], "footprint": r["footprint"], "designators": [], "quantity": 0})
+        if r["designator"]:
+            for d in re.split(r"[,;\s]+", r["designator"]):
+                if d and d not in g["designators"]:
+                    g["designators"].append(d)
+        g["quantity"] += r["quantity"]
+    lines = sorted(grouped.values(), key=lambda g: (g["comment"], g["footprint"]))
+    return {
+        "lines": lines,
+        "line_count": len(lines),
+        "input_rows": len(rows),
+        "total_quantity": sum(g["quantity"] for g in lines),
+        "merged_rows": len(rows) - len(lines),
+    }
+
+
+@tool("bom_compare", "bom", "BOM 版本对比",
+      "Compare two BOM CSVs: added / removed lines, quantity or footprint changes and unchanged count.",
+      properties={"csv_a": {"type": "string"}, "csv_b": {"type": "string"}}, required=["csv_a", "csv_b"])
+def _bom_compare(args):
+    a_rows = _bom_rows_from_csv(str(args.get("csv_a") or ""))
+    b_rows = _bom_rows_from_csv(str(args.get("csv_b") or ""))
+
+    def index(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        out: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            key = r["designator"] or f"{r['comment']}|{r['footprint']}"
+            out[key] = r
+        return out
+
+    ia, ib = index(a_rows), index(b_rows)
+    added = [ib[k] for k in ib if k not in ia]
+    removed = [ia[k] for k in ia if k not in ib]
+    changed = []
+    for k in ia:
+        if k in ib:
+            ra, rb = ia[k], ib[k]
+            diff = {}
+            for field in ("comment", "footprint", "quantity"):
+                if ra.get(field) != rb.get(field):
+                    diff[field] = {"a": ra.get(field), "b": rb.get(field)}
+            if diff:
+                changed.append({"key": k, "changes": diff})
+    unchanged = sum(1 for k in ia if k in ib and ia[k] == ib[k])
+    return {
+        "added": added, "removed": removed, "changed": changed, "unchanged": unchanged,
+        "a_lines": len(a_rows), "b_lines": len(b_rows),
+        "identical": not (added or removed or changed),
+    }
 
 
 # ===========================================================================
@@ -827,8 +1321,9 @@ def _system_overview(_args):
         "board_creation": {
             "requires_api_key": True,
             "api_key_configured": bool(agent_config.global_api_key_status().get("configured")),
-            "message": "创建电路板前必须配置 AI API Key（服务商或 AI Lab）",
+            "message": "配置模型 API Key 后才能使用任何生成 / 工具 / 仿真 / 导出功能；未配置时全部返回 403 api_key_required",
         },
+        "api_gate": agent_config.global_api_key_status(),
     }
 
 

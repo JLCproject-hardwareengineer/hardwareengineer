@@ -182,7 +182,7 @@ function AgentKeyGateCard({ onSaved }: { onSaved: () => void }) {
   );
 }
 
-export function AgentScreen({ params, navigate, notify }: ScreenProps) {
+export function AgentScreen({ params, navigate, notify, gateLocked }: ScreenProps) {
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [sid, setSid] = useState<string | undefined>(params.session_id);
   const [session, setSession] = useState<AgentSession | null>(null);
@@ -239,6 +239,11 @@ export function AgentScreen({ params, navigate, notify }: ScreenProps) {
     async (text: string) => {
       const clean = text.trim();
       if (!clean || streamingRef.current) return;
+      if (gateLocked) {
+        setGateBlocked(true);
+        notify("未配置 API Key：Agent 已被锁定（403 api_key_required）", "err");
+        return;
+      }
       streamingRef.current = true;
       setStreaming(true);
       setError("");
@@ -287,7 +292,7 @@ export function AgentScreen({ params, navigate, notify }: ScreenProps) {
         }
       }
     },
-    [refreshSessions],
+    [refreshSessions, gateLocked],
   );
 
   useEffect(() => {
@@ -439,7 +444,7 @@ export function AgentScreen({ params, navigate, notify }: ScreenProps) {
               </div>
             </div>
           )}
-          {gateBlocked && <AgentKeyGateCard onSaved={() => { setGateBlocked(false); setError(""); notify("API Key 已保存，Agent 已解锁，可以重新发送消息了", "ok"); }} />}
+          {(gateLocked || gateBlocked) && <AgentKeyGateCard onSaved={() => { setGateBlocked(false); setError(""); notify("API Key 已保存，Agent 已解锁，可以重新发送消息了", "ok"); }} />}
           {error && <WbError error={error} />}
           <div ref={bottomRef} />
         </div>

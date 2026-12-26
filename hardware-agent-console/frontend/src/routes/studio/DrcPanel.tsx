@@ -27,7 +27,7 @@ export function DrcPanel({ project, busy, onRerun }: { project: StudioProject; b
           type="button"
           onClick={onRerun}
           disabled={busy}
-          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 text-[11px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark disabled:opacity-50"
+          className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-line bg-surface px-2.5 text-[11px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark disabled:opacity-50"
         >
           {busy ? <Spinner /> : null}
           重新运行 DRC
@@ -44,7 +44,7 @@ export function DrcPanel({ project, busy, onRerun }: { project: StudioProject; b
 
       <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,320px)_minmax(0,1fr)]">
         <div className="space-y-3">
-          <section className="rounded-xl border border-line/80 bg-white/75 p-3">
+          <section className="rounded-xl border border-line/80 bg-surface/75 p-3">
             <div className="eyebrow mb-2 text-muted">规则参数</div>
             <dl className="space-y-1.5 text-[11px]">
               {[
@@ -63,7 +63,7 @@ export function DrcPanel({ project, busy, onRerun }: { project: StudioProject; b
             </dl>
           </section>
 
-          <section className="rounded-xl border border-line/80 bg-white/75 p-3">
+          <section className="rounded-xl border border-line/80 bg-surface/75 p-3">
             <div className="eyebrow mb-2 text-muted">按规则统计</div>
             {Object.keys(counts).length === 0 ? (
               <div className="text-[11px] text-emerald-700">没有触发任何 DRC 规则。</div>
@@ -84,7 +84,7 @@ export function DrcPanel({ project, busy, onRerun }: { project: StudioProject; b
         </div>
 
         <div className="space-y-3">
-          <section className="rounded-xl border border-line/80 bg-white/75">
+          <section className="rounded-xl border border-line/80 bg-surface/75">
             <div className="flex items-center justify-between border-b border-line/70 px-3 py-2">
               <div className="eyebrow text-muted">违规明细</div>
               <span className="text-[10px] text-muted">
@@ -127,7 +127,7 @@ export function DrcPanel({ project, busy, onRerun }: { project: StudioProject; b
             )}
           </section>
 
-          <section className="rounded-xl border border-line/80 bg-white/75">
+          <section className="rounded-xl border border-line/80 bg-surface/75">
             <div className="flex items-center justify-between border-b border-line/70 px-3 py-2">
               <div className="eyebrow text-muted">未布通连接（{unrouted.length}）</div>
               <span className="text-[10px] text-muted">可在「2D 布线」开启飞线查看，或切换布线策略后重试</span>

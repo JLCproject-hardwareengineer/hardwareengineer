@@ -87,7 +87,7 @@ export function LibraryPinEditor({ part, onUpdated }: Props) {
   };
 
   return (
-    <div className="rounded-xl border border-line/80 bg-white">
+    <div className="rounded-xl border border-line/80 bg-surface">
       <div className="flex items-center justify-between gap-2 border-b border-line/70 px-2.5 py-1.5">
         <span className="flex items-center gap-1.5">
           <span className="eyebrow text-muted">引脚映射 · PIN MAP</span>
@@ -100,7 +100,7 @@ export function LibraryPinEditor({ part, onUpdated }: Props) {
               type="button"
               onClick={() => void reset()}
               disabled={resetting}
-              className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-white px-2 text-[10px] font-medium text-ink-soft transition hover:border-amber-400 hover:text-amber-800 disabled:opacity-45"
+              className="inline-flex h-6 items-center gap-1 rounded-md border border-line bg-surface px-2 text-[10px] font-medium text-ink-soft transition hover:border-amber-400 hover:text-amber-800 disabled:opacity-45"
             >
               {resetting ? <Spinner /> : null}
               恢复官方
@@ -116,7 +116,7 @@ export function LibraryPinEditor({ part, onUpdated }: Props) {
                   setRows(pins.map((p) => ({ number: p.number, name: p.name })));
                 }}
                 disabled={saving}
-                className="h-6 rounded-md border border-line bg-white px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 disabled:opacity-45"
+                className="h-6 rounded-md border border-line bg-surface px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 disabled:opacity-45"
               >
                 取消
               </button>
@@ -136,7 +136,7 @@ export function LibraryPinEditor({ part, onUpdated }: Props) {
               onClick={beginEdit}
               disabled={!pins.length}
               title={pins.length ? "修改引脚编号与名称（例如把焊盘 1 映射为 VCC）" : "该元件没有可编辑的引脚表"}
-              className="h-6 rounded-md border border-line bg-white px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark disabled:opacity-40"
+              className="h-6 rounded-md border border-line bg-surface px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark disabled:opacity-40"
             >
               {pins.length ? "编辑引脚" : "无引脚表"}
             </button>
@@ -165,13 +165,13 @@ export function LibraryPinEditor({ part, onUpdated }: Props) {
                     value={r.number}
                     onChange={(e) => setRows((prev) => prev.map((x, idx) => (idx === i ? { ...x, number: e.target.value } : x)))}
                     aria-label={`第 ${i + 1} 脚编号`}
-                    className={`h-6 rounded-md border bg-white px-1.5 font-mono text-[10px] outline-none focus:border-accent/60 ${bad ? "border-red-400 text-red-700" : "border-line text-ink"}`}
+                    className={`h-6 rounded-md border bg-surface px-1.5 font-mono text-[10px] outline-none focus:border-accent/60 ${bad ? "border-red-400 text-red-700" : "border-line text-ink"}`}
                   />
                   <input
                     value={r.name}
                     onChange={(e) => setRows((prev) => prev.map((x, idx) => (idx === i ? { ...x, name: e.target.value } : x)))}
                     aria-label={`第 ${i + 1} 脚名称`}
-                    className="h-6 rounded-md border border-line bg-white px-1.5 text-[10px] text-ink outline-none focus:border-accent/60"
+                    className="h-6 rounded-md border border-line bg-surface px-1.5 text-[10px] text-ink outline-none focus:border-accent/60"
                   />
                   <button
                     type="button"
@@ -190,7 +190,7 @@ export function LibraryPinEditor({ part, onUpdated }: Props) {
             <button
               type="button"
               onClick={() => setRows((prev) => [...prev, { number: "", name: "" }])}
-              className="shrink-0 rounded border border-line bg-white px-1.5 py-0.5 font-medium text-ink-soft hover:border-accent/50"
+              className="shrink-0 rounded border border-line bg-surface px-1.5 py-0.5 font-medium text-ink-soft hover:border-accent/50"
             >
               + 添加一行
             </button>

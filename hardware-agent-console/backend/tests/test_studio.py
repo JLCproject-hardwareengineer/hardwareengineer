@@ -98,10 +98,25 @@ def test_board_creation_gate_without_key(tmp_path, monkeypatch: pytest.MonkeyPat
     health = c.get("/api/studio/health").json()
     assert health["board_creation"]["requires_api_key"] is True
     assert health["board_creation"]["api_key_configured"] is False
+    assert health["api_gate"]["configured"] is False
     assert c.get("/api/studio/examples").status_code == 404
     r = c.post("/api/studio/projects", json={"prompt": SMALL_PROMPT, "strategy": "fast"})
     assert r.status_code == 403
     assert r.json()["detail"]["code"] == "api_key_required"
+    # Strict gate: parse, library sync/export and project mutations are refused without a key too.
+    for method, path, body in (
+        ("post", "/api/studio/parse", {"prompt": SMALL_PROMPT}),
+        ("post", "/api/studio/library/sync", {"keyword": "STM32"}),
+        ("post", "/api/studio/library/sync-batch", {"keywords": ["STM32"]}),
+        ("post", "/api/studio/library/enumerate", {"scope": "catalog"}),
+    ):
+        res = getattr(c, method)(path, json=body)
+        assert res.status_code == 403, (path, res.status_code, res.text)
+        assert res.json()["detail"]["code"] == "api_key_required"
+    assert c.get("/api/studio/library/export").status_code == 403
+    # Read-only metadata stays open so the UI can render the locked state and link to key config.
+    assert c.get("/api/studio/library/stats").status_code == 200
+    assert c.get("/api/studio/projects").status_code == 200
 
 
 def test_library_part_detail(client: TestClient) -> None:
@@ -445,7 +460,7 @@ def test_project_pipeline(project: dict) -> None:
     assert drc_res["rules"]["min_clearance_mm"] == pytest.approx(0.2)
     assert drc_res["counts_by_rule"].get("unrouted_connection", 0) == summary["unrouted_connections"]
     assert summary["drc_geometry_violations"] == 0
-    assert set(drc_res["checked"]) == {"pads", "trace_segments", "vias", "nets"}
+    assert set(drc_res["checked"]) == {"pads", "trace_segments", "vias", "nets", "layers"}
 
     scene = project["scene"]
     assert scene["board"]["width_mm"] == summary["board"]["width_mm"]
@@ -669,7 +684,9 @@ def test_cli_status_commands_and_package(client: TestClient, project: dict) -> N
     assert manifest["board"]["layers"] == 2
     assert manifest["parts"] and any(p["lcsc"].startswith("C") for p in manifest["parts"])
     assert "嘉立创EDA" in manifest["attribution"]
-    assert manifest["routing"]["routed_connections"] == project["summary"]["routed_connections"]
+    latest = client.get(f"/api/studio/projects/{pid}").json()
+    assert manifest["routing"]["routed_connections"] == latest["summary"]["routed_connections"]
+    assert manifest["routing"]["routed_connections"] == latest["routing"]["summary"]["routed_connections"]
     bat = (Path(pkg["dir"]) / "jlc_create_project.bat").read_text(encoding="utf-8", errors="replace")
     assert "@echo off" in bat and "project create" in bat
     readme = (Path(pkg["dir"]) / "README.txt").read_text(encoding="utf-8")
@@ -726,3 +743,396 @@ def test_cli_config_and_fake_execution(client: TestClient, project: dict) -> Non
     reset = client.post("/api/studio/cli/config", json={"executable": "", "app_id": "", "app_key": "", "templates": {}}).json()
     assert reset["status"]["authenticated"] is False
     assert reset["status"]["mode"] in ("command_only", "cli_no_credentials")
+
+
+# ---------------------------------------------------------------------------
+# Routing optimization algorithms + richer board generation
+# ---------------------------------------------------------------------------
+
+RICH_ESP32_PROMPT = (
+    "全功能 ESP32-C3 物联网网关，120x75mm，Wi-Fi 蓝牙，USB 转串口 CH340C，"
+    "AHT20 和 BH1750 双传感器，OLED 显示接口，Flash，EEPROM，WS2812 彩灯，蜂鸣器，"
+    "4 个按键，2 组排针，复杂布线"
+)
+RICH_STM32_PROMPT = (
+    "全功能复杂 STM32F103 开发板，110x75mm，四层，CP2102 USB 转串口，6 颗 LED，4 个按键，"
+    "AHT20 和 BH1750 传感器，OLED 显示接口，UART 排针，WS2812，蜂鸣器，Flash，EEPROM，极致布线"
+)
+
+
+def test_route_strategy_profiles_cover_all_algorithms() -> None:
+    from app.studio import autorouter, prompt_parser
+
+    assert tuple(autorouter.STRATEGY_PROFILES) == prompt_parser.ROUTE_STRATEGIES
+    assert len(autorouter.STRATEGY_PROFILES) == 19
+    required = {
+        "via_cost", "turn_cost", "dir_bias", "heuristic", "restarts", "rip_up",
+        "order_search", "optimizer", "negotiate", "prefer", "budget_ms", "key_mode", "label",
+    }
+    for name, prof in autorouter.STRATEGY_PROFILES.items():
+        assert required <= set(prof), name
+        assert prof["label"], name
+    assert autorouter.STRATEGY_PROFILES["extreme"]["turn_cost"] > 0
+    assert autorouter.STRATEGY_PROFILES["extreme"]["order_search"] >= 2
+    assert autorouter.STRATEGY_PROFILES["lowvia"]["via_cost"] >= 20.0
+    assert autorouter.STRATEGY_PROFILES["lowbend"]["turn_cost"] >= 5
+    assert autorouter.STRATEGY_PROFILES["negotiated"]["negotiate"] >= 3
+    assert autorouter.STRATEGY_PROFILES["evolution"]["optimizer"] == "evolution"
+    assert autorouter.STRATEGY_PROFILES["tabu"]["optimizer"] == "tabu"
+    assert autorouter.STRATEGY_PROFILES["manhattan"]["dir_bias"] >= 2
+    assert autorouter.STRATEGY_PROFILES["power"]["prefer"] == "power"
+    for name in ("aco", "rl", "ils", "swarm", "beam"):
+        assert autorouter.STRATEGY_PROFILES[name]["optimizer"] == name
+    assert autorouter.STRATEGY_PROFILES["hybrid"]["negotiate"] >= 3
+    assert autorouter.STRATEGY_PROFILES["hybrid"]["optimizer"] == "evolution"
+    assert autorouter._profile("does-not-exist") is autorouter.STRATEGY_PROFILES["balanced"]
+    assert studio_server.STRATEGIES == prompt_parser.ROUTE_STRATEGIES
+    for name in prompt_parser.ROUTE_STRATEGIES:
+        assert studio_server.ProjectCreate(prompt="ab", strategy=name).strategy == name
+        assert studio_server.RerouteBody(strategy=name).strategy == name
+
+
+def test_rich_prompt_parses_new_mcu_and_peripherals(client: TestClient) -> None:
+    res = client.post("/api/studio/parse", json={"prompt": RICH_ESP32_PROMPT}).json()
+    spec = res["spec"]
+    feats = spec["features"]
+    assert spec["mcu"] == "mcu_esp32c3"
+    assert spec["route_strategy"] == "extreme"
+    assert feats["rich"] is True
+    assert feats["usb_uart"] is True and feats["uart_chip"] == "ch340c"
+    assert feats["uart_header"] is True and feats["display_header"] is True
+    assert feats["sensors"] == ["sensor_aht20", "sensor_bh1750"]
+    assert feats["buttons"] == 4 and feats["headers"] == 2
+    assert feats["flash"] is True and feats["eeprom"] is True and feats["buzzer"] is True
+    assert feats["rgb"] >= 1
+    assert spec["width_mm"] == 120 and spec["height_mm"] == 75
+
+    stm = client.post("/api/studio/parse", json={"prompt": RICH_STM32_PROMPT}).json()["spec"]
+    sf = stm["features"]
+    assert stm["mcu"] == "mcu_stm32" and stm["route_strategy"] == "extreme"
+    assert sf["rich"] is True and sf["uart_chip"] == "cp2102" and sf["leds"] == 6
+    assert sf["layers"] if "layers" in sf else True
+    assert stm["layers"] == 4
+    assert sf["sensors"] == ["sensor_aht20", "sensor_bh1750"]
+    assert sf["display_header"] is True and sf["uart_header"] is True
+
+    for word, strat in (("少过孔布线", "lowvia"), ("最短线长布线", "length"), ("极致布线", "extreme")):
+        s = client.post("/api/studio/parse", json={"prompt": f"60x45mm STM32F103 最小系统板，2 颗 LED，{word}"}).json()["spec"]
+        assert s["route_strategy"] == strat, word
+
+
+def test_rich_design_builds_usb_uart_multi_sensor_and_headers() -> None:
+    from app.studio import design, prompt_parser
+
+    esp_spec = prompt_parser.parse_prompt_local(RICH_ESP32_PROMPT)
+    esp_design = design.build_design(esp_spec)
+    roles = [c["role"] for c in esp_design["components"]]
+    nets = {n["name"] for n in esp_design["nets"]}
+    assert "mcu_esp32c3" in roles and "usb_uart_ch340c" in roles
+    assert roles.count("sensor_aht20") == 1 and roles.count("sensor_bh1750") == 1
+    assert roles.count("header_1x6") >= 2  # UART header + I2C display header
+    assert roles.count("button_tact") >= 4
+    assert {"USB_DP", "USB_DM", "UART_TX", "UART_RX", "RESET_EN", "BOOT0"} <= nets
+    assert all(c.get("part_code") or c.get("role") == "hole" for c in esp_design["components"])
+
+    stm_spec = prompt_parser.parse_prompt_local(RICH_STM32_PROMPT)
+    stm_design = design.build_design(stm_spec)
+    stm_roles = [c["role"] for c in stm_design["components"]]
+    assert "usb_uart_cp2102" in stm_roles
+    assert stm_roles.count("sensor_aht20") == 1 and stm_roles.count("sensor_bh1750") == 1
+    assert "header_1x6" in stm_roles
+    # ESP32-C3 has no SWD/crystal; STM32 rich board keeps them.
+    assert "crystal" in " ".join(stm_roles) or "xtal" in " ".join(stm_roles)
+    assert len(stm_design["components"]) > 50 and len(stm_design["nets"]) > 25
+    assert esp_design["bom"]["rows"] and esp_design["bom"]["total_cost"] > 0
+
+
+def test_router_reports_optimizer_metadata_and_zero_geometry_drc() -> None:
+    from app.studio import autorouter, design, drc, prompt_parser
+
+    spec = prompt_parser.parse_prompt_local(SMALL_PROMPT)
+    spec["route_strategy"] = "fast"
+    spec["chamfer"] = True
+    built = design.build_design(spec)
+    routing = autorouter.route_board(built, spec)
+    s = routing["summary"]
+    for key in (
+        "algorithm", "optimizer", "heuristic_weight", "turn_cost", "dir_bias", "bends",
+        "order_search_steps", "blocker_ripups", "negotiation_rounds", "pass_details",
+        "rip_up_passes", "passes", "routed_connections", "total_connections",
+        "via_count", "wire_length_mm", "top_length_mm", "bottom_length_mm", "inner_length_mm",
+        "layer_lengths", "stackup", "layers",
+    ):
+        assert key in s, key
+    assert isinstance(s["algorithm"], str) and s["algorithm"]
+    assert s["passes"] >= 1 and len(s["pass_details"]) >= 1
+    assert s["bends"] >= 0
+    assert s["routed_connections"] > 0
+    assert routing["traces"] and routing["traces"][0]["points"]
+    dres = drc.run_drc(built, routing, spec, limit=0)
+    geo = sum(v for k, v in dres["counts_by_rule"].items() if k != "unrouted_connection")
+    assert geo == 0, dres["counts_by_rule"]
+    assert dres["counts_by_rule"].get("unrouted_connection", 0) == s["unrouted_connections"]
+    assert dres["clean"] is (s["unrouted_connections"] == 0)
+
+
+def test_studio_presets_include_rich_boards(client: TestClient) -> None:
+    presets = client.get("/api/studio/health").json()["presets"]
+    labels = [p["label"] for p in presets]
+    assert "全功能 STM32 综合板" in labels
+    assert "ESP32-C3 物联网网关" in labels
+    assert len(presets) >= 7
+
+
+def test_multilayer_boards_4_6_8_route_inner_layers_and_export_gerbers() -> None:
+    from app.studio import autorouter, design, drc, exporters, layers, prompt_parser
+
+    for want, prompt_word in ((4, "四层"), (6, "六层"), (8, "八层")):
+        spec = prompt_parser.parse_prompt_local(f"60x45mm {prompt_word}板 STM32F103 + AHT20 传感器，2 颗 LED，快速布线")
+        assert spec["layers"] == want
+        built = design.build_design(spec)
+        assert built["stackup"]["layers"] == want
+        assert [row["name"] for row in built["stackup"]["stack"]] == layers.all_layer_names(want)
+        total = sum(row["copper_mm"] + row["dielectric_below_mm"] for row in built["stackup"]["stack"])
+        assert abs(total - float(spec["thickness_mm"])) < 0.02
+        routing = autorouter.route_board(built, spec, only_orders=[0])
+        summary = routing["summary"]
+        assert summary["layers"] == want
+        assert list(summary["layer_lengths"]) == layers.all_layer_names(want)
+        assert summary["routed_connections"] > 0
+        dres = drc.run_drc(built, routing, spec, limit=0)
+        geo = sum(v for k, v in dres["counts_by_rule"].items() if k != "unrouted_connection")
+        assert geo == 0, (want, dres["counts_by_rule"])
+        # Through-hole pads exist on every copper layer in DRC.
+        scn = drc._Scene(built, routing, spec)
+        multi = next(p for p in scn.pads if len(p["layers"]) > 1)
+        assert set(multi["layers"]) == set(layers.all_layer_names(want))
+        # Gerber package contains one copper file per layer (GTL, G1..Gx, GBL).
+        gz = exporters.gerber_zip("mltest01", spec["prompt"], spec, built, routing)
+        names = zipfile.ZipFile(io.BytesIO(gz)).namelist()
+        exts = {n.rsplit(".", 1)[-1] for n in names if n.endswith((".GTL", ".GBL") + tuple(f".G{i}" for i in range(1, 7)))}
+        assert exts == {layers.gerber_extension(i, want) for i in range(want)}
+        if want == 4:
+            assert any("inner" in (tr.get("layer") or "") for tr in routing["traces"])
+            inner_gerber = next(n for n in names if n.endswith(".G1"))
+            text = zipfile.ZipFile(io.BytesIO(gz)).read(inner_gerber).decode("utf-8", "replace")
+            assert "Copper,L2,In1" in text
+
+
+def test_new_strategy_keywords_and_optimizer_helpers() -> None:
+    from app.studio import autorouter, prompt_parser
+
+    cases = {
+        "60x45mm 四层板 STM32F103，电源优先布线": ("power", 4),
+        "60x45mm 六层板 STM32F103，曼哈顿布线": ("manhattan", 6),
+        "60x45mm 四层板 STM32F103，最少拐角布线": ("lowbend", 4),
+        "60x45mm 四层板 STM32F103，协商拥塞布线": ("negotiated", 4),
+        "60x45mm 四层板 STM32F103，遗传进化布线": ("evolution", 4),
+        "60x45mm 八层板 STM32F103，禁忌搜索布线": ("tabu", 8),
+    }
+    for text, (strat, lay) in cases.items():
+        spec = prompt_parser.parse_prompt_local(text)
+        assert spec["route_strategy"] == strat, text
+        assert spec["layers"] == lay, text
+    # Seeded mutation/crossover helpers are deterministic.
+    spec = prompt_parser.parse_prompt_local(SMALL_PROMPT)
+    from app.studio import design
+    built = design.build_design(spec)
+    order = list(built["nets"])
+    rng1 = autorouter.random.Random(7)
+    rng2 = autorouter.random.Random(7)
+    m1 = [str(x["name"]) for x in autorouter._mutate_order(order, rng1, 0, {"GND"})]
+    m2 = [str(x["name"]) for x in autorouter._mutate_order(order, rng2, 0, {"GND"})]
+    assert m1 == m2
+    assert set(m1) == {str(x["name"]) for x in order}
+    assert autorouter._score_key({"unrouted_connections": 0, "bends": 3, "via_count": 2, "wire_length_mm": 10.0}, "bend")[1] == 3
+
+
+def test_health_strategies_and_parse_6_8_layer_prompts(client: TestClient) -> None:
+    health = client.get("/api/studio/health").json()
+    ids = [s["id"] for s in health["strategies"]]
+    assert len(ids) == 19 and len(set(ids)) == 19
+    assert {"aco", "rl", "ils", "swarm", "beam", "hybrid"} <= set(ids)
+    assert {"power", "manhattan", "lowbend", "negotiated", "evolution", "tabu"} <= set(ids)
+    labels = [p["label"] for p in health["presets"]]
+    assert "六层全功能工业控制板" in labels and "八层全功能旗舰网关" in labels
+    for word, want, strat in (("六层", 6, "manhattan"), ("八层", 8, "evolution")):
+        prompt = f"60x45mm {word}板 STM32F103 + AHT20 传感器，2 颗 LED，{strat}布线"
+        spec = client.post("/api/studio/parse", json={"prompt": prompt}).json()["spec"]
+        assert spec["layers"] == want
+        assert spec["route_strategy"] == strat
+
+
+def test_new_optimizers_route_with_zero_geometry_drc_and_determinism() -> None:
+    from app.studio import autorouter, design, drc, prompt_parser
+
+    spec = prompt_parser.parse_prompt_local("60x45mm STM32F103 + AHT20 传感器，2 颗 LED，快速布线")
+    built = design.build_design(spec)
+    expected_opt = {"aco": "aco", "rl": "rl", "ils": "ils", "swarm": "swarm", "beam": "beam", "hybrid": "evolution"}
+    for strat, opt in expected_opt.items():
+        s = dict(
+            spec, route_strategy=strat, restarts=0, rip_up_passes=0, negotiate_rounds=0,
+            order_search_steps=1, chamfer=False,
+        )
+        r = autorouter.route_board(built, s)
+        su = r["summary"]
+        assert su["strategy"] == strat and su["optimizer"] == opt, (strat, su["optimizer"])
+        assert su["order_search_steps"] > 0 and su["passes"] >= 2
+        assert su["routed_connections"] > 0
+        dres = drc.run_drc(built, r, s, limit=0)
+        geo = sum(v for k, v in dres["counts_by_rule"].items() if k != "unrouted_connection")
+        assert geo == 0, (strat, dres["counts_by_rule"])
+
+    # Deterministic: identical seed/config produces identical output.
+    s = dict(spec, route_strategy="aco", restarts=0, rip_up_passes=0, order_search_steps=1, chamfer=False)
+    r1 = autorouter.route_board(built, s)["summary"]
+    r2 = autorouter.route_board(built, s)["summary"]
+    assert (r1["routed_connections"], r1["via_count"], r1["wire_length_mm"]) == (
+        r2["routed_connections"], r2["via_count"], r2["wire_length_mm"]
+    )
+
+
+def test_new_strategy_keywords_and_recommendation() -> None:
+    from app.studio import prompt_parser
+
+    for word, want in (
+        ("蚁群布线", "aco"), ("强化学习布线", "rl"), ("迭代局部搜索布线", "ils"),
+        ("粒子群布线", "swarm"), ("束搜索布线", "beam"), ("混合策略布线", "hybrid"),
+    ):
+        spec = prompt_parser.parse_prompt_local(f"60x45mm 四层板 STM32F103，{word}")
+        assert spec["route_strategy"] == want, word
+    rec, reason = prompt_parser.recommend_strategy({"layers": 8, "features": {"rich": True, "usb_uart": True}})
+    assert rec in prompt_parser.ROUTE_STRATEGIES and reason
+    auto = prompt_parser.parse_prompt_local("80x60mm 八层板 全功能 自动策略")
+    assert auto["route_strategy"] == auto["recommended_strategy"] and auto["route_strategy"] != "balanced"
+
+
+def test_ai_spec_enrichment_applies_fields_and_protects_explicit(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from app import agent_ai
+    from app.studio import prompt_parser as pp
+
+    monkeypatch.setenv("AI_SPEC_CACHE", "0")
+    pp.clear_ai_spec_cache()
+    monkeypatch.setattr(agent_ai, "is_configured", lambda: True)
+
+    async def fake_chat(messages, *, max_tokens=None, temperature=0.2):
+        payload = {
+            "title": "AI 智能网关板", "mcu": "mcu_esp32c3", "layers": 8, "width_mm": 150,
+            "route_strategy": "aco", "solder_mask_color": "blue",
+            "features": {"leds": 9, "flash": True}, "notes": ["AI 解析完成"],
+        }
+        return "```json\n" + json.dumps(payload, ensure_ascii=False) + "\n```", {}, "mock-ai-1"
+
+    monkeypatch.setattr(agent_ai, "_chat_completion", fake_chat)
+    draft = pp.parse_prompt_local("100x80mm 四层板 STM32F103 4颗LED，红色阻焊")
+    out = asyncio.run(pp.enrich_spec_with_ai(dict(draft)))
+    assert out["parse_source"] == "live_ai" and out["parse_model"] == "mock-ai-1"
+    assert out["title"] == "AI 智能网关板"
+    assert out["route_strategy"] == "aco"
+    assert out["features"]["flash"] is True
+    # Explicit user constraints win over AI suggestions.
+    assert out["layers"] == 4 and out["width_mm"] == 100.0
+    assert out["mcu"] == "mcu_stm32" and out["features"]["leds"] == 4
+    assert out["solder_mask_color"] == "red"
+    assert out["ai_conflicts"] and len(out["ai_meta"]["conflicts"]) >= 4
+    assert out["ai_error"] is None
+
+
+def test_ai_spec_enrichment_repair_retry_cache_and_fallback(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from app import agent_ai
+    from app.studio import prompt_parser as pp
+
+    monkeypatch.setattr(agent_ai, "is_configured", lambda: True)
+    monkeypatch.setenv("AI_SPEC_CACHE", "0")
+    pp.clear_ai_spec_cache()
+
+    calls: list[int] = []
+
+    async def broken_then_fixed(messages, *, max_tokens=None, temperature=0.2):
+        calls.append(1)
+        if len(calls) == 1:
+            return "抱歉，我不能输出 JSON", {}, "mock-ai"
+        return '{"title": "修复后的板子", "notes": ["已修复"]}', {}, "mock-ai"
+
+    monkeypatch.setattr(agent_ai, "_chat_completion", broken_then_fixed)
+    out = asyncio.run(pp.enrich_spec_with_ai(dict(pp.parse_prompt_local("简单开发板"))))
+    assert out["title"] == "修复后的板子" and out["ai_meta"]["attempts"] == 2
+
+    # Cache hit avoids a second network call.
+    monkeypatch.setenv("AI_SPEC_CACHE", "1")
+    pp.clear_ai_spec_cache()
+    calls.clear()
+
+    async def cached_chat(messages, *, max_tokens=None, temperature=0.2):
+        calls.append(1)
+        return '{"title": "缓存板"}', {}, "mock-cache"
+
+    monkeypatch.setattr(agent_ai, "_chat_completion", cached_chat)
+    spec_a = asyncio.run(pp.enrich_spec_with_ai(dict(pp.parse_prompt_local("缓存测试板甲"))))
+    spec_b = asyncio.run(pp.enrich_spec_with_ai(dict(pp.parse_prompt_local("缓存测试板甲"))))
+    assert spec_a["title"] == "缓存板" and spec_b["title"] == "缓存板"
+    assert len(calls) == 1 and spec_b["ai_meta"]["cached"] is True
+    pp.clear_ai_spec_cache()
+
+    # Provider failure falls back to local rules honestly.
+    async def boom(messages, *, max_tokens=None, temperature=0.2):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(agent_ai, "_chat_completion", boom)
+    out_fail = asyncio.run(pp.enrich_spec_with_ai(dict(pp.parse_prompt_local("容错测试板"))))
+    assert out_fail["parse_source"] == "local_rules" and out_fail["ai_error"]
+
+
+def test_ai_spec_self_consistency_and_json_extract() -> None:
+    import asyncio
+
+    from app import agent_ai
+    from app.studio import prompt_parser as pp
+
+    obj = agent_ai.extract_json_object('说明文字 {"title": "尾逗号", "leds": 3,} 结尾')
+    assert obj == {"title": "尾逗号", "leds": 3}
+    assert agent_ai.extract_json_object("not json") is None
+
+    votes = [
+        {"title": "A板", "layers": 4, "features": {"leds": 4, "flash": True}},
+        {"title": "B板", "layers": 2, "features": {"leds": 4, "flash": False}},
+        {"title": "A板", "layers": 4, "features": {"leds": 2, "flash": True}},
+    ]
+    voted = pp._vote_dicts(votes)
+    assert voted["title"] == "A板" and voted["layers"] == 4
+    assert voted["features"]["flash"] is True and voted["features"]["leds"] == 4
+
+    saved_key = agent_ai._api_key
+    monkeypatch_key = "sk-test-self-consistency"
+    import os as _os
+
+    old_env = {k: _os.environ.get(k) for k in ("AI_AGENT_API_KEY", "AI_SPEC_SAMPLES", "AI_SPEC_CACHE")}
+    _os.environ["AI_AGENT_API_KEY"] = monkeypatch_key
+    _os.environ["AI_SPEC_SAMPLES"] = "3"
+    _os.environ["AI_SPEC_CACHE"] = "0"
+    seq = [votes[1], votes[2], votes[0]]
+    idx = {"i": 0}
+
+    async def fake(messages, *, max_tokens=None, temperature=0.2):
+        payload = seq[idx["i"]]
+        idx["i"] += 1
+        return json.dumps(payload), {}, "vote-model"
+
+    orig_cfg, orig_chat = agent_ai.is_configured, agent_ai._chat_completion
+    agent_ai.is_configured = lambda: True
+    agent_ai._chat_completion = fake
+    try:
+        out = asyncio.run(pp.enrich_spec_with_ai(dict(pp.parse_prompt_local("自一致性测试开发板"))))
+        assert out["title"] == "A板" and out["ai_meta"]["samples"] == 3
+    finally:
+        agent_ai.is_configured = orig_cfg
+        agent_ai._chat_completion = orig_chat
+        for k, v in old_env.items():
+            if v is None:
+                _os.environ.pop(k, None)
+            else:
+                _os.environ[k] = v

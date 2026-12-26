@@ -87,10 +87,36 @@ export function WorkbenchPage() {
   const [notice, setNotice] = useState<LogLine | null>(null);
   const [busy, setBusy] = useState(false);
   const [cliBusy, setCliBusy] = useState(false);
+  const [gateConfigured, setGateConfigured] = useState<boolean | null>(null);
   const nonceRef = useRef(0);
   const noticeTimer = useRef<number | null>(null);
   const cliLogRef = useRef<HTMLDivElement | null>(null);
   const aliveRef = useRef(true);
+
+  // Strict API-key gate: read health on mount and whenever the screen changes (e.g. after saving a key).
+  useEffect(() => {
+    let alive = true;
+    wbApi
+      .health()
+      .then((h) => {
+        if (!alive) return;
+        const bc = (h as { board_creation?: { api_key_configured?: boolean } }).board_creation;
+        const gate = (h as { api_gate?: { configured?: boolean } }).api_gate;
+        const configured =
+          typeof gate?.configured === "boolean"
+            ? gate.configured
+            : typeof bc?.api_key_configured === "boolean"
+              ? bc.api_key_configured
+              : null;
+        setGateConfigured(configured);
+      })
+      .catch(() => {
+        /* health unreachable: keep gate state unknown instead of blocking the UI */
+      });
+    return () => {
+      alive = false;
+    };
+  }, [nav.key, nav.screen]);
 
   useEffect(() => {
     aliveRef.current = true;
@@ -265,7 +291,7 @@ export function WorkbenchPage() {
     );
   }
 
-  const screenProps: ScreenProps = { params: nav.params, navigate, notify };
+  const screenProps: ScreenProps = { params: nav.params, navigate, notify, gateLocked: gateConfigured === false };
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[#0c110f] text-[#e8efe9]">
@@ -323,6 +349,18 @@ export function WorkbenchPage() {
           </button>
         </div>
       </header>
+
+      {gateConfigured === false && (
+        <div
+          data-testid="wb-gate-banner"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#5a4a26] bg-[#2a2114] px-4 py-1.5 font-mono text-[11px] text-[#f5c26b] md:px-7"
+        >
+          <span>🔒 未配置 API Key：Agent / 流程 / 工具 / 仿真 / 推理 / 命令行桥接 / 建板都会被强制拒绝（403 api_key_required）</span>
+          <Link to="/lab?tab=keys" className="shrink-0 underline hover:text-[#ffe1a6]">
+            去配置 API Key →
+          </Link>
+        </div>
+      )}
 
       <main className="min-h-0 flex-1 overflow-hidden" data-testid="wb-screen" data-screen={nav.screen}>
         {renderScreen(screenProps, nav.screen)}

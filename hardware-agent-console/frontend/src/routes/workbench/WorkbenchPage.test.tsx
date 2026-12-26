@@ -423,4 +423,42 @@ describe("WorkbenchPage", () => {
     expect(screen.getByTestId("wb-screen")).toHaveAttribute("data-screen", "home");
     expect(screen.queryByText("温湿度采集节点")).not.toBeInTheDocument();
   });
+
+  it("shows a global lock banner when no API key is configured and links to key setup", async () => {
+    routes.push({
+      method: "GET",
+      re: /\/api\/wb\/health$/,
+      handler: () => ({
+        ok: true,
+        board_creation: { requires_api_key: true, api_key_configured: false },
+        api_gate: { configured: false, sources: [], message: "未配置" },
+      }),
+    });
+    renderPage();
+    const banner = await screen.findByTestId("wb-gate-banner");
+    expect(banner).toHaveTextContent("未配置 API Key：Agent / 流程 / 工具 / 仿真 / 推理 / 命令行桥接 / 建板都会被强制拒绝");
+    expect(within(banner).getByRole("link", { name: /去配置 API Key/ })).toHaveAttribute("href", "/lab?tab=keys");
+
+    // Sim screen shows an inline lock notice and disables the run button when the gate is closed.
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("command line"), "/sim{Enter}");
+    expect(await screen.findByTestId("wb-gate-notice")).toHaveTextContent("电路仿真（工作点 / 瞬态 / 直流扫描 / 交流 / 蒙特卡洛 / 傅里叶 / SVG）已被锁定");
+    expect(screen.getAllByRole("button", { name: /需先配置 API Key/ }).length).toBeGreaterThan(0);
+  });
+
+  it("hides the lock banner once an API key is configured", async () => {
+    routes.push({
+      method: "GET",
+      re: /\/api\/wb\/health$/,
+      handler: () => ({
+        ok: true,
+        board_creation: { requires_api_key: true, api_key_configured: true },
+        api_gate: { configured: true, sources: ["shared_custom"], message: "已配置" },
+      }),
+    });
+    renderPage();
+    await screen.findByText("HardwareEngineer Workbench");
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(screen.queryByTestId("wb-gate-banner")).not.toBeInTheDocument();
+  });
 });

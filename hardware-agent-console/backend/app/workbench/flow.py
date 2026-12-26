@@ -16,13 +16,13 @@ from typing import Any
 from . import catalog as cat
 from . import store
 
-STRATEGIES = ("fast", "balanced", "quality", "dense")
+STRATEGIES = ("fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid")
 
 STEP_DEFS: list[dict[str, str]] = [
     {"id": "spec", "title": "需求解析", "subtitle": "自然语言 → 结构化硬件规格"},
     {"id": "research", "title": "资料研究", "subtitle": "联网检索数据手册与参考设计"},
     {"id": "design", "title": "原理图与 BOM", "subtitle": "生成网表、封装、布局与物料清单"},
-    {"id": "route", "title": "自动布线", "subtitle": "双层 A* 迷宫布线 + 多轮重启择优"},
+    {"id": "route", "title": "自动布线", "subtitle": "2/4/6/8 层加权/转向 A* + 协商拥塞 + 退火/进化/禁忌/蚁群/强化学习/ILS/PSO/束搜索排序"},
     {"id": "drc", "title": "设计规则检查", "subtitle": "间距 / 线宽 / 过孔 / 连通性"},
     {"id": "bom", "title": "立创元件匹配", "subtitle": "BOM 行匹配立创料号、库存与价格"},
     {"id": "export", "title": "导出制造文件", "subtitle": "Gerber / STL / BOM / CPL / 网表"},
@@ -76,6 +76,15 @@ def _summary(spec: dict[str, Any], design: dict[str, Any], routing: dict[str, An
         "vias": int(rs.get("via_count") or 0),
         "wire_length_mm": float(rs.get("wire_length_mm") or 0),
         "strategy": rs.get("strategy") or spec.get("route_strategy") or "balanced",
+        "algorithm": rs.get("algorithm") or "",
+        "optimizer": rs.get("optimizer") or "none",
+        "bends": int(rs.get("bends") or 0),
+        "order_search_steps": int(rs.get("order_search_steps") or 0),
+        "blocker_ripups": int(rs.get("blocker_ripups") or 0),
+        "negotiation_rounds": int(rs.get("negotiation_rounds") or 0),
+        "layer_lengths": rs.get("layer_lengths") or {},
+        "inner_length_mm": float(rs.get("inner_length_mm") or 0),
+        "stackup": rs.get("stackup") or design.get("stackup") or {},
         "chamfer": bool(rs.get("chamfer")),
         "drc_clean": bool(drc_res and drc_res.get("clean")),
         "drc_violations": int((drc_res or {}).get("violation_count") or 0),
@@ -145,7 +154,9 @@ def run_pipeline(prompt: str, *, strategy: str = "balanced", chamfer: bool | Non
         "components": _compact_components(design),
         "bom": design.get("bom") or {},
         "route": {k: rs.get(k) for k in ("routed_connections", "total_connections", "unrouted_connections", "via_count",
-                                          "wire_length_mm", "strategy", "passes", "chamfer", "elapsed_ms")},
+                                          "wire_length_mm", "strategy", "passes", "chamfer", "elapsed_ms",
+                                          "algorithm", "optimizer", "bends", "order_search_steps", "blocker_ripups",
+                                          "negotiation_rounds", "layers", "layer_lengths", "inner_length_mm", "stackup")},
         "drc_summary": {"clean": drc_res.get("clean"), "violation_count": drc_res.get("violation_count"),
                         "counts_by_rule": drc_res.get("counts_by_rule"), "checked": drc_res.get("checked"),
                         "violations": (drc_res.get("violations") or [])[:12]},
@@ -271,6 +282,8 @@ def _run_step(flow: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
             queries.append("STM32F103C8T6 datasheet 最小系统")
         elif mcu == "mcu_atmega":
             queries.append("ATmega328P-AU datasheet 最小系统")
+        elif mcu == "mcu_esp32c3":
+            queries.append("ESP32-C3-MINI-1 datasheet 最小系统")
         citations: list[dict[str, Any]] = []
         errors: list[str] = []
         for q in queries[:2]:
@@ -278,7 +291,11 @@ def _run_step(flow: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
             citations.extend(res["results"][:4])
             errors.extend(res["errors"])
         store_ = cat.get_store()
-        hits = store_.search(str(spec.get("mcu") == "mcu_atmega" and "ATmega328P" or "STM32F103C8T6"), limit=3, sort="stock")
+        mcu_query = {
+            "mcu_atmega": "ATmega328P",
+            "mcu_esp32c3": "ESP32-C3",
+        }.get(str(spec.get("mcu")), "STM32F103C8T6")
+        hits = store_.search(mcu_query, limit=3, sort="stock")
         return {
             "queries": queries,
             "citations": citations[:6],
@@ -308,7 +325,9 @@ def _run_step(flow: dict[str, Any], step: dict[str, Any]) -> dict[str, Any]:
         store.save_project(proj)
         rs = routing.get("summary") or {}
         return {k: rs.get(k) for k in ("routed_connections", "total_connections", "unrouted_connections", "via_count",
-                                       "wire_length_mm", "strategy", "passes", "chamfer", "elapsed_ms")}
+                                       "wire_length_mm", "strategy", "passes", "chamfer", "elapsed_ms",
+                                       "algorithm", "optimizer", "bends", "order_search_steps", "blocker_ripups",
+                                       "negotiation_rounds", "layers", "layer_lengths", "inner_length_mm", "stackup")}
     if sid == "drc":
         spec, design, routing = proj.get("spec"), proj.get("design"), proj.get("routing")
         res = drc_mod.run_drc(design, routing, spec)

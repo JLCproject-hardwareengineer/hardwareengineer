@@ -38,7 +38,7 @@ export function DownloadsPanel({ project, onOpenCli }: { project: StudioProject;
           <a
             key={a.id}
             href={a.href}
-            className="group flex items-start gap-2.5 rounded-xl border border-line/80 bg-white/85 p-3 transition hover:border-accent/50 hover:bg-white hover:shadow-[0_10px_24px_-18px_rgba(24,33,30,0.45)]"
+            className="group flex items-start gap-2.5 rounded-xl border border-line/80 bg-surface/85 p-3 transition hover:border-accent/50 hover:bg-surface hover:shadow-[0_10px_24px_-18px_rgba(24,33,30,0.45)]"
           >
             <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-line bg-paper/70 text-ink-soft transition group-hover:border-accent/40 group-hover:bg-accent-soft group-hover:text-accent-dark">
               {ICONS[a.id] === "{ }" ? (
@@ -67,7 +67,7 @@ export function DownloadsPanel({ project, onOpenCli }: { project: StudioProject;
       </div>
 
       <div className="mt-3 grid gap-2.5 lg:grid-cols-3">
-        <div className="rounded-xl border border-line/80 bg-white/75 p-3">
+        <div className="rounded-xl border border-line/80 bg-surface/75 p-3">
           <div className="eyebrow text-muted">制造参数</div>
           <dl className="mt-2 space-y-1.5 text-[11px]">
             {[
@@ -83,7 +83,7 @@ export function DownloadsPanel({ project, onOpenCli }: { project: StudioProject;
             ))}
           </dl>
         </div>
-        <div className="rounded-xl border border-line/80 bg-white/75 p-3">
+        <div className="rounded-xl border border-line/80 bg-surface/75 p-3">
           <div className="eyebrow text-muted">布线摘要</div>
           <dl className="mt-2 space-y-1.5 text-[11px]">
             {[
@@ -99,7 +99,7 @@ export function DownloadsPanel({ project, onOpenCli }: { project: StudioProject;
             ))}
           </dl>
         </div>
-        <div className="rounded-xl border border-line/80 bg-white/75 p-3">
+        <div className="rounded-xl border border-line/80 bg-surface/75 p-3">
           <div className="eyebrow text-muted">3D 模型</div>
           <dl className="mt-2 space-y-1.5 text-[11px]">
             {[

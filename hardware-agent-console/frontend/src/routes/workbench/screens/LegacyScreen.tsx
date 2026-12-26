@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { wbApi } from "../wbApi";
 import type { LegacyResult, ScreenProps } from "../wbTypes";
-import { CARD, INPUT, ScreenShell, WbBadge, WbButton, WbError, WbSpinner, errText, useLoad } from "../ui";
+import { CARD, INPUT, ScreenShell, WbBadge, WbButton, WbError, WbGateNotice, WbSpinner, errText, useLoad } from "../ui";
 
-export function LegacyScreen({ params, notify }: ScreenProps) {
+export function LegacyScreen({ params, notify, gateLocked }: ScreenProps) {
   const { data, error, loading, reload } = useLoad(() => wbApi.legacyCommands(), []);
   const [filter, setFilter] = useState("");
   const [args, setArgs] = useState(params.args ?? "");
@@ -17,6 +17,10 @@ export function LegacyScreen({ params, notify }: ScreenProps) {
   const run = async (raw: string) => {
     const cmd = raw.trim();
     if (!cmd) return;
+    if (gateLocked) {
+      setRunError("未配置 API Key：命令行桥接已被锁定（403 api_key_required）");
+      return;
+    }
     setRunning(true);
     setRunError("");
     try {
@@ -60,6 +64,11 @@ export function LegacyScreen({ params, notify }: ScreenProps) {
     >
       {loading && !data && <WbSpinner label="枚举原命令行命令…" />}
       {error && <WbError error={error} onRetry={reload} />}
+      {gateLocked && (
+        <div className="mb-3">
+          <WbGateNotice hint="旧版命令行桥接（hw_audit / 生成 / 导出）已被锁定：配置 API Key 后才能执行。" />
+        </div>
+      )}
       {data && (
         <div className="grid gap-3 lg:grid-cols-[320px_1fr]">
           <div className={`${CARD} flex min-h-0 flex-col p-3`}>
@@ -107,8 +116,8 @@ export function LegacyScreen({ params, notify }: ScreenProps) {
                   placeholder="参数，例如 engine list / calc run … / --help"
                   aria-label="legacy args"
                 />
-                <WbButton variant="primary" onClick={() => void run(args)} disabled={running || !args.trim()}>
-                  {running ? "执行中…" : "运行"}
+                <WbButton variant="primary" onClick={() => void run(args)} disabled={running || !args.trim() || gateLocked}>
+                  {gateLocked ? "🔒 需先配置 API Key" : running ? "执行中…" : "运行"}
                 </WbButton>
               </div>
               <div className="mt-2 font-mono text-[10px] leading-relaxed text-[#5f6f67]">

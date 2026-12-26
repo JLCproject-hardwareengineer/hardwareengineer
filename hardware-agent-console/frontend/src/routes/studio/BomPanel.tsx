@@ -21,16 +21,16 @@ export function BomPanel({ project }: { project: StudioProject }) {
           {String(bom.price_note || "单价仅供估算，以下单时嘉立创实时报价为准")}
         </div>
         <div className="flex items-center gap-1.5">
-          <a href={`${STUDIO_API}/projects/${pid}/download/bom.csv`} className="inline-flex h-7 items-center rounded-lg border border-line bg-white px-2.5 text-[11px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+          <a href={`${STUDIO_API}/projects/${pid}/download/bom.csv`} className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-2.5 text-[11px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
             下载 BOM.csv
           </a>
-          <a href={`${STUDIO_API}/projects/${pid}/download/cpl.csv`} className="inline-flex h-7 items-center rounded-lg border border-line bg-white px-2.5 text-[11px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+          <a href={`${STUDIO_API}/projects/${pid}/download/cpl.csv`} className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-2.5 text-[11px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
             下载 CPL.csv
           </a>
         </div>
       </div>
 
-      <div className="mt-2.5 overflow-hidden rounded-xl border border-line/80 bg-white/80">
+      <div className="mt-2.5 overflow-hidden rounded-xl border border-line/80 bg-surface/80">
         <div className="scroll-slim max-h-[calc(100vh-330px)] min-h-[200px] overflow-auto">
           <table className="w-full border-collapse text-left text-[11px]">
             <thead className="sticky top-0 z-10 bg-panel/95 text-[10px] text-muted backdrop-blur">

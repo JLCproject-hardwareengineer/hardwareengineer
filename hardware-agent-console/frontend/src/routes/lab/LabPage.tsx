@@ -213,7 +213,7 @@ export function LabPage({ embedded = false }: { embedded?: boolean }) {
               <div className="flex items-center gap-2 text-xs font-semibold">
                 <span className={`inline-block h-2.5 w-2.5 rounded-full ${gateConfigured ? "bg-[#7ce8b4]" : "bg-[#ff8b82]"}`} />
                 <span className={gateConfigured ? "text-[#7ce8b4]" : "text-[#ff8b82]"}>
-                  {gateConfigured ? "API Key 已就绪 · AI Agent、多智能体与创建电路板已解锁" : "门禁未通过：未配置 API Key，禁止创建电路板与新板生成（Agent、多智能体、提示词建板均不可用）"}
+                  {gateConfigured ? "API Key 已就绪 · 全部功能已解锁（建板 / 仿真 / 多智能体 / 探索 / RTL / HIL / 技能）" : "门禁未通过：未配置 API Key，所有生成 / 仿真 / 多智能体 / 探索 / RTL / HIL / 技能功能均被强制拒绝（403 api_key_required）"}
                 </span>
                 {gateConfigured && overview?.api_gate.key_masked && (
                   <span className="rounded bg-[#173528] px-2 py-0.5 text-[10px] text-[#9fe8c4]">默认 Key {overview.api_gate.key_masked}</span>
@@ -276,7 +276,7 @@ export function LabPage({ embedded = false }: { embedded?: boolean }) {
           <KeysTab onChanged={loadMeta} notify={notify} />
         )}
         {tab === "explore" && (
-          <ExploreTab boards={boards} projectId={projectId} setProjectId={setProjectId} onOpenLightbox={setLightbox} notify={notify} />
+          <ExploreTab boards={boards} projectId={projectId} setProjectId={setProjectId} gateConfigured={gateConfigured} onGoKeys={() => setTab("keys")} onOpenLightbox={setLightbox} notify={notify} />
         )}
         {tab === "hdl" && (
           <HdlTab
@@ -368,12 +368,12 @@ function SimTab({
   const [showCat, setShowCat] = useState(false);
 
   const promptText = prompt.trim();
-  const gateBlocked = Boolean(promptText) && !gateConfigured;
+  const gateBlocked = !gateConfigured;
   const noInput = !promptText && !projectId;
 
   const run = async () => {
     if (gateBlocked) {
-      notify("创建新电路板前必须先配置 API Key");
+      notify("未配置 API Key：整板仿真与 3D 渲染已被锁定（403 api_key_required）");
       return;
     }
     if (noInput) {
@@ -450,7 +450,7 @@ function SimTab({
           </div>
           <div className="lg:col-span-4">
             <label className="mb-1 block text-[11px] text-[#9fb0a6]">
-              或直接输入新板需求生成后仿真（留空则用上方的板{!gateConfigured ? "；新板生成需先配置 API Key" : ""}）
+              或直接输入新板需求生成后仿真（留空则用上方的板{!gateConfigured ? "；仿真与新板生成均需先配置 API Key" : ""}）
             </label>
             <input value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="例如：60x45mm 双层 STM32F103 开发板 带 USB-C 与 I2C 传感器" className={`${INPUT} w-full`} />
           </div>
@@ -467,7 +467,7 @@ function SimTab({
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <button type="button" disabled={busy || gateBlocked || noInput} onClick={() => void run()} className={BTN} data-testid="run-sim-btn">
-            {busy ? "仿真与 3D 渲染中…" : gateBlocked ? "🔒 新板生成需先配置 API Key" : "运行整板全部电路实验 + 生成 3D 预览"}
+            {busy ? "仿真与 3D 渲染中…" : gateBlocked ? "🔒 需先配置 API Key 才能运行仿真" : "运行整板全部电路实验 + 生成 3D 预览"}
           </button>
           {gateBlocked && <button type="button" onClick={onGoKeys} className="text-xs text-[#f3d48a] underline">去配置 API Key →</button>}
           <button type="button" onClick={() => setShowCat((s) => !s)} className={BTN_GHOST}>{showCat ? "收起实验目录" : "查看 14 项实验目录"}</button>
@@ -533,7 +533,7 @@ function SimTab({
         </div>
       )}
       {openJlcErr && <p className="text-xs text-[#ff8b82]">{openJlcErr}</p>}
-      <OpenJlcWindowCard projectId={projectId} notify={notify} setErr={setOpenJlcErr} />
+      <OpenJlcWindowCard projectId={projectId} gateConfigured={gateConfigured} notify={notify} setErr={setOpenJlcErr} />
     </div>
   );
 }
@@ -573,7 +573,7 @@ function ExperimentCard({ exp }: { exp: ExperimentResult }) {
   );
 }
 
-function OpenJlcWindowCard({ projectId, notify, setErr }: { projectId: string; notify: (m: string) => void; setErr: (s: string) => void }) {
+function OpenJlcWindowCard({ projectId, gateConfigured, notify, setErr }: { projectId: string; gateConfigured: boolean; notify: (m: string) => void; setErr: (s: string) => void }) {
   const [busy, setBusy] = useState(false);
   const open = async () => {
     setBusy(true);
@@ -591,7 +591,7 @@ function OpenJlcWindowCard({ projectId, notify, setErr }: { projectId: string; n
   return (
     <div className={`${CARD} flex flex-wrap items-center justify-between gap-3 p-3.5`}>
       <div className="text-xs text-[#9fb0a6]">想把板子直接放在你自己的嘉立创EDA专业版桌面窗口里看？会保持窗口打开，不关闭你的工程。</div>
-      <button type="button" disabled={busy} onClick={() => void open()} className={BTN_GHOST}>{busy ? "正在打开嘉立创窗口…" : "在桌面嘉立创软件中打开并切到 3D 预览"}</button>
+      <button type="button" disabled={busy || !gateConfigured} onClick={() => void open()} className={BTN_GHOST}>{busy ? "正在打开嘉立创窗口…" : !gateConfigured ? "🔒 需先配置 API Key" : "在桌面嘉立创软件中打开并切到 3D 预览"}</button>
     </div>
   );
 }
@@ -1019,11 +1019,13 @@ function AgentKeyRow({
 // ---------------------------------------------------------------------------
 
 function ExploreTab({
-  boards, projectId, setProjectId, onOpenLightbox, notify,
+  boards, projectId, setProjectId, gateConfigured, onGoKeys, onOpenLightbox, notify,
 }: {
   boards: BoardItem[];
   projectId: string;
   setProjectId: (s: string) => void;
+  gateConfigured: boolean;
+  onGoKeys: () => void;
   onOpenLightbox: (im: ImageItem) => void;
   notify: (m: string) => void;
 }) {
@@ -1058,6 +1060,11 @@ function ExploreTab({
   }, [exJobId, notify]);
 
   const runExplore = async () => {
+    if (!gateConfigured) {
+      notify("未配置 API Key：EA + RL 探索已被锁定（403 api_key_required）");
+      onGoKeys();
+      return;
+    }
     setExBusy(true);
     setExRes(null);
     try {
@@ -1076,6 +1083,11 @@ function ExploreTab({
   };
 
   const runOrch = async () => {
+    if (!gateConfigured) {
+      notify("未配置 API Key：编排与因果回滚已被锁定（403 api_key_required）");
+      onGoKeys();
+      return;
+    }
     setOrbBusy(true);
     setOrb(null);
     try {
@@ -1108,7 +1120,7 @@ function ExploreTab({
           </div>
           <div><label className="mb-1 block text-[11px] text-[#8a9a91]">进化代数</label><input type="number" min={1} max={20} value={generations} onChange={(e) => setGenerations(Number(e.target.value))} className={`${INPUT} w-24`} /></div>
           <div><label className="mb-1 block text-[11px] text-[#8a9a91]">种群大小</label><input type="number" min={4} max={30} value={population} onChange={(e) => setPopulation(Number(e.target.value))} className={`${INPUT} w-24`} /></div>
-          <button type="button" disabled={exBusy} onClick={() => void runExplore()} className={BTN}>{exBusy ? "进化与真实布线评估中…" : "运行 EA + RL 探索"}</button>
+          <button type="button" disabled={exBusy || !gateConfigured} onClick={() => void runExplore()} className={BTN}>{!gateConfigured ? "🔒 需先配置 API Key" : exBusy ? "进化与真实布线评估中…" : "运行 EA + RL 探索"}</button>
         </div>
 
         {hist.length > 0 && (
@@ -1148,7 +1160,7 @@ function ExploreTab({
             注入上游布局压缩故障（推荐开启以观察完整因果回滚）
           </label>
           <label className="text-xs text-[#9fb0a6]">目标未布通阈值 ≤ <input type="number" value={tol} onChange={(e) => setTol(Number(e.target.value))} className={`${INPUT} ml-1 w-20`} /></label>
-          <button type="button" disabled={orbBusy} onClick={() => void runOrch()} className={BTN} data-testid="run-orch-btn">{orbBusy ? "编排与回滚执行中（约 10~25s）…" : "执行检查点 DAG 编排与因果回滚"}</button>
+          <button type="button" disabled={orbBusy || !gateConfigured} onClick={() => void runOrch()} className={BTN} data-testid="run-orch-btn">{!gateConfigured ? "🔒 需先配置 API Key" : orbBusy ? "编排与回滚执行中（约 10~25s）…" : "执行检查点 DAG 编排与因果回滚"}</button>
         </div>
 
         {orb && (
@@ -1246,9 +1258,9 @@ function HdlTab({
   return (
     <div className="space-y-5">
       <RtlCard gateConfigured={gateConfigured} onGoKeys={onGoKeys} notify={notify} />
-      <MageFrameworkCard notify={notify} />
-      <SkillsCard boards={boards} projectId={projectId} setProjectId={setProjectId} notify={notify} />
-      <HilCard overview={overview} notify={notify} />
+      <MageFrameworkCard gateConfigured={gateConfigured} onGoKeys={onGoKeys} notify={notify} />
+      <SkillsCard boards={boards} projectId={projectId} setProjectId={setProjectId} gateConfigured={gateConfigured} onGoKeys={onGoKeys} notify={notify} />
+      <HilCard overview={overview} gateConfigured={gateConfigured} onGoKeys={onGoKeys} notify={notify} />
     </div>
   );
 }
@@ -1316,14 +1328,14 @@ function RtlCard({ gateConfigured, onGoKeys, notify }: { gateConfigured: boolean
             <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} className="accent-[#c9f25c]" />
             使用 LLM 多智能体生成
           </label>
-          <button type="button" disabled={busy || (useLlm && !gateConfigured)} onClick={() => void run()} className={BTN}>{busy ? "生成/仿真验证中…" : "生成并仿真验证"}</button>
-          {useLlm && !gateConfigured && <button type="button" onClick={onGoKeys} className="text-xs text-[#f3d48a] underline">去配置 Key</button>}
+          <button type="button" disabled={busy || !gateConfigured} onClick={() => void run()} className={BTN}>{!gateConfigured ? "🔒 需先配置 API Key" : busy ? "生成/仿真验证中…" : "生成并仿真验证"}</button>
+          {!gateConfigured && <button type="button" onClick={onGoKeys} className="text-xs text-[#f3d48a] underline">去配置 Key</button>}
         </div>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <button type="button" disabled={busy} onClick={() => void verifyLocal(false)} className={BTN_GHOST}>纯本地仿真验证当前代码（无需 Key）</button>
-        <button type="button" disabled={busy} onClick={() => void verifyLocal(true)} className={BTN_GHOST}>注入一个 RTL 缺陷并测试验证器能否抓出</button>
+        <button type="button" disabled={busy || !gateConfigured} onClick={() => void verifyLocal(false)} className={BTN_GHOST}>仿真验证当前代码</button>
+        <button type="button" disabled={busy || !gateConfigured} onClick={() => void verifyLocal(true)} className={BTN_GHOST}>注入一个 RTL 缺陷并测试验证器能否抓出</button>
         {code && (
           <button type="button" onClick={() => { const blob = new Blob([code], { type: "text/plain" }); const u = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = u; a.download = "rtl_design.v"; a.click(); URL.revokeObjectURL(u); }} className="text-xs text-[#c9f25c] hover:underline">下载 .v 文件</button>
         )}
@@ -1350,7 +1362,7 @@ function overviewTextIverilog() {
   return "自动检测中（未安装时自动用内置 Python RTL 仿真器）";
 }
 
-function MageFrameworkCard({ notify }: { notify: (m: string) => void }) {
+function MageFrameworkCard({ gateConfigured, onGoKeys, notify }: { gateConfigured: boolean; onGoKeys: () => void; notify: (m: string) => void }) {
   const [repoUrl, setRepoUrl] = useState("https://github.com/stable-lab/MAGE.git");
   const [fetchRes, setFetchRes] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
@@ -1396,7 +1408,8 @@ function MageFrameworkCard({ notify }: { notify: (m: string) => void }) {
       <p className="mt-1 text-xs leading-relaxed text-[#8a9a91]">GitHub 上没有名为 Margo 的 HDL 框架，经官方 API 检索确认你说的是 MAGE（Multi-Agent Engine for Automated RTL Code Generation，多智能体自然语言生成 RTL）。这里支持直接拉取 MAGE 或任意公开 GitHub 仓库。安全红线：拉取时不运行第三方代码、不自动 pip 安装依赖；执行必须显式勾选 allow_execute，且只有目录内真实产生 .v/.sv 文件才报告生成了 HDL。</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <input value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} className={`${INPUT} min-w-[320px] flex-1`} />
-        <button type="button" disabled={busy} onClick={() => void fetchRepo()} className={BTN}>{busy ? "处理中…" : "拉取/克隆 GitHub 仓库（不执行）"}</button>
+        <button type="button" disabled={busy || !gateConfigured} onClick={() => void fetchRepo()} className={BTN}>{!gateConfigured ? "🔒 需先配置 API Key" : busy ? "处理中…" : "拉取/克隆 GitHub 仓库（不执行）"}</button>
+        {!gateConfigured && <button type="button" onClick={onGoKeys} className="text-xs text-[#f3d48a] underline">去配置 Key</button>}
       </div>
       {fetchRes && (
         <div className="mt-3 rounded-lg border border-[#1d2a23] bg-[#0a110d] p-3 text-xs">
@@ -1422,7 +1435,7 @@ function MageFrameworkCard({ notify }: { notify: (m: string) => void }) {
           <input type="checkbox" checked={allowExec} onChange={(e) => setAllowExec(e.target.checked)} className="accent-[#f3d48a]" />
           我确认允许在本机执行该外部仓库脚本（allow_execute=true）
         </label>
-        <button type="button" disabled={busy} onClick={() => void runRepo()} className={BTN_GHOST}>尝试运行外部脚本</button>
+        <button type="button" disabled={busy || !gateConfigured} onClick={() => void runRepo()} className={BTN_GHOST}>尝试运行外部脚本</button>
       </div>
       {runRes && (
         <div className="mt-3 rounded-lg border border-[#2d3f34] bg-[#0a110d] p-3 text-xs">
@@ -1435,7 +1448,7 @@ function MageFrameworkCard({ notify }: { notify: (m: string) => void }) {
   );
 }
 
-function SkillsCard({ boards, projectId, setProjectId, notify }: { boards: BoardItem[]; projectId: string; setProjectId: (s: string) => void; notify: (m: string) => void }) {
+function SkillsCard({ boards, projectId, setProjectId, gateConfigured, onGoKeys, notify }: { boards: BoardItem[]; projectId: string; setProjectId: (s: string) => void; gateConfigured: boolean; onGoKeys: () => void; notify: (m: string) => void }) {
   const [res, setRes] = useState<Record<string, unknown> | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -1468,7 +1481,8 @@ function SkillsCard({ boards, projectId, setProjectId, notify }: { boards: Board
           <select value={projectId} onChange={(e) => setProjectId(e.target.value)} className={INPUT}>
             {boards.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
           </select>
-          <button type="button" disabled={busy} onClick={() => void run()} className={BTN}>{busy ? "分析中…" : "运行专家技能分析"}</button>
+          <button type="button" disabled={busy || !gateConfigured} onClick={() => void run()} className={BTN}>{!gateConfigured ? "🔒 需先配置 API Key" : busy ? "分析中…" : "运行专家技能分析"}</button>
+          {!gateConfigured && <button type="button" onClick={onGoKeys} className="text-xs text-[#f3d48a] underline">去配置 Key</button>}
         </div>
       </div>
       {res && (
@@ -1511,7 +1525,7 @@ function SkillsCard({ boards, projectId, setProjectId, notify }: { boards: Board
   );
 }
 
-function HilCard({ overview, notify }: { overview: OverviewResponse | null; notify: (m: string) => void }) {
+function HilCard({ overview, gateConfigured, onGoKeys, notify }: { overview: OverviewResponse | null; gateConfigured: boolean; onGoKeys: () => void; notify: (m: string) => void }) {
   const [backend, setBackend] = useState("simulated");
   const [port, setPort] = useState("");
   const [fault, setFault] = useState("");
@@ -1562,7 +1576,8 @@ function HilCard({ overview, notify }: { overview: OverviewResponse | null; noti
           <option value="stuck_gpio_low">GPIO 卡低故障</option>
           <option value="supply_droop">电源跌落（Brownout 风险）</option>
         </select>
-        <button type="button" disabled={busy} onClick={() => void run()} className={BTN}>{busy ? "HIL 执行中…" : "运行 HIL 验证套件"}</button>
+        <button type="button" disabled={busy || !gateConfigured} onClick={() => void run()} className={BTN}>{!gateConfigured ? "🔒 需先配置 API Key" : busy ? "HIL 执行中…" : "运行 HIL 验证套件"}</button>
+        {!gateConfigured && <button type="button" onClick={onGoKeys} className="text-xs text-[#f3d48a] underline">去配置 Key</button>}
         <button type="button" onClick={() => void loadFw()} className={BTN_GHOST}>{fw ? "隐藏桥接固件" : "查看可烧录到真板的 HIL 固件"}</button>
       </div>
       {fw && <pre className="mt-3 max-h-64 overflow-auto rounded-lg bg-[#070b08] p-3 font-mono text-[10px] text-[#a8f0c6]">{fw}</pre>}

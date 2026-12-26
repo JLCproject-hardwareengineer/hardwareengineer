@@ -285,27 +285,41 @@ def _as_string_list(value: Any, limit: int = 4) -> list[str]:
     return result
 
 
-def parse_agent_json(content: str) -> dict[str, Any]:
-    """Parse the model's structured JSON robustly; falls back to plain reply."""
+def extract_json_object(content: str) -> dict[str, Any] | None:
+    """Extract a raw JSON object dict from model output (fences / prose / trailing commas).
+
+    Unlike ``parse_agent_json`` this preserves every field of the returned object,
+    so it is the right helper for structured payloads such as PCB specs.
+    """
     text = (content or "").strip()
-    candidates: list[str] = [text]
+    if not text:
+        return None
+    candidates: list[str] = []
     fence = re.search(r"```(?:json)?\s*([\s\S]*?)```", text, flags=re.IGNORECASE)
     if fence:
-        candidates.insert(0, fence.group(1).strip())
+        candidates.append(fence.group(1).strip())
+    candidates.append(text)
     first, last = text.find("{"), text.rfind("}")
     if first != -1 and last > first:
         candidates.append(text[first : last + 1])
-    parsed: dict[str, Any] | None = None
-    for candidate in candidates:
-        if not candidate:
+    for cand in candidates:
+        if not cand:
             continue
-        try:
-            value = json.loads(candidate)
-        except ValueError:
-            continue
-        if isinstance(value, dict):
-            parsed = value
-            break
+        trimmed = re.sub(r",\s*([}\]])", r"\1", cand)
+        for attempt in (cand, trimmed):
+            try:
+                value = json.loads(attempt)
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                return value
+    return None
+
+
+def parse_agent_json(content: str) -> dict[str, Any]:
+    """Parse the model's structured JSON robustly; falls back to plain reply."""
+    text = (content or "").strip()
+    parsed = extract_json_object(content)
     if parsed is None:
         return {
             "reply": text[:1200] if text else "AI Agent 返回了空响应。",

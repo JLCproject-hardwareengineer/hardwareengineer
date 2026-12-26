@@ -56,7 +56,7 @@ export function CopyButton({ text, label = "复制", className }: { text: string
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-line bg-white px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark",
+        "inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-line bg-surface px-2 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark",
         state === "ok" && "border-accent/60 bg-accent-soft text-accent-dark",
         state === "fail" && "border-red-300 bg-red-50 text-red-700",
         className,
@@ -77,7 +77,7 @@ const TONE_CLASS: Record<Tone, string> = {
   ok: "border-emerald-300/70 bg-emerald-50 text-emerald-800",
   warn: "border-amber-300/80 bg-amber-50 text-amber-800",
   err: "border-red-300/80 bg-red-50 text-red-700",
-  idle: "border-line bg-white/70 text-muted",
+  idle: "border-line bg-surface/70 text-muted",
   info: "border-sky-300/70 bg-sky-50 text-sky-800",
   accent: "border-accent/30 bg-accent-soft text-accent-dark",
 };
@@ -132,7 +132,7 @@ export function EmptyState({
 }) {
   return (
     <div className="flex h-full min-h-[220px] flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-      <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-white text-muted shadow-[0_6px_16px_-12px_rgba(24,33,30,0.4)]">
+      <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-line bg-surface text-muted shadow-[0_6px_16px_-12px_rgba(24,33,30,0.4)]">
         {icon ?? (
           <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
             <rect x="4" y="4" width="16" height="16" rx="2.5" />
@@ -221,7 +221,7 @@ export function SectionLabel({ children, right }: { children: ReactNode; right?:
 
 export function StatTile({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: Tone }) {
   return (
-    <div className="min-w-0 rounded-xl border border-line/80 bg-white/80 px-3 py-2">
+    <div className="min-w-0 rounded-xl border border-line/80 bg-surface/80 px-3 py-2">
       <div className="eyebrow text-[8px] text-muted">{label}</div>
       <div
         className={cn(

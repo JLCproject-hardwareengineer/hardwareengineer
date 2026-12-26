@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router-dom";
 
 import { cn } from "@/lib/utils";
 
@@ -111,6 +112,22 @@ export function WbError({ error, onRetry }: { error: string; onRetry?: () => voi
           重试
         </WbButton>
       )}
+    </div>
+  );
+}
+
+export function WbGateNotice({ hint }: { hint?: string }) {
+  return (
+    <div
+      data-testid="wb-gate-notice"
+      className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#5a4a26] bg-[#2a2114] px-3 py-2 text-xs text-[#f5c26b]"
+    >
+      <span>
+        🔒 未配置 API Key：{hint || "所有生成 / 工具 / 仿真 / 推理 / 建板都会被强制拒绝（403 api_key_required）。"}
+      </span>
+      <Link to="/lab?tab=keys" className="font-mono text-[11px] underline hover:text-[#ffe1a6]">
+        去配置 API Key →
+      </Link>
     </div>
   );
 }

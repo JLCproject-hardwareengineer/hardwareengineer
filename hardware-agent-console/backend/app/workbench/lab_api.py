@@ -215,8 +215,8 @@ def lab_overview() -> dict[str, Any]:
         "pyserial_available": sp.get("pyserial_available", False),
         "capabilities_note": {
             "agent_requires_api_key": True,
-            "pure_solver_tools_require_key": False,
-            "explanation": "所有 AI Agent / 多智能体协作 / LLM 生成 HDL 必须先配置 API Key（共用或按 Agent 独立）。纯数值电路仿真、本地 3D 渲染、EA/回滚算法本身与自带代码的仿真验证不调用 LLM，可直接离线运行。",
+            "pure_solver_tools_require_key": True,
+            "explanation": "未配置 API Key 时，本系统所有功能（AI Agent、多智能体、整板仿真、3D 渲染、嘉立创出图、EA/RL 探索、RTL 生成/验证、HIL、技能、提示词建板）都会被强制拒绝（403 api_key_required）。只有 API Key 配置、健康检查、只读列表与既有产物下载保持开放；配置任意一个 Key 后全部解锁。",
         },
     }
 
@@ -242,6 +242,7 @@ class SimulateBody(BaseModel):
 
 @router.post("/simulate")
 def lab_simulate(body: SimulateBody) -> dict[str, Any]:
+    _require_gate()
     t0 = time.perf_counter()
     b = _resolve_input_board(body.project_id, body.prompt)
     rid, run_dir = _new_run_dir("sim")
@@ -289,6 +290,7 @@ class JlcBuildBody(BaseModel):
 
 @router.post("/jlc/build")
 def lab_jlc_build(body: JlcBuildBody) -> dict[str, Any]:
+    _require_gate()
     b = _resolve_input_board(body.project_id, body.prompt)
     rid, run_dir = _new_run_dir("jlc")
     kwargs = dict(design=b["design"], routing=b.get("routing") or {}, spec=b["spec"], run_dir=run_dir,
@@ -309,6 +311,7 @@ def lab_jlc_build(body: JlcBuildBody) -> dict[str, Any]:
 @router.post("/jlc/open-gui")
 def lab_jlc_open_gui(body: JlcBuildBody) -> dict[str, Any]:
     """Open a visible JLC Pro editor window on this project, switch to 3D preview and leave it open for the user."""
+    _require_gate()
     b = _resolve_input_board(body.project_id, body.prompt)
     rid, run_dir = _new_run_dir("jlc_gui")
     res = jlc_native.open_gui_with_3d(b["design"], b.get("routing") or {}, b["spec"], run_dir=run_dir, project_name=body.project_name)
@@ -356,6 +359,7 @@ class ExploreBody(BaseModel):
 
 @router.post("/explore")
 def lab_explore(body: ExploreBody) -> dict[str, Any]:
+    _require_gate()
     b = _resolve_input_board(body.project_id, body.prompt)
     rid, run_dir = _new_run_dir("explore")
 
@@ -391,6 +395,7 @@ class OrchestrateBody(BaseModel):
 
 @router.post("/orchestrate")
 def lab_orchestrate(body: OrchestrateBody) -> dict[str, Any]:
+    _require_gate()
     b = _resolve_input_board(body.project_id, body.prompt)
     rid, run_dir = _new_run_dir("orch")
 
@@ -525,6 +530,7 @@ class RtlVerifyBody(BaseModel):
 
 @router.post("/rtl/verify")
 def lab_rtl_verify(body: RtlVerifyBody) -> dict[str, Any]:
+    _require_gate()
     tkey = body.template if body.template in hdl_mage.TEMPLATES else "counter"
     tmpl = hdl_mage.TEMPLATES[tkey]
     code = body.verilog.strip()
@@ -557,8 +563,7 @@ class RtlGenerateBody(BaseModel):
 
 @router.post("/rtl/generate")
 def lab_rtl_generate(body: RtlGenerateBody) -> dict[str, Any]:
-    if body.use_llm:
-        _require_gate()
+    _require_gate()
     return hdl_mage.generate_and_verify_rtl(
         body.spec, module_name=body.module_name or None, template=body.template,
         use_llm=body.use_llm, max_repairs=body.max_repairs, n_vectors=body.n_vectors, seed=body.seed,
@@ -578,6 +583,7 @@ class FetchFwBody(BaseModel):
 
 @router.post("/frameworks/fetch")
 def lab_fetch_fw(body: FetchFwBody) -> dict[str, Any]:
+    _require_gate()
     return hdl_mage.fetch_framework(body.repo_url, ref=body.ref or None, force_refresh=body.force_refresh)
 
 
@@ -591,6 +597,7 @@ class RunFwBody(BaseModel):
 
 @router.post("/frameworks/run")
 def lab_run_fw(body: RunFwBody) -> dict[str, Any]:
+    _require_gate()
     return hdl_mage.run_framework(body.repo_url, script_path=body.script_path, args=body.args, allow_execute=body.allow_execute, timeout_s=body.timeout_s)
 
 
@@ -607,6 +614,7 @@ class HilBody(BaseModel):
 
 @router.post("/hil/run")
 def lab_hil_run(body: HilBody) -> dict[str, Any]:
+    _require_gate()
     return hil.run_hil_suite(backend=body.backend, port=body.port, baud=body.baud, fault=body.fault)
 
 
@@ -625,6 +633,7 @@ class SkillsBody(BaseModel):
 
 @router.post("/skills/run")
 def lab_skills_run(body: SkillsBody) -> dict[str, Any]:
+    _require_gate()
     b = _resolve_input_board(body.project_id, body.prompt)
     t = expert_skills.timing_constraints(b["design"], b.get("routing"), b["spec"], clock_mhz=body.clock_mhz)
     pi = expert_skills.peripheral_init(b["design"], b["spec"], b.get("routing"), target=body.target, uart_baud=body.uart_baud)

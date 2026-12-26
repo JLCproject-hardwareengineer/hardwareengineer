@@ -14,6 +14,16 @@ const RUN_STEPS = [
 ];
 
 const STEP_INDEX: Record<string, number> = { parse: 0, design: 1, route: 2, drc: 3, scene: 4 };
+const OPTIMIZER_BADGE: Record<string, string> = {
+  anneal: "退火搜索",
+  evolution: "进化搜索",
+  tabu: "禁忌搜索",
+  aco: "蚁群搜索",
+  rl: "强化学习",
+  ils: "ILS 局部搜索",
+  swarm: "粒子群搜索",
+  beam: "束搜索",
+};
 
 interface Props {
   project: StudioProject | null;
@@ -52,7 +62,7 @@ export function PipelinePanel({ project, running, runStart, history, onOpen, onD
             {RUN_STEPS.map((s, i) => {
               const active = i === 0 && elapsed < 450 ? true : i === 1;
               return (
-                <li key={s.label} className={cn("flex items-start gap-2 rounded-xl border px-2.5 py-2", i === 0 ? "border-accent/40 bg-accent-soft/60" : "border-line/70 bg-white/60")}>
+                <li key={s.label} className={cn("flex items-start gap-2 rounded-xl border px-2.5 py-2", i === 0 ? "border-accent/40 bg-accent-soft/60" : "border-line/70 bg-surface/60")}>
                   <span className="mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-ink font-mono text-[9px] font-semibold text-panel">{i + 1}</span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center gap-1.5 text-[11px] font-semibold text-ink">
@@ -72,7 +82,7 @@ export function PipelinePanel({ project, running, runStart, history, onOpen, onD
         ) : project ? (
           <ol className="space-y-1.5">
             {project.log.map((e) => (
-              <li key={e.step} className="rounded-xl border border-line/70 bg-white/65 px-2.5 py-2">
+              <li key={e.step} className="rounded-xl border border-line/70 bg-surface/65 px-2.5 py-2">
                 <div className="flex items-center gap-2">
                   <span className={cn("flex h-4 w-4 shrink-0 items-center justify-center rounded-full font-mono text-[9px] font-semibold", e.status === "warn" ? "bg-amber-500 text-white" : "bg-ink text-panel")}>
                     {(STEP_INDEX[e.step] ?? 0) + 1}
@@ -106,6 +116,11 @@ export function PipelinePanel({ project, running, runStart, history, onOpen, onD
             <Badge tone="idle">{STRATEGY_LABELS[project.summary.strategy] || project.summary.strategy}</Badge>
             <Badge tone={project.summary.routed_pct >= 85 ? "ok" : "warn"}>布通 {project.summary.routed_pct}%</Badge>
             <Badge tone={project.summary.drc_geometry_violations === 0 ? "ok" : "err"}>几何违规 {project.summary.drc_geometry_violations}</Badge>
+            <Badge tone="idle">拐角 {project.summary.bends ?? 0}</Badge>
+            {(project.summary.order_search_steps ?? 0) > 0 && <Badge tone="idle">{OPTIMIZER_BADGE[project.summary.optimizer || ""] || "退火搜索"} {project.summary.order_search_steps} 步</Badge>}
+            {(project.summary.blocker_ripups ?? 0) > 0 && <Badge tone="idle">阻挡重布 {project.summary.blocker_ripups}</Badge>}
+            {(project.summary.negotiation_rounds ?? 0) > 0 && <Badge tone="idle">协商拥塞 {project.summary.negotiation_rounds} 轮</Badge>}
+            {(project.summary.inner_length_mm ?? 0) > 0 && <Badge tone="idle">内层线长 {project.summary.inner_length_mm} mm</Badge>}
           </div>
         )}
 
@@ -126,7 +141,7 @@ export function PipelinePanel({ project, running, runStart, history, onOpen, onD
                     <div
                       className={cn(
                         "group flex items-center gap-1.5 rounded-lg border px-2 py-1.5 transition",
-                        active ? "border-accent/45 bg-accent-soft/70" : "border-line/60 bg-white/55 hover:border-accent/35 hover:bg-white",
+                        active ? "border-accent/45 bg-accent-soft/70" : "border-line/60 bg-surface/55 hover:border-accent/35 hover:bg-surface",
                       )}
                     >
                       <button type="button" onClick={() => onOpen(it.id)} className="flex min-w-0 flex-1 items-center gap-2 text-left">

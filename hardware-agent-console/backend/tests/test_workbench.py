@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import time
 from pathlib import Path
@@ -13,6 +14,14 @@ from fastapi.testclient import TestClient
 
 from app.workbench import api as wb_api
 from app.workbench import catalog, flow, import_jlcparts, legacy_cli, mcp_server, providers, reasoning, store, tools
+
+
+@pytest.fixture(autouse=True)
+def _workbench_api_key(tmp_path, monkeypatch):
+    """Strict gate: every tool/API call needs a configured API key. Give each test an isolated key."""
+    monkeypatch.setenv("WB_DATA_DIR", str(tmp_path))
+    from app.workbench import agent_config
+    agent_config.update_config({"shared": {"provider": "deepseek", "api_key": "sk-test-wb-key", "model": "deepseek-chat", "use_shared": True}})
 
 
 # ---------------------------------------------------------------------------
@@ -263,6 +272,116 @@ def test_tools_registry_and_calculators():
     assert missing["ok"] is False and "unknown tool" in missing["error"]
 
 
+def test_extended_tool_pack_calculators_and_pcb_bom_helpers():
+    all_tools = tools.list_tools()
+    assert len(all_tools) >= 78, f"expected extended tool pack, got {len(all_tools)}"
+    names = {t["name"] for t in all_tools}
+    new_names = {
+        "calc_rc_charge", "calc_boost_duty", "calc_mosfet_gate_drive", "calc_db_convert", "calc_uart_baud",
+        "calc_can_bit_timing", "calc_awg_wire", "calc_opamp_slew", "calc_trace_resistance",
+        "calc_diff_pair_impedance", "calc_thermal_via", "calc_heatsink", "calc_current_shunt",
+        "calc_fuse_select", "pcb_panelize", "bom_group", "bom_compare",
+    }
+    assert new_names <= names
+
+    rc = tools.run_tool("calc_rc_charge", {"vin": 5, "r": 1000, "c_value": "1uF", "v_target": 2.5})
+    assert rc["ok"] is True, rc
+    assert rc["result"]["tau_ms"] == pytest.approx(1.0, rel=1e-6)
+    assert rc["result"]["charge_time_ms"] == pytest.approx(0.6931, rel=1e-3)
+    assert rc["result"]["peak_current_ma"] == pytest.approx(5.0, rel=1e-6)
+    assert rc["result"]["energy_mj"] == pytest.approx(0.0125, rel=1e-6)
+
+    boost = tools.run_tool("calc_boost_duty", {"vin": 5, "vout": 12, "iout": 0.5, "f_sw_hz": 500000})
+    assert boost["ok"] is True, boost
+    assert boost["result"]["duty_pct"] == pytest.approx(58.33, abs=0.05)
+    assert boost["result"]["inductor_avg_a"] == pytest.approx(1.2, rel=1e-3)
+    assert boost["result"]["min_inductance_uH"] == pytest.approx(16.2, rel=0.02)
+
+    gate = tools.run_tool("calc_mosfet_gate_drive", {"qg_nc": 20, "vgs": 10, "f_sw_hz": 100000, "i_drive_ma": 1000})
+    assert gate["ok"] is True, gate
+    assert gate["result"]["gate_drive_power_mw"] == pytest.approx(20.0, rel=1e-3)
+    assert gate["result"]["switching_time_ns"] == pytest.approx(20.0, rel=1e-3)
+
+    db = tools.run_tool("calc_db_convert", {"value": 20, "kind": "db"})
+    assert db["ok"] is True and db["result"]["voltage_ratio"] == pytest.approx(10.0)
+    dbm = tools.run_tool("calc_db_convert", {"value": 30, "kind": "dbm"})
+    assert dbm["ok"] is True and dbm["result"]["milliwatt"] == pytest.approx(1000.0)
+    assert dbm["result"]["vrms_50ohm"] == pytest.approx(math.sqrt(50.0), rel=1e-3)
+
+    uart = tools.run_tool("calc_uart_baud", {"fclk_hz": 72_000_000, "baud": 115200})
+    assert uart["ok"] is True, uart
+    assert uart["result"]["mantissa"] == 39 and uart["result"]["fraction"] == 1
+    assert uart["result"]["actual_baud"] == pytest.approx(115200.0, rel=1e-6)
+
+    can = tools.run_tool("calc_can_bit_timing", {"fclk_hz": 36_000_000, "baud": 500000})
+    assert can["ok"] is True, can
+    assert can["result"]["prescaler"] >= 1 and abs(can["result"]["error_pct"]) <= 1.0
+    assert 75 <= can["result"]["sample_point_pct"] <= 95
+
+    awg = tools.run_tool("calc_awg_wire", {"awg": 20, "length_m": 2, "current_a": 1.5})
+    assert awg["ok"] is True, awg
+    assert awg["result"]["diameter_mm"] == pytest.approx(0.8118, rel=0.01)
+    assert awg["result"]["voltage_drop_v"] > 0
+
+    slew = tools.run_tool("calc_opamp_slew", {"slew_v_per_us": 1, "vpeak": 1, "freq_hz": 100000})
+    assert slew["ok"] is True
+    assert slew["result"]["full_power_bandwidth_hz"] == pytest.approx(1e6 / (2 * math.pi), rel=1e-3)
+    assert slew["result"]["required_slew_v_per_us"] == pytest.approx(0.6283, rel=1e-3)
+    assert slew["result"]["ok"] is True  # 1 V/µs covers 100 kHz @ 1 Vpeak (needs 0.628 V/µs)
+
+    trace = tools.run_tool("calc_trace_resistance", {"length_mm": 100, "width_mm": 0.5, "thickness_oz": 1, "temp_c": 25, "current_a": 1})
+    assert trace["ok"] is True, trace
+    assert trace["result"]["thickness_mm"] == pytest.approx(0.035)
+    assert trace["result"]["resistance_milliohm"] == pytest.approx(100.5, rel=0.02)
+    assert trace["result"]["voltage_drop_mv"] == pytest.approx(trace["result"]["resistance_milliohm"], rel=1e-3)
+
+    diff = tools.run_tool("calc_diff_pair_impedance", {"w_mm": 0.2, "s_mm": 0.2, "h_mm": 0.2, "er": 4.3})
+    assert diff["ok"] is True, diff
+    assert 90 <= diff["result"]["zdiff_ohm"] <= 130
+    assert diff["result"]["zdiff_ohm"] < 2 * diff["result"]["z0_single_ohm"]
+
+    via = tools.run_tool("calc_thermal_via", {"via_count": 4, "drill_mm": 0.3, "board_thickness_mm": 1.6, "plating_um": 20, "power_w": 2})
+    assert via["ok"] is True, via
+    assert via["result"]["r_total_k_per_w"] == pytest.approx(via["result"]["r_single_k_per_w"] / 4, abs=0.01)
+    assert via["result"]["r_single_k_per_w"] == pytest.approx(236.2, rel=0.01)
+    assert via["result"]["delta_t_c"] == pytest.approx(2 * via["result"]["r_total_k_per_w"], abs=0.01)
+
+    hs = tools.run_tool("calc_heatsink", {"p_w": 10, "tj_max_c": 125, "ta_c": 25, "rth_jc_k_per_w": 1, "rth_cs_k_per_w": 0.5})
+    assert hs["ok"] is True and hs["result"]["rth_sa_max_k_per_w"] == pytest.approx(8.5)
+    assert tools.run_tool("calc_heatsink", {"p_w": 30, "tj_max_c": 125, "ta_c": 25, "rth_jc_k_per_w": 3})["result"]["feasible"] is False
+
+    shunt = tools.run_tool("calc_current_shunt", {"i_max_a": 5, "v_fullscale_mv": 50, "adc_bits": 12})
+    assert shunt["ok"] is True, shunt
+    assert shunt["result"]["shunt_milliohm"] == pytest.approx(10.0)
+    assert shunt["result"]["power_w"] == pytest.approx(0.25)
+    assert shunt["result"]["current_lsb_ma"] == pytest.approx(5000 / 4096, rel=1e-3)
+
+    fuse = tools.run_tool("calc_fuse_select", {"steady_current_a": 2, "inrush_a": 10, "inrush_ms": 5})
+    assert fuse["ok"] is True and fuse["result"]["recommended_standard_a"] == 2.5
+    assert fuse["result"]["inrush_i2t_a2s"] == pytest.approx(0.5)
+
+    panel = tools.run_tool("pcb_panelize", {"board_w_mm": 50, "board_h_mm": 40, "panel_w_mm": 200, "panel_h_mm": 150, "spacing_mm": 2, "rail_mm": 5})
+    assert panel["ok"] is True, panel
+    assert panel["result"]["best"]["count"] == 9
+    assert panel["result"]["best"]["utilization_pct"] == pytest.approx(60.0)
+
+    csv_a = "Designator,Comment,Footprint,Quantity\nR1,10k,0603,1\nR2,10k,0603,1\nC1,100nF,0603,1\n"
+    csv_b = "Designator,Comment,Footprint,Quantity\nR1,10k,0603,1\nR2,4k7,0603,1\nC1,100nF,0603,1\nU1,STM32F103,LQFP-48,1\n"
+    grouped = tools.run_tool("bom_group", {"csv_text": csv_a})
+    assert grouped["ok"] is True, grouped
+    assert grouped["result"]["line_count"] == 2
+    r_line = next(l for l in grouped["result"]["lines"] if l["comment"] == "10k")
+    assert set(r_line["designators"]) == {"R1", "R2"} and r_line["quantity"] == 2
+    cmp_res = tools.run_tool("bom_compare", {"csv_a": csv_a, "csv_b": csv_b})
+    assert cmp_res["ok"] is True, cmp_res
+    assert [r["designator"] for r in cmp_res["result"]["added"]] == ["U1"]
+    assert cmp_res["result"]["removed"] == []
+    assert len(cmp_res["result"]["changed"]) == 1 and cmp_res["result"]["changed"][0]["key"] == "R2"
+    assert cmp_res["result"]["identical"] is False
+    same = tools.run_tool("bom_compare", {"csv_a": csv_a, "csv_b": csv_a})
+    assert same["result"]["identical"] is True
+
+
 def test_reasoning_offline_calculator_and_cache(tmp_path, monkeypatch):
     monkeypatch.setenv("WB_DATA_DIR", str(tmp_path))
     reasoning.clear_cache()
@@ -495,7 +614,10 @@ def test_api_overview_and_mcp(client: TestClient):
 
 
 def test_board_creation_requires_api_key(tmp_path, monkeypatch):
-    monkeypatch.setenv("WB_DATA_DIR", str(tmp_path))
+    # Use a sub-directory without any stored config: the autouse fixture wrote its key to tmp_path.
+    empty_dir = tmp_path / "no_key"
+    empty_dir.mkdir()
+    monkeypatch.setenv("WB_DATA_DIR", str(empty_dir))
     app = FastAPI()
     app.include_router(wb_api.router)
     c = TestClient(app)
@@ -508,15 +630,40 @@ def test_board_creation_requires_api_key(tmp_path, monkeypatch):
     assert tool_res.status_code == 403
     assert tool_res.json()["detail"]["code"] == "api_key_required"
 
-    # Pure local calculator stays available without any key.
+    # Strict gate: without any key even pure-local calculators, simulation and reasoning are refused.
     calc_res = c.post("/api/wb/tools/calc_ohm/run", json={"args": {"voltage": 5, "current": 0.02}})
-    assert calc_res.status_code == 200 and calc_res.json()["ok"] is True
+    assert calc_res.status_code == 403
+    assert calc_res.json()["detail"]["code"] == "api_key_required"
+    sim_res = c.post("/api/wb/sim/run", json={"netlist": "V1 in 0 5\nR1 in 0 1k\n.op", "analysis": "auto"})
+    assert sim_res.status_code == 403 and sim_res.json()["detail"]["code"] == "api_key_required"
+    reason_res = c.post("/api/wb/reason", json={"query": "LED 限流电阻 5V 2V 20mA", "use_web": False, "use_llm": False})
+    assert reason_res.status_code == 403 and reason_res.json()["detail"]["code"] == "api_key_required"
+    compare_res = c.post("/api/wb/catalog/compare", json={"codes": ["C8734"]})
+    assert compare_res.status_code == 403
+    assert c.post("/api/wb/web/search", json={"query": "stm32"}).status_code == 403
+    assert c.post("/api/wb/cli/run", json={"args": "modes"}).status_code == 403
 
-    # After configuring a key in the temp data dir, board flow creation is allowed.
+    # Metadata endpoints stay open so the UI can show the locked state and save a key.
+    health = c.get("/api/wb/health").json()
+    assert health["board_creation"]["requires_api_key"] is True
+    assert health["board_creation"]["api_key_configured"] is False
+    assert health["api_gate"]["configured"] is False
+    assert c.get("/api/wb/tools").status_code == 200
+    assert c.get("/api/wb/overview").status_code == 200
+    assert c.get("/api/wb/providers").status_code == 200
+    # run_tool itself enforces the gate for direct / MCP / agent callers
+    direct = tools.run_tool("calc_ohm", {"voltage": 5, "current": 0.02})
+    assert direct["ok"] is False and direct["code"] == "api_key_required"
+
+    # After configuring a key in the temp data dir, everything is unlocked.
     from app.workbench import agent_config
     agent_config.update_config({"shared": {"api_key": "sk-test-gate-key"}})
     flow_ok = c.post("/api/wb/flows", json={"prompt": "40x30mm 双层板 STM32F103", "strategy": "fast"})
     assert flow_ok.status_code == 200 and flow_ok.json()["id"].startswith("flow_")
+    calc_ok = c.post("/api/wb/tools/calc_ohm/run", json={"args": {"voltage": 5, "current": 0.02}})
+    assert calc_ok.status_code == 200 and calc_ok.json()["ok"] is True
+    sim_ok = c.post("/api/wb/sim/run", json={"netlist": "V1 in 0 5\nR1 in 0 1k\n.op", "analysis": "auto"})
+    assert sim_ok.status_code == 200 and sim_ok.json()["ok"] is True
 
 
 # ---------------------------------------------------------------------------

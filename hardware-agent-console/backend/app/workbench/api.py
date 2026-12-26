@@ -120,6 +120,14 @@ def _pub(obj: Any) -> Any:
     return store.public(obj)
 
 
+def _require_gate() -> dict[str, Any]:
+    """Strict API-key gate: every generation/tool/simulation endpoint is refused with 403 without a key."""
+    try:
+        return agent_config.require_agent_api_key()
+    except agent_config.AgentAPIKeyRequired as exc:
+        raise HTTPException(status_code=403, detail=exc.detail) from exc
+
+
 # ---------------------------------------------------------------------------
 # System
 # ---------------------------------------------------------------------------
@@ -131,6 +139,7 @@ def wb_health() -> dict[str, Any]:
     st = store_.stats()
     prov = providers.active_status()
     legacy = legacy_cli.status()
+    gate = agent_config.global_api_key_status()
     return _pub({
         "ok": True,
         "name": "HardwareEngineer Workbench",
@@ -139,12 +148,16 @@ def wb_health() -> dict[str, Any]:
         "providers": {"configured": prov["configured"], "total": prov["total"], "default": prov["default"], "has_key": prov["has_key"]},
         "tools": len(tools_mod.TOOLS),
         "legacy_cli": {"available": legacy["available"], "commands": legacy["commands"]},
+        "board_creation": {"requires_api_key": True, "api_key_configured": bool(gate.get("configured")),
+                           "message": "未配置 API Key 时所有生成 / 工具 / 仿真 / 导出都会被强制拒绝（403 api_key_required）"},
+        "api_gate": gate,
     })
 
 
 @router.get("/overview")
 def wb_overview() -> dict[str, Any]:
-    return _pub(tools_mod.run_tool("system_overview", {})["result"])
+    # Metadata endpoint stays open: call the handler directly (bypasses the tool-execution gate).
+    return _pub(tools_mod.TOOLS["system_overview"]["handler"]({}))
 
 
 # ---------------------------------------------------------------------------
@@ -172,6 +185,7 @@ def wb_catalog_download_status(url: str = Query("")) -> dict[str, Any]:
 
 @router.post("/catalog/download/start")
 def wb_catalog_download_start(body: CatalogDownloadBody) -> dict[str, Any]:
+    _require_gate()
     from . import catalog_download
     try:
         job = catalog_download.start_download(
@@ -228,6 +242,7 @@ def wb_catalog_memory() -> dict[str, Any]:
 
 @router.post("/catalog/compare")
 def wb_catalog_compare(body: CompareBody) -> dict[str, Any]:
+    _require_gate()
     return tools_mod.run_tool("catalog_compare", {"codes": body.codes[:8]})["result"]
 
 
@@ -243,6 +258,7 @@ def wb_jlc_part(code: str) -> dict[str, Any]:
 
 @router.post("/jlc/quote")
 def wb_jlc_quote(body: QuoteBody) -> dict[str, Any]:
+    _require_gate()
     return jlc_live.live_quote(body.codes, body.quantities)
 
 
@@ -317,6 +333,7 @@ def wb_provider_test(pid: str, body: TestBody) -> dict[str, Any]:
 
 @router.post("/reason")
 def wb_reason(body: ReasonBody) -> dict[str, Any]:
+    _require_gate()
     try:
         return _pub(reasoning.reason(body.query, use_web=body.use_web, use_llm=body.use_llm, provider=body.provider,
                                      model=body.model, depth=body.depth))
@@ -332,6 +349,7 @@ def wb_reason_clear() -> dict[str, Any]:
 
 @router.post("/web/search")
 def wb_web_search(body: WebBody) -> dict[str, Any]:
+    _require_gate()
     return web_search.search(body.query, limit=max(1, min(body.limit, 20)))
 
 
@@ -342,18 +360,15 @@ def wb_web_search(body: WebBody) -> dict[str, Any]:
 
 @router.get("/tools")
 def wb_tools(group: str | None = Query(None)) -> dict[str, Any]:
-    return {"tools": tools_mod.list_tools(group), "groups": tools_mod.groups_summary(), "count": len(tools_mod.TOOLS)}
+    return {"tools": tools_mod.list_tools(group), "groups": tools_mod.groups_summary(), "count": len(tools_mod.TOOLS),
+            "requires_api_key": True}
 
 
 @router.post("/tools/{name}/run")
 def wb_tool_run(name: str, body: ToolRunBody) -> dict[str, Any]:
     if name not in tools_mod.TOOLS:
         raise HTTPException(status_code=404, detail=f"unknown tool: {name}")
-    if tools_mod.is_board_creation_tool(name):
-        try:
-            agent_config.require_agent_api_key()
-        except agent_config.AgentAPIKeyRequired as exc:
-            raise HTTPException(status_code=403, detail=exc.detail) from exc
+    _require_gate()
     res = tools_mod.run_tool(name, body.args)
     return _pub(res)
 
@@ -526,6 +541,7 @@ def wb_cli_status() -> dict[str, Any]:
 
 @router.post("/cli/run")
 def wb_cli_run(body: CliBody) -> dict[str, Any]:
+    _require_gate()
     return legacy_cli.run(body.args, timeout=float(body.timeout_s or 30.0))
 
 
@@ -560,12 +576,14 @@ def wb_sim_help() -> dict[str, Any]:
 
 @router.post("/sim/run")
 def wb_sim_run(body: SimBody) -> dict[str, Any]:
+    _require_gate()
     result = sim_mod.simulate(body.netlist, body.analysis, body.options)
     return store.public(result)
 
 
 @router.post("/sim/monte-carlo")
 def wb_sim_monte_carlo(body: SimMonteCarloBody) -> dict[str, Any]:
+    _require_gate()
     result = sim_mod.monte_carlo(
         body.netlist, analysis=body.analysis, runs=body.runs, tolerance=body.tolerance,
         seed=body.seed, watch=body.watch, distribution=body.distribution, options=body.options,
@@ -575,6 +593,7 @@ def wb_sim_monte_carlo(body: SimMonteCarloBody) -> dict[str, Any]:
 
 @router.post("/sim/fourier")
 def wb_sim_fourier(body: SimFourierBody) -> dict[str, Any]:
+    _require_gate()
     run = sim_mod.simulate(body.netlist, "tran", body.options)
     if not run.get("ok"):
         return store.public(run)
@@ -585,4 +604,5 @@ def wb_sim_fourier(body: SimFourierBody) -> dict[str, Any]:
 
 @router.post("/sim/svg")
 def wb_sim_svg(body: SimSvgBody) -> dict[str, Any]:
+    _require_gate()
     return store.public(sim_mod.schematic_svg(body.netlist, width=body.width))

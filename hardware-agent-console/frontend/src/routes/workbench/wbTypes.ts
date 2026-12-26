@@ -4,6 +4,8 @@ export interface ScreenProps {
   params: ScreenParams;
   navigate: (screen: ScreenId, params?: ScreenParams) => void;
   notify: (text: string, kind?: "info" | "ok" | "err") => void;
+  /** True when no API key is configured: the backend rejects every generation/tool call with 403. */
+  gateLocked?: boolean;
 }
 
 export type ScreenId =

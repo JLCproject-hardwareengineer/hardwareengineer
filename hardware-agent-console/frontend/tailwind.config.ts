@@ -5,21 +5,21 @@ export default {
   theme: {
     extend: {
       colors: {
-        paper: "#EFECE4",
-        panel: "#FBFAF7",
-        surface: "#FFFFFF",
+        paper: "rgb(var(--paper-rgb, 239 236 228) / <alpha-value>)",
+        panel: "rgb(var(--panel-rgb, 251 250 247) / <alpha-value>)",
+        surface: "rgb(var(--surface-rgb, 255 255 255) / <alpha-value>)",
         ink: {
-          DEFAULT: "#18211E",
-          soft: "#3E4A45",
+          DEFAULT: "rgb(var(--ink-rgb, 24 33 30) / <alpha-value>)",
+          soft: "rgb(var(--ink-soft-rgb, 62 74 69) / <alpha-value>)",
         },
-        muted: "#6C7772",
-        line: "#D9D4C8",
+        muted: "rgb(var(--muted-rgb, 108 119 114) / <alpha-value>)",
+        line: "rgb(var(--line-rgb, 217 212 200) / <alpha-value>)",
         accent: {
-          DEFAULT: "#0E6B50",
-          dark: "#0A523E",
-          soft: "#E1F0E9",
+          DEFAULT: "rgb(var(--accent-rgb, 14 107 80) / <alpha-value>)",
+          dark: "rgb(var(--accent-dark-rgb, 10 82 62) / <alpha-value>)",
+          soft: "rgb(var(--accent-soft-rgb, 225 240 233) / <alpha-value>)",
         },
-        signal: "#C9F25C",
+        signal: "rgb(var(--signal-rgb, 201 242 92) / <alpha-value>)",
       },
       fontFamily: {
         sans: [

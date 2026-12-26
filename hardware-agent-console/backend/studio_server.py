@@ -41,7 +41,7 @@ from app.workbench import agent_config
 
 APP_VERSION = "1.0.0"
 STEPS = ("parse", "design", "route", "drc", "scene")
-STRATEGIES = ("fast", "balanced", "quality", "dense")
+STRATEGIES = ("fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid")
 CLI_ACTIONS = ("login", "create_project", "upload", "bom", "quote", "all")
 STUDIO_PRESETS: list[dict[str, str]] = [
     {"label": "STM32 四层黑金开发板", "prompt": "做一个 85x60mm 四层黑色沉金 STM32F103 开发板，带 AHT20 温湿度传感器、4 颗 LED、蜂鸣器、USB-C 接口、SWD 调试口和 2 组 GPIO 排针"},
@@ -49,6 +49,12 @@ STUDIO_PRESETS: list[dict[str, str]] = [
     {"label": "温湿度采集板", "prompt": "60x45mm 两层蓝色板，STM32F103 + AHT20 传感器 + BH1750 光照传感器，2 颗 LED，带 SWD，快速布线"},
     {"label": "WS2812 灯效控制板", "prompt": "WS2812 灯效控制板，4 层紫色板，70x50mm，STM32F103，6 颗 RGB 灯珠，蜂鸣器，按键，双排针，沉金"},
     {"label": "带存储的扩展板", "prompt": "带 Flash 和 EEPROM 存储的 STM32 扩展板，80x55mm，2 层红色板，4 颗 LED，2 个按键，2 组排针，USB-C，质量优先布线"},
+    {"label": "全功能 STM32 综合板", "prompt": "做一个全功能复杂 STM32F103 开发板，110x75mm，四层黑色沉金，USB 转串口 CH340C，AHT20 和 BH1750 双传感器，OLED 显示接口，SPI Flash，EEPROM，4 个按键，6 颗 WS2812，蜂鸣器，3 组 GPIO 排针，UART 排针，极致布线"},
+    {"label": "ESP32-C3 物联网网关", "prompt": "全功能 ESP32-C3 物联网网关，120x75mm，Wi-Fi 蓝牙，USB 转串口 CH340C，AHT20 和 BH1750 双传感器，OLED 显示接口，Flash，EEPROM，WS2812 彩灯，蜂鸣器，4 个按键，2 组排针，复杂布线"},
+    {"label": "六层全功能工业控制板", "prompt": "全功能复杂 STM32F103 开发板，120x80mm，六层板，USB 转串口 CH340C，AHT20 和 BH1750 双传感器，OLED 显示接口，SPI Flash，EEPROM，6 颗 LED，4 个按键，WS2812，蜂鸣器，4 组 GPIO 排针，UART 排针，曼哈顿布线"},
+    {"label": "八层全功能旗舰网关", "prompt": "全功能 ESP32-C3 八层旗舰开发板，140x90mm，八层板，Wi-Fi 蓝牙，USB 转串口 CP2102，AHT20 和 BH1750 双传感器，OLED 显示接口，Flash，EEPROM，6 颗 LED，4 个按键，8 颗 WS2812，蜂鸣器，4 组排针，UART 排针，进化布线"},
+    {"label": "RP2040 全接口开发板", "prompt": "RP2040 开发板 100x70mm 四层黑色沉金，原生 USB，CAN 总线、RS485、OLED、TF卡、INA219 电流检测、8个测试点，质量优先布线"},
+    {"label": "工业以太网 CAN 六层控制板", "prompt": "全功能复杂 STM32F103 工业控制板 130x90mm，六层板，CAN总线、RS485、以太网 W5500、TP4056 锂电充电、DRV8833 电机驱动、INA219、GPS、DC输入、12个测试点"},
 ]
 
 # ---------------------------------------------------------------------------
@@ -108,7 +114,7 @@ def _new_id() -> str:
 
 
 def _require_board_creation_key() -> dict[str, Any]:
-    """Board creation / routing requires a configured model API key (HTTP 403 code=api_key_required)."""
+    """Strict API-key gate: without a configured model API key every generation/export/routing call is refused (HTTP 403 code=api_key_required)."""
     try:
         return agent_config.require_agent_api_key()
     except agent_config.AgentAPIKeyRequired as exc:
@@ -153,6 +159,7 @@ def _require_project(pid: str) -> dict[str, Any]:
 
 def _summary_of(spec: dict[str, Any], design: dict[str, Any], routing: dict[str, Any] | None, drc_res: dict[str, Any] | None, timings: dict[str, Any]) -> dict[str, Any]:
     rs = (routing or {}).get("summary") or {}
+    placement = design.get("placement") or {}
     total = int(rs.get("total_connections") or 0)
     routed = int(rs.get("routed_connections") or 0)
     geo = 0
@@ -186,6 +193,15 @@ def _summary_of(spec: dict[str, Any], design: dict[str, Any], routing: dict[str,
         "wire_length_mm": float(rs.get("wire_length_mm") or 0),
         "traces": len((routing or {}).get("traces") or []),
         "strategy": rs.get("strategy") or spec.get("route_strategy") or "balanced",
+        "algorithm": rs.get("algorithm") or "",
+        "optimizer": rs.get("optimizer") or "none",
+        "bends": int(rs.get("bends") or 0),
+        "order_search_steps": int(rs.get("order_search_steps") or 0),
+        "blocker_ripups": int(rs.get("blocker_ripups") or 0),
+        "negotiation_rounds": int(rs.get("negotiation_rounds") or 0),
+        "layer_lengths": rs.get("layer_lengths") or {},
+        "inner_length_mm": float(rs.get("inner_length_mm") or 0),
+        "stackup": rs.get("stackup") or design.get("stackup") or {},
         "chamfer": bool(rs.get("chamfer")),
         "route_elapsed_ms": int(rs.get("elapsed_ms") or timings.get("route_ms") or 0),
         "drc_clean": bool(drc_res and drc_res.get("clean")),
@@ -194,6 +210,15 @@ def _summary_of(spec: dict[str, Any], design: dict[str, Any], routing: dict[str,
         "parse_source": spec.get("parse_source") or "local_rules",
         "parse_model": spec.get("parse_model"),
         "timings": timings,
+        "hpwl_before_mm": float(placement.get("hpwl_before_mm") or 0.0),
+        "hpwl_after_mm": float(placement.get("hpwl_after_mm") or 0.0),
+        "placement_optimized": bool(placement.get("placement_optimized")),
+        "pin_conflicts_count": len(design.get("pin_conflicts") or []),
+        "post_opt_runs": int(rs.get("post_opt_runs") or 0),
+        "post_opt_accepted": int(rs.get("post_opt_accepted") or 0),
+        "via_cost": float(rs.get("via_cost") or 0.0),
+        "diff_pairs": rs.get("diff_pairs") or [],
+        "diff_pair_skew_max_mm": float(rs.get("diff_pair_skew_max_mm") or 0.0),
     }
 
 
@@ -240,8 +265,8 @@ def _run_full_pipeline(prompt: str, spec: dict[str, Any], parse_ms: int) -> dict
     timings["route_ms"] = _ms(t)
     rs = routing["summary"]
     log.append({
-        "step": "route", "label": "自动布线（双层 A* 迷宫 + 多轮重启择优）", "status": "done", "ms": timings["route_ms"],
-        "detail": f"布通 {rs['routed_connections']}/{rs['total_connections']} 连接 · {rs['via_count']} 过孔 · 线长 {rs['wire_length_mm']} mm · 策略 {rs['strategy']} · {rs['passes']} 轮" + (" · 倒角已启用" if rs.get("chamfer") else ""),
+        "step": "route", "label": "自动布线（加权/转向 A* + 阻挡感知拆线重布 + 退火排序）", "status": "done", "ms": timings["route_ms"],
+        "detail": f"{rs.get('layers', spec.get('layers', 2))} 层 · 布通 {rs['routed_connections']}/{rs['total_connections']} 连接 · {rs['via_count']} 过孔 · 线长 {rs['wire_length_mm']} mm（内层 {rs.get('inner_length_mm', 0)} mm）· 拐角 {rs.get('bends', 0)} · 策略 {rs['strategy']}（{rs.get('algorithm', '')}）· {rs['passes']} 轮" + (" · 倒角已启用" if rs.get("chamfer") else ""),
     })
 
     t = time.perf_counter()
@@ -281,8 +306,8 @@ def _run_reroute(proj: dict[str, Any], only_orders: list[int] | None = None) -> 
     timings["route_ms"] = _ms(t)
     rs = routing["summary"]
     log.append({
-        "step": "route", "label": "自动布线（双层 A* 迷宫 + 多轮重启择优）", "status": "done", "ms": timings["route_ms"],
-        "detail": f"布通 {rs['routed_connections']}/{rs['total_connections']} 连接 · {rs['via_count']} 过孔 · 线长 {rs['wire_length_mm']} mm · 策略 {rs['strategy']} · {rs['passes']} 轮" + (" · 倒角已启用" if rs.get("chamfer") else ""),
+        "step": "route", "label": "自动布线（加权/转向 A* + 阻挡感知拆线重布 + 退火排序）", "status": "done", "ms": timings["route_ms"],
+        "detail": f"{rs.get('layers', spec.get('layers', 2))} 层 · 布通 {rs['routed_connections']}/{rs['total_connections']} 连接 · {rs['via_count']} 过孔 · 线长 {rs['wire_length_mm']} mm（内层 {rs.get('inner_length_mm', 0)} mm）· 拐角 {rs.get('bends', 0)} · 策略 {rs['strategy']}（{rs.get('algorithm', '')}）· {rs['passes']} 轮" + (" · 倒角已启用" if rs.get("chamfer") else ""),
     })
     t = time.perf_counter()
     drc_res = drc.run_drc(design, routing, spec)
@@ -311,7 +336,8 @@ def _run_reroute(proj: dict[str, Any], only_orders: list[int] | None = None) -> 
 
 
 def _apply_overrides(spec: dict[str, Any], *, strategy: str | None = None, chamfer: bool | None = None, layers: int | None = None,
-                     signal_width_mm: float | None = None, power_width_mm: float | None = None, min_clearance_mm: float | None = None) -> list[str]:
+                     signal_width_mm: float | None = None, power_width_mm: float | None = None, min_clearance_mm: float | None = None,
+                     via_cost: float | None = None, post_optimize: bool | None = None) -> list[str]:
     applied: list[str] = []
     if strategy in STRATEGIES and strategy != spec.get("route_strategy"):
         spec["route_strategy"] = strategy
@@ -319,11 +345,19 @@ def _apply_overrides(spec: dict[str, Any], *, strategy: str | None = None, chamf
     if chamfer is not None and bool(chamfer) != bool(spec.get("chamfer", True)):
         spec["chamfer"] = bool(chamfer)
         applied.append(f"倒角={'开' if chamfer else '关'}")
-    if layers in (2, 4) and layers != spec.get("layers"):
+    if layers in (2, 4, 6, 8) and layers != spec.get("layers"):
         spec["layers"] = layers
         applied.append(f"层数={layers}")
+    if via_cost is not None:
+        vc = round(max(1.0, min(100.0, float(via_cost))), 2)
+        if abs(vc - float(spec.get("via_cost") or 0.0)) > 1e-9 or spec.get("via_cost") is None:
+            spec["via_cost"] = vc
+            applied.append(f"过孔代价={vc:g}")
+    if post_optimize is not None and bool(post_optimize) != bool(spec.get("post_optimize", True)):
+        spec["post_optimize"] = bool(post_optimize)
+        applied.append(f"后处理布线优化={'开' if post_optimize else '关'}")
     if signal_width_mm is not None:
-        w = round(max(0.15, min(0.5, float(signal_width_mm))), 3)
+        w = round(max(0.1, min(0.5, float(signal_width_mm))), 3)
         if abs(w - float(spec.get("signal_width_mm") or 0.2)) > 1e-9:
             spec["signal_width_mm"] = w
             spec["min_trace_mm"] = min(float(spec.get("min_trace_mm") or w), w)
@@ -370,21 +404,27 @@ class ParseBody(BaseModel):
 class ProjectCreate(BaseModel):
     prompt: str = Field(min_length=2, max_length=2000)
     use_ai: bool = False
-    strategy: Literal["fast", "balanced", "quality", "dense"] | None = None
+    strategy: Literal["fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid"] | None = None
     chamfer: bool | None = None
     layers: int | None = None
     signal_width_mm: float | None = None
     power_width_mm: float | None = None
     min_clearance_mm: float | None = None
+    pin_map: dict[str, str] | None = None
+    placement_optimize: bool | None = None
+    via_cost: float | None = None
+    post_optimize: bool | None = None
 
 
 class RerouteBody(BaseModel):
-    strategy: Literal["fast", "balanced", "quality", "dense"] | None = None
+    strategy: Literal["fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid"] | None = None
     chamfer: bool | None = None
     layers: int | None = None
     signal_width_mm: float | None = None
     power_width_mm: float | None = None
     min_clearance_mm: float | None = None
+    via_cost: float | None = None
+    post_optimize: bool | None = None
     only_orders: list[int] | None = None
 
 
@@ -437,18 +477,29 @@ class LibraryPinsBody(BaseModel):
 
 
 class PinEditItem(BaseModel):
-    op: Literal["set", "swap", "disconnect", "connect"] = "set"
+    op: Literal["set", "swap", "disconnect", "connect", "update_pad", "add_pad", "remove_pad", "reset_footprint", "move_comp"] = "set"
     ref: str = Field(min_length=1, max_length=24)
     pad: str | None = None
     net: str | None = None
     a: str | None = None
     b: str | None = None
+    new_num: str | None = None
+    label: str | None = None
+    x: float | None = None
+    y: float | None = None
+    w: float | None = None
+    h: float | None = None
+    shape: str | None = None
+    layer: str | None = None
+    drill: float | None = None
+    plated: bool | None = None
+    rotation: float | None = None
 
 
 class PinEditBody(BaseModel):
-    edits: list[PinEditItem] = Field(default_factory=list, max_length=400)
+    edits: list[PinEditItem] = Field(default_factory=list, max_length=800)
     reroute: bool = True
-    strategy: Literal["fast", "balanced", "quality", "dense"] | None = None
+    strategy: Literal["fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid"] | None = None
     chamfer: bool | None = None
 
 
@@ -475,17 +526,33 @@ def studio_health() -> dict[str, Any]:
         "version": APP_VERSION,
         "steps": list(STEPS),
         "strategies": [
-            {"id": "fast", "label": "快速", "hint": "单轮布线，约 1–3 秒"},
-            {"id": "balanced", "label": "均衡", "hint": "多轮重排择优，推荐"},
-            {"id": "quality", "label": "质量优先", "hint": "更多重排轮次，约 8–15 秒"},
-            {"id": "dense", "label": "高密过孔", "hint": "交替过孔代价，适合细间距器件"},
+            {"id": "fast", "label": "快速", "hint": "加权 A* 单轮布线，约 1–3 秒"},
+            {"id": "balanced", "label": "均衡", "hint": "A* + 多起点重启 + 拆线重布，推荐"},
+            {"id": "quality", "label": "质量优先", "hint": "阻挡感知拆线重布 + 退火排序，约 8–20 秒"},
+            {"id": "dense", "label": "高密过孔", "hint": "3 态转向 A* + 低过孔代价，适合细间距器件"},
+            {"id": "lowvia", "label": "少过孔", "hint": "转向/层偏好 A*，优先最少过孔，约 8–30 秒"},
+            {"id": "length", "label": "最短线长", "hint": "线长优先退火排序，约 8–20 秒"},
+            {"id": "extreme", "label": "极致", "hint": "3 态转向 A* + 阻挡感知重布 + 模拟退火排序，约 15–60 秒"},
+            {"id": "power", "label": "电源优先", "hint": "电源网络先行 + 3 态转向 A* + 退火排序"},
+            {"id": "manhattan", "label": "曼哈顿布线", "hint": "偶数层横走 / 奇数层竖走 + 3 态转向 A*"},
+            {"id": "lowbend", "label": "最少拐角", "hint": "高转向罚分 3 态 A* + 退火排序"},
+            {"id": "negotiated", "label": "协商拥塞", "hint": "历史拥塞惩罚协商 + 3 态转向 A* + 退火排序"},
+            {"id": "evolution", "label": "遗传进化", "hint": "交叉/变异/精英保留的进化排序 + 3 态转向 A*"},
+            {"id": "tabu", "label": "禁忌搜索", "hint": "禁忌表/特赦的禁忌搜索排序 + 3 态转向 A*"},
+            {"id": "aco", "label": "蚁群算法", "hint": "蚁群信息素排序（ACO）+ 3 态转向 A*"},
+            {"id": "rl", "label": "强化学习", "hint": "Q-Learning 强化学习排序 + 3 态转向 A*"},
+            {"id": "ils", "label": "迭代局部搜索", "hint": "迭代局部搜索 ILS（局部改进+随机扰动）+ 3 态转向 A*"},
+            {"id": "swarm", "label": "粒子群", "hint": "粒子群优化 PSO 权重排序 + 3 态转向 A*"},
+            {"id": "beam", "label": "束搜索", "hint": "束搜索（Beam Search）排序 + 3 态转向 A*"},
+            {"id": "hybrid", "label": "混合优化", "hint": "协商拥塞 + 遗传进化排序组合 + 3 态转向 A*"},
         ],
         "presets": STUDIO_PRESETS,
         "board_creation": {
             "requires_api_key": True,
             "api_key_configured": bool(agent_config.global_api_key_status().get("configured")),
-            "message": "创建电路板前必须先配置模型 API Key（可在「AI 实验室 → API Keys」或「Workbench → 服务商」中配置）。",
+            "message": "配置模型 API Key 后才能使用解析 / 建板 / 布线 / DRC / 引脚编辑 / 导出 / 打包 / 视频 / 库同步；未配置时全部返回 403 api_key_required。",
         },
+        "api_gate": agent_config.global_api_key_status(),
         "video_styles": [
             {"id": "assembly", "label": "装配演示", "hint": "基板→焊盘→走线→元件逐步呈现"},
             {"id": "orbit", "label": "3D 环绕", "hint": "伪 3D 倾斜板缓慢旋转"},
@@ -508,6 +575,7 @@ def studio_health() -> dict[str, Any]:
 
 @app.post("/api/studio/parse")
 async def studio_parse(body: ParseBody) -> dict[str, Any]:
+    _require_board_creation_key()
     t0 = time.perf_counter()
     prompt = body.prompt.strip()
     try:
@@ -554,7 +622,17 @@ async def studio_create_project(body: ProjectCreate) -> dict[str, Any]:
     overrides = _apply_overrides(
         spec, strategy=body.strategy, chamfer=body.chamfer, layers=body.layers,
         signal_width_mm=body.signal_width_mm, power_width_mm=body.power_width_mm, min_clearance_mm=body.min_clearance_mm,
+        via_cost=body.via_cost, post_optimize=body.post_optimize,
     )
+    if body.pin_map:
+        merged_pm = dict(spec.get("pin_map") or {})
+        for k, v in body.pin_map.items():
+            if str(k).strip() and str(v).strip():
+                merged_pm[str(k).strip()] = str(v).strip()
+        spec["pin_map"] = merged_pm
+        overrides.append(f"指定引脚映射 {len(body.pin_map)} 项")
+    if body.placement_optimize is not None:
+        spec["placement_optimize"] = bool(body.placement_optimize)
     if overrides:
         spec["notes"] = list(spec.get("notes") or []) + ["手动覆盖：" + " · ".join(overrides)]
 
@@ -591,6 +669,7 @@ def studio_get_project(pid: str) -> dict[str, Any]:
 
 @app.delete("/api/studio/projects/{pid}")
 def studio_delete_project(pid: str) -> dict[str, Any]:
+    _require_board_creation_key()
     path = _run_path(pid)
     if not path.is_file():
         raise HTTPException(status_code=404, detail=f"项目不存在：{pid}")
@@ -605,6 +684,7 @@ async def studio_reroute(pid: str, body: RerouteBody) -> dict[str, Any]:
     applied = _apply_overrides(
         proj["spec"], strategy=body.strategy, chamfer=body.chamfer, layers=body.layers,
         signal_width_mm=body.signal_width_mm, power_width_mm=body.power_width_mm, min_clearance_mm=body.min_clearance_mm,
+        via_cost=body.via_cost, post_optimize=body.post_optimize,
     )
     if applied:
         proj["spec"]["notes"] = list(proj["spec"].get("notes") or []) + ["重新布线覆盖：" + " · ".join(applied)]
@@ -633,7 +713,7 @@ def studio_project_pins(pid: str) -> dict[str, Any]:
 async def studio_project_edit_pins(pid: str, body: PinEditBody) -> dict[str, Any]:
     _require_board_creation_key()
     proj = _load_project(pid)
-    edits = [e.model_dump() for e in body.edits]
+    edits = [e.model_dump(exclude_none=True) for e in body.edits]
     result = pin_edit.apply_pin_edits(proj["design"], proj["spec"], edits)
     if not result["changed"]:
         out = dict(proj)
@@ -646,21 +726,34 @@ async def studio_project_edit_pins(pid: str, body: PinEditBody) -> dict[str, Any
     if body.reroute:
         log = list(proj.get("log") or [])
         log.append({
-            "step": "pin_edit", "label": "编辑引脚 / 交换网络 → 重建网表",
+            "step": "pin_edit", "label": "编辑引脚 / 封装 → 重建网表与几何",
             "status": "done", "ms": 0,
             "detail": f"应用 {len(result['applied'])} 处引脚修改：{detail} · 剩余 {result['nets']} 个网络",
         })
         proj["log"] = log
         await asyncio.to_thread(_run_reroute, proj, None)
     else:
+        t0 = time.perf_counter()
+        spec = proj["spec"]
+        design = proj["design"]
+        old_routing = proj.get("routing")
+        drc_res = await asyncio.to_thread(drc.run_drc, design, old_routing, spec)
+        scene = await asyncio.to_thread(model3d.build_scene, design, old_routing or {}, spec)
+        timings = dict(proj.get("timings") or {})
+        timings["pin_edit_drc_scene_ms"] = _ms(t0)
+        stale_msg = "未重新布线：现有走线/过孔仍是旧连接（DRC 已按当前网表重新核算连通性），3D 场景已同步新焊盘位置，请重新布线更新铜皮"
+        result["warnings"] = list(result.get("warnings") or []) + [stale_msg]
         log = list(proj.get("log") or [])
         log.append({
-            "step": "pin_edit", "label": "编辑引脚 / 交换网络 → 重建网表（未重新布线）",
-            "status": "warn", "ms": 0,
-            "detail": f"应用 {len(result['applied'])} 处引脚修改：{detail} · 剩余 {result['nets']} 个网络 · 布线/DRC/3D 仍是旧结果，请重新布线",
+            "step": "pin_edit", "label": "编辑引脚 / 封装 → 重建网表 + 重新 DRC/3D（未重新布线）",
+            "status": "warn", "ms": _ms(t0),
+            "detail": f"应用 {len(result['applied'])} 处引脚修改：{detail} · 剩余 {result['nets']} 个网络 · DRC {drc_res['violation_count']} 项（含未布通）· 走线待重布",
         })
         proj["log"] = log
-        proj["summary"] = _summary_of(proj["spec"], proj["design"], proj.get("routing"), proj.get("drc"), proj.get("timings") or {})
+        proj["drc"] = drc_res
+        proj["scene"] = scene
+        proj["timings"] = timings
+        proj["summary"] = _summary_of(spec, design, old_routing, drc_res, timings)
         proj["revision"] = int(proj.get("revision") or 1) + 1
     await asyncio.to_thread(_save_project, proj)
     proj["artifacts"] = _artifacts(pid)
@@ -671,6 +764,7 @@ async def studio_project_edit_pins(pid: str, body: PinEditBody) -> dict[str, Any
 
 @app.post("/api/studio/projects/{pid}/drc")
 def studio_rerun_drc(pid: str) -> dict[str, Any]:
+    _require_board_creation_key()
     proj = _load_project(pid)
     res = drc.run_drc(proj["design"], proj.get("routing"), proj["spec"])
     proj["drc"] = res
@@ -691,6 +785,7 @@ def studio_rerun_drc(pid: str) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/video")
 async def studio_render_video(pid: str, body: VideoBody) -> dict[str, Any]:
+    _require_board_creation_key()
     proj = _require_project(pid)
     try:
         info = await asyncio.to_thread(
@@ -786,6 +881,7 @@ def _download_payload(proj: dict[str, Any], kind: str) -> tuple[bytes, str, str]
 
 @app.get("/api/studio/projects/{pid}/download/{kind}")
 def studio_download(pid: str, kind: str) -> Response:
+    _require_board_creation_key()
     proj = _require_project(pid)
     content, media, filename = _download_payload(proj, kind)
     ascii_name = filename.encode("ascii", errors="ignore").decode("ascii") or f"{pid}.{kind.split('.')[-1]}"
@@ -839,6 +935,7 @@ def studio_cli_set_config(body: CliConfigBody) -> dict[str, Any]:
 
 @app.get("/api/studio/projects/{pid}/commands")
 def studio_project_commands(pid: str) -> dict[str, Any]:
+    _require_board_creation_key()
     proj = _load_project(pid)
     status = jlc_cli.cli_status()
     pkg = jlc_cli.package_dir(pid)
@@ -862,6 +959,7 @@ def studio_project_commands(pid: str) -> dict[str, Any]:
 
 @app.post("/api/studio/projects/{pid}/package")
 def studio_make_package(pid: str) -> dict[str, Any]:
+    _require_board_creation_key()
     proj = _load_project(pid)
     spec = proj["spec"]
     design = proj["design"]
@@ -878,6 +976,7 @@ def studio_make_package(pid: str) -> dict[str, Any]:
 
 @app.get("/api/studio/projects/{pid}/package/file/{name}")
 def studio_package_file(pid: str, name: str) -> FileResponse:
+    _require_board_creation_key()
     proj = _load_project(pid)
     pkg = proj.get("package")
     if not pkg:
@@ -893,6 +992,7 @@ def studio_package_file(pid: str, name: str) -> FileResponse:
 
 @app.post("/api/studio/projects/{pid}/cli/{action}")
 def studio_run_cli(pid: str, action: str) -> dict[str, Any]:
+    _require_board_creation_key()
     if action not in CLI_ACTIONS:
         raise HTTPException(status_code=400, detail=f"未知 CLI 动作：{action}（可选 {', '.join(CLI_ACTIONS)}）")
     proj = _load_project(pid)
@@ -943,6 +1043,7 @@ def studio_library_part(code: str) -> dict[str, Any]:
 
 @app.post("/api/studio/library/sync")
 async def studio_library_sync(body: LibrarySyncBody) -> dict[str, Any]:
+    _require_board_creation_key()
     keyword = body.keyword.strip()
     try:
         res = await asyncio.to_thread(
@@ -965,6 +1066,7 @@ def studio_library_presets() -> dict[str, Any]:
 
 @app.post("/api/studio/library/sync-batch")
 def studio_library_sync_batch(body: LibraryBatchSyncBody) -> dict[str, Any]:
+    _require_board_creation_key()
     keywords, unknown = jlc_library.resolve_sync_keywords(
         body.preset_ids, body.keywords, all_presets=body.all_presets,
     )
@@ -995,6 +1097,7 @@ def studio_library_catalog_status() -> dict[str, Any]:
 
 @app.post("/api/studio/library/enumerate")
 def studio_library_enumerate(body: LibraryEnumerateBody) -> dict[str, Any]:
+    _require_board_creation_key()
     if body.scope == "catalog":
         keywords = [""]
     elif body.scope == "presets":
@@ -1045,6 +1148,7 @@ def studio_library_job(job_id: str) -> dict[str, Any]:
 
 @app.post("/api/studio/library/jobs/{job_id}/cancel")
 def studio_library_job_cancel(job_id: str) -> dict[str, Any]:
+    _require_board_creation_key()
     if not _CODE_RE.match(job_id or ""):
         raise HTTPException(status_code=400, detail="任务 ID 格式非法")
     job = jlc_library.request_cancel_job(job_id)
@@ -1055,6 +1159,7 @@ def studio_library_job_cancel(job_id: str) -> dict[str, Any]:
 
 @app.put("/api/studio/library/parts/{code}/pins")
 def studio_library_part_pins(code: str, body: LibraryPinsBody) -> dict[str, Any]:
+    _require_board_creation_key()
     if not _CODE_RE.match(code or ""):
         raise HTTPException(status_code=400, detail="料号格式非法")
     try:
@@ -1068,6 +1173,7 @@ def studio_library_part_pins(code: str, body: LibraryPinsBody) -> dict[str, Any]
 
 @app.get("/api/studio/library/export")
 def studio_library_export(fmt: str = Query("json", pattern="^(json|csv)$")) -> Response:
+    _require_board_creation_key()
     content, media = jlc_library.export_library(fmt)
     headers = {"Content-Disposition": f'attachment; filename="jlc_library_mirror.{fmt}"'}
     return Response(content=content, media_type=media, headers=headers)

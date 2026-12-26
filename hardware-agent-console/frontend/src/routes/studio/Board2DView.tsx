@@ -11,7 +11,7 @@ interface ViewBox {
   h: number;
 }
 
-type LayerFilter = "all" | "top" | "bottom";
+type LayerFilter = string;
 
 function hexLuminance(hex: string): number {
   const m = /^#?([0-9a-f]{6})$/i.exec(hex.trim());
@@ -31,7 +31,7 @@ function pointsStr(points: number[][]): string {
   return points.map((p) => `${Number(p[0]).toFixed(3)},${Number(p[1]).toFixed(3)}`).join(" ");
 }
 
-export function Board2DView({ project }: { project: StudioProject }) {
+export function Board2DView({ project, onOpenPins }: { project: StudioProject; onOpenPins?: (ref: string) => void }) {
   const design = project.design as Dict;
   const routing = project.routing as Dict;
   const board = (project.scene?.board || {}) as Dict;
@@ -47,6 +47,7 @@ export function Board2DView({ project }: { project: StudioProject }) {
             outline: "#23302b",
             traceTop: "#b4472a",
             traceBottom: "#25689f",
+            inner: ["#7c3a9e", "#0f766e", "#b45309", "#be185d", "#1d4ed8", "#4d7c0f"],
             padTop: "#b8860b",
             padBottom: "#396a94",
             padStroke: "#4a3505",
@@ -64,6 +65,7 @@ export function Board2DView({ project }: { project: StudioProject }) {
             outline: "#0c1310",
             traceTop: "#f08a55",
             traceBottom: "#5fb4ea",
+            inner: ["#c792ea", "#4fd1c5", "#f6ad55", "#f687b3", "#7aa2f7", "#a3e635"],
             padTop: "#f1c75e",
             padBottom: "#7fa8cf",
             padStroke: "#2a2110",
@@ -89,6 +91,8 @@ export function Board2DView({ project }: { project: StudioProject }) {
   const [showComponents, setShowComponents] = useState(true);
   const [showPads, setShowPads] = useState(true);
   const [showRatsnest, setShowRatsnest] = useState(true);
+  const [showPinNumbers, setShowPinNumbers] = useState(false);
+  const [showPinNames, setShowPinNames] = useState(false);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; vb: ViewBox } | null>(null);
 
@@ -115,14 +119,30 @@ export function Board2DView({ project }: { project: StudioProject }) {
     return map;
   }, [components]);
 
-  const padList = useMemo(() => {
-    const out: { key: string; ref: string; num: string; x: number; y: number; w: number; h: number; layer: string; shape: string; drill: number; net: string }[] = [];
+  const padCountByRef = useMemo(() => {
+    const m = new Map<string, number>();
     for (const comp of components) {
       if (comp.role === "hole") continue;
+      m.set(String(comp.ref), (comp.pads_world || []).length);
+    }
+    return m;
+  }, [components]);
+
+  const padList = useMemo(() => {
+    const out: { key: string; ref: string; num: string; x: number; y: number; w: number; h: number; layer: string; shape: string; drill: number; net: string; label: string }[] = [];
+    for (const comp of components) {
+      if (comp.role === "hole") continue;
+      const pinName = new Map<string, string>();
+      for (const pin of comp.pins || []) {
+        if (pin?.num && pin?.name) pinName.set(String(pin.num), String(pin.name));
+      }
+      const pinLabels = (comp.pin_labels || {}) as Dict;
       for (const pad of comp.pads_world || []) {
-        const net = pinNet.get(`${comp.ref}.${pad.num}`) || "";
+        const key = `${comp.ref}.${pad.num}`;
+        const net = pinNet.get(key) || "";
+        const label = String(pinLabels[String(pad.num)] || pinName.get(String(pad.num)) || "");
         out.push({
-          key: `${comp.ref}.${pad.num}`,
+          key,
           ref: String(comp.ref),
           num: String(pad.num),
           x: Number(pad.x),
@@ -133,6 +153,7 @@ export function Board2DView({ project }: { project: StudioProject }) {
           shape: String(pad.shape || "rect"),
           drill: Number(pad.drill) || 0,
           net,
+          label,
         });
       }
     }
@@ -167,8 +188,30 @@ export function Board2DView({ project }: { project: StudioProject }) {
     return lines;
   }, [components, nets, unrouted]);
 
+  const layerCount = Math.max(2, Number(board.layers) || 2);
+  const layerList = useMemo(() => {
+    const items: { id: string; label: string }[] = [
+      { id: "all", label: "全部层" },
+      { id: "top", label: "顶层" },
+    ];
+    for (let i = 1; i <= layerCount - 2; i++) items.push({ id: `inner${i}`, label: `内层${i}` });
+    items.push({ id: "bottom", label: "底层" });
+    return items;
+  }, [layerCount]);
+  const layerLabel = (id: string) => layerList.find((x) => x.id === id)?.label || id;
+  const layerColor = (id: string) => {
+    if (id === "top") return pal.traceTop;
+    if (id === "bottom") return pal.traceBottom;
+    const m = /^inner(\d+)$/.exec(id);
+    const idx = m ? Math.max(0, Number(m[1]) - 1) : 0;
+    return pal.inner[idx % pal.inner.length];
+  };
   const topCount = traces.filter((t) => (t.layer || "top") === "top").length;
-  const bottomCount = traces.length - topCount;
+  const bottomCount = traces.filter((t) => (t.layer || "top") === "bottom").length;
+  const innerCounts = layerList
+    .filter((l) => l.id.startsWith("inner"))
+    .map((l) => ({ id: l.id, label: l.label, count: traces.filter((t) => (t.layer || "top") === l.id).length }));
+  const drawOrder = ["bottom", ...layerList.filter((l) => l.id.startsWith("inner")).map((l) => l.id), "top"];
   const dimOthers = netSel !== "";
 
   // -- wheel zoom (native non-passive listener) ---------------------------------
@@ -247,14 +290,8 @@ export function Board2DView({ project }: { project: StudioProject }) {
     <div className="flex min-h-0 flex-1 flex-col">
       {/* toolbar */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-line/70 px-3 py-2">
-        <div className="flex items-center gap-0.5 rounded-lg border border-line bg-white/80 p-0.5">
-          {(
-            [
-              ["all", "全部层"],
-              ["top", "顶层"],
-              ["bottom", "底层"],
-            ] as [LayerFilter, string][]
-          ).map(([id, label]) => (
+        <div className="flex items-center gap-0.5 rounded-lg border border-line bg-surface/80 p-0.5">
+          {layerList.map(({ id, label }) => (
             <button
               key={id}
               type="button"
@@ -266,7 +303,7 @@ export function Board2DView({ project }: { project: StudioProject }) {
           ))}
         </div>
 
-        <label className="flex h-7 items-center gap-1.5 rounded-lg border border-line bg-white/80 px-2 text-[10.5px] text-ink-soft">
+        <label className="flex h-7 items-center gap-1.5 rounded-lg border border-line bg-surface/80 px-2 text-[10.5px] text-ink-soft">
           <span className="text-muted">网络高亮</span>
           <select
             aria-label="网络高亮"
@@ -287,6 +324,8 @@ export function Board2DView({ project }: { project: StudioProject }) {
           [
             [showComponents, setShowComponents, "元件轮廓"] as const,
             [showPads, setShowPads, "焊盘"] as const,
+            [showPinNumbers, setShowPinNumbers, "引脚号"] as const,
+            [showPinNames, setShowPinNames, "引脚名"] as const,
             [showRatsnest, setShowRatsnest, "未布通飞线"] as const,
           ]
         ).map(([val, setter, label]) => (
@@ -296,7 +335,7 @@ export function Board2DView({ project }: { project: StudioProject }) {
             onClick={() => setter(!val)}
             className={cn(
               "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[10.5px] font-medium transition",
-              val ? "border-accent/35 bg-accent-soft text-accent-dark" : "border-line bg-white/80 text-muted hover:text-ink-soft",
+              val ? "border-accent/35 bg-accent-soft text-accent-dark" : "border-line bg-surface/80 text-muted hover:text-ink-soft",
             )}
           >
             <span className={cn("h-1.5 w-1.5 rounded-full", val ? "bg-accent" : "bg-line")} />
@@ -305,13 +344,13 @@ export function Board2DView({ project }: { project: StudioProject }) {
         ))}
 
         <div className="ml-auto flex items-center gap-1">
-          <button type="button" onClick={() => zoomBy(1.25)} className="h-7 w-7 rounded-lg border border-line bg-white/80 text-[13px] leading-none text-ink-soft transition hover:border-accent/50 hover:text-accent-dark" aria-label="缩小">
+          <button type="button" onClick={() => zoomBy(1.25)} className="h-7 w-7 rounded-lg border border-line bg-surface/80 text-[13px] leading-none text-ink-soft transition hover:border-accent/50 hover:text-accent-dark" aria-label="缩小">
             −
           </button>
-          <button type="button" onClick={() => zoomBy(0.8)} className="h-7 w-7 rounded-lg border border-line bg-white/80 text-[13px] leading-none text-ink-soft transition hover:border-accent/50 hover:text-accent-dark" aria-label="放大">
+          <button type="button" onClick={() => zoomBy(0.8)} className="h-7 w-7 rounded-lg border border-line bg-surface/80 text-[13px] leading-none text-ink-soft transition hover:border-accent/50 hover:text-accent-dark" aria-label="放大">
             +
           </button>
-          <button type="button" onClick={() => setVb(fit)} className="h-7 rounded-lg border border-line bg-white/80 px-2 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+          <button type="button" onClick={() => setVb(fit)} className="h-7 rounded-lg border border-line bg-surface/80 px-2 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
             适应板框
           </button>
         </div>
@@ -334,66 +373,96 @@ export function Board2DView({ project }: { project: StudioProject }) {
           <rect x={0} y={0} width={W} height={H} fill={maskHex} stroke={pal.outline} strokeWidth={Math.max(0.1, vb.w / 700)} />
           <rect x={0.25} y={0.25} width={W - 0.5} height={H - 0.5} fill="none" stroke={pal.courtyard} strokeWidth={0.05} opacity={0.35} strokeDasharray="1.2 0.9" />
 
-          {/* bottom traces */}
-          <g data-layer="bottom">
-            {(layer === "top" ? [] : traces.filter((t) => (t.layer || "top") === "bottom")).map((tr, i) => {
-              const pts = (tr.points || []) as number[][];
-              if (pts.length < 2) return null;
-              const isSel = !!netSel && tr.net === netSel;
-              const op = dimOthers && !isSel ? 0.14 : 1;
-              const w = Number(tr.width) || 0.2;
-              return (
-                <g key={`b${i}`} opacity={op} onClick={() => toggleNet(String(tr.net || ""))} className="cursor-pointer">
-                  <title>{`${tr.net} · 底层 · 线宽 ${w} mm · 长 ${Number(tr.length_mm || 0).toFixed(2)} mm`}</title>
-                  {isSel && <polyline points={pointsStr(pts)} fill="none" stroke={pal.glow} strokeWidth={w + 0.28} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />}
-                  <polyline points={pointsStr(pts)} fill="none" stroke={pal.traceBottom} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />
-                </g>
-              );
-            })}
-          </g>
-
-          {/* top traces */}
-          <g data-layer="top">
-            {(layer === "bottom" ? [] : traces.filter((t) => (t.layer || "top") !== "bottom")).map((tr, i) => {
-              const pts = (tr.points || []) as number[][];
-              if (pts.length < 2) return null;
-              const isSel = !!netSel && tr.net === netSel;
-              const op = dimOthers && !isSel ? 0.14 : 1;
-              const w = Number(tr.width) || 0.2;
-              return (
-                <g key={`t${i}`} opacity={op} onClick={() => toggleNet(String(tr.net || ""))} className="cursor-pointer">
-                  <title>{`${tr.net} · 顶层 · 线宽 ${w} mm · 长 ${Number(tr.length_mm || 0).toFixed(2)} mm`}</title>
-                  {isSel && <polyline points={pointsStr(pts)} fill="none" stroke={pal.glow} strokeWidth={w + 0.28} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />}
-                  <polyline points={pointsStr(pts)} fill="none" stroke={pal.traceTop} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />
-                </g>
-              );
-            })}
-          </g>
+          {/* copper traces: bottom -> inner layers -> top */}
+          {drawOrder.map((lid) => {
+            if (layer !== "all" && layer !== lid) return null;
+            const list = traces.filter((t) => (t.layer || "top") === lid);
+            if (!list.length) return null;
+            const color = layerColor(lid);
+            const label = layerLabel(lid);
+            return (
+              <g data-layer={lid} key={lid}>
+                {list.map((tr, i) => {
+                  const pts = (tr.points || []) as number[][];
+                  if (pts.length < 2) return null;
+                  const isSel = !!netSel && tr.net === netSel;
+                  const op = dimOthers && !isSel ? 0.14 : 1;
+                  const w = Number(tr.width) || 0.2;
+                  return (
+                    <g key={`${lid}${i}`} opacity={op} onClick={() => toggleNet(String(tr.net || ""))} className="cursor-pointer">
+                      <title>{`${tr.net} · ${label} · 线宽 ${w} mm · 长 ${Number(tr.length_mm || 0).toFixed(2)} mm`}</title>
+                      {isSel && <polyline points={pointsStr(pts)} fill="none" stroke={pal.glow} strokeWidth={w + 0.28} strokeLinecap="round" strokeLinejoin="round" opacity={0.85} />}
+                      <polyline points={pointsStr(pts)} fill="none" stroke={color} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round" />
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })}
 
           {/* pads */}
           {showPads && (
             <g data-layer="pads">
               {padList.map((p) => {
-                if (layer !== "all" && p.layer !== layer) return null;
+                if (layer !== "all" && p.layer !== "multi" && p.layer !== layer) return null;
                 const isSel = !!netSel && p.net === netSel;
                 const op = dimOthers && !isSel ? 0.16 : 1;
                 const fill = p.layer === "bottom" ? pal.padBottom : pal.padTop;
                 const sw = isSel ? 0.14 : Math.max(0.025, vb.w / 900);
                 const stroke = isSel ? pal.glow : pal.padStroke;
+                const showName = showPinNames && !!p.label && (padCountByRef.get(p.ref) || 0) <= 24;
+                const pinText = (showPinNumbers || showName) ? (
+                  <g style={{ pointerEvents: "none" }}>
+                    {showPinNumbers && (
+                      <text
+                        x={p.x}
+                        y={p.y}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fontSize={clamp(Math.min(p.w, p.h) * 0.8, 0.24, 0.66)}
+                        fontFamily="JetBrains Mono, Consolas, monospace"
+                        fontWeight={700}
+                        fill={lightBoard ? "#2a2004" : "#1c1503"}
+                        opacity={op}
+                      >
+                        {p.num}
+                      </text>
+                    )}
+                    {showName && (
+                      <text
+                        x={p.x}
+                        y={p.y + p.h / 2 + 0.55}
+                        textAnchor="middle"
+                        dominantBaseline="central"
+                        fontSize={clamp(Math.min(p.w, p.h) * 0.62, 0.26, 0.48)}
+                        fontFamily="JetBrains Mono, Consolas, monospace"
+                        fill={pal.label}
+                        stroke={maskHex}
+                        strokeWidth={0.24}
+                        paintOrder="stroke"
+                        opacity={op}
+                      >
+                        {p.label}
+                      </text>
+                    )}
+                  </g>
+                ) : null;
                 if (p.shape === "round" || Math.abs(p.w - p.h) < 0.02) {
                   return (
                     <g key={p.key} opacity={op} onClick={() => toggleNet(p.net)} className={p.net ? "cursor-pointer" : undefined}>
-                      <title>{`${p.ref}.${p.num}${p.net ? " · " + p.net : " · 未连接"}`}</title>
+                      <title>{`${p.ref}.${p.num}${p.label ? " " + p.label : ""}${p.net ? " · " + p.net : " · 未连接"}`}</title>
                       <circle cx={p.x} cy={p.y} r={Math.min(p.w, p.h) / 2} fill={fill} stroke={stroke} strokeWidth={sw} />
+                      {pinText}
                     </g>
                   );
                 }
                 const rx = p.shape === "oval" ? Math.min(p.w, p.h) / 2 : Math.min(p.w, p.h) * 0.12;
                 return (
                   <g key={p.key} opacity={op} onClick={() => toggleNet(p.net)} className={p.net ? "cursor-pointer" : undefined}>
-                    <title>{`${p.ref}.${p.num}${p.net ? " · " + p.net : " · 未连接"}`}</title>
+                    <title>{`${p.ref}.${p.num}${p.label ? " " + p.label : ""}${p.net ? " · " + p.net : " · 未连接"}`}</title>
                     <rect x={p.x - p.w / 2} y={p.y - p.h / 2} width={p.w} height={p.h} rx={rx} fill={fill} stroke={stroke} strokeWidth={sw} />
                     {p.drill > 0 && <circle cx={p.x} cy={p.y} r={p.drill / 2} fill={pal.hole} />}
+                    {pinText}
                   </g>
                 );
               })}
@@ -438,7 +507,7 @@ export function Board2DView({ project }: { project: StudioProject }) {
                 const showLabel = Math.min(Number(size.w) || 0, Number(size.h) || 0) >= 1.75 || ["mcu_stm32", "mcu_atmega"].includes(String(comp.role));
                 return (
                   <g key={String(comp.ref)}>
-                    <title>{`${comp.ref} · ${comp.value || comp.mpn || ""} · ${comp.package || ""}`}</title>
+                    <title>{`${comp.ref} · ${comp.value || comp.mpn || ""} · ${comp.package || ""}${onOpenPins ? " · 点击位号 / 元件体编辑引脚" : ""}`}</title>
                     {cy && (
                       <rect
                         x={Number(cy.x0)}
@@ -462,6 +531,8 @@ export function Board2DView({ project }: { project: StudioProject }) {
                         fill={pal.body}
                         stroke={pal.bodyStroke}
                         strokeWidth={0.05}
+                        className={onOpenPins ? "cursor-pointer" : undefined}
+                        onClick={onOpenPins ? (e) => { e.stopPropagation(); onOpenPins(String(comp.ref)); } : undefined}
                       />
                     )}
                     {showLabel && (
@@ -477,7 +548,8 @@ export function Board2DView({ project }: { project: StudioProject }) {
                         stroke={maskHex}
                         strokeWidth={0.32}
                         paintOrder="stroke"
-                        style={{ pointerEvents: "none" }}
+                        style={onOpenPins ? { cursor: "pointer" } : { pointerEvents: "none" }}
+                        onClick={onOpenPins ? (e) => { e.stopPropagation(); onOpenPins(String(comp.ref)); } : undefined}
                       >
                         {String(comp.ref)}
                       </text>
@@ -526,11 +598,14 @@ export function Board2DView({ project }: { project: StudioProject }) {
       {/* legend */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-line/70 px-3 py-1.5 text-[10px] text-muted">
         <span className="flex items-center gap-1"><i className="inline-block h-[3px] w-4 rounded" style={{ background: pal.traceTop }} />顶层走线 {topCount} 段</span>
+        {innerCounts.map((ic) => (
+          <span key={ic.id} className="flex items-center gap-1"><i className="inline-block h-[3px] w-4 rounded" style={{ background: layerColor(ic.id) }} />{ic.label}走线 {ic.count} 段</span>
+        ))}
         <span className="flex items-center gap-1"><i className="inline-block h-[3px] w-4 rounded" style={{ background: pal.traceBottom }} />底层走线 {bottomCount} 段</span>
         <span className="flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-[2px]" style={{ background: pal.padTop }} />焊盘 {padList.length}</span>
         <span className="flex items-center gap-1"><i className="inline-block h-2 w-2 rounded-full" style={{ background: pal.via }} />过孔 {vias.length}</span>
         <span className="flex items-center gap-1"><i className="inline-block h-[2px] w-4 border-t-2 border-dashed" style={{ borderColor: pal.ratsnest }} />未布通飞线 {ratsnest.length} 条</span>
-        <span className="ml-auto">滚轮缩放 · 左键拖动平移 · 点击走线 / 焊盘高亮同网络</span>
+        <span className="ml-auto">滚轮缩放 · 左键拖动平移 · 点击走线 / 焊盘高亮同网络{onOpenPins ? " · 点击位号 / 元件体进入引脚编辑" : ""}</span>
       </div>
     </div>
   );

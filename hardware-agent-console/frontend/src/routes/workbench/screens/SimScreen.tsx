@@ -4,7 +4,7 @@ import { WaveformChart, TRACE_COLORS, type ChartTrace } from "../WaveformChart";
 import { SIM_HELP, SIM_PRESETS, type SimPreset } from "../simPresets";
 import { wbApi } from "../wbApi";
 import type { ScreenProps, SimAnalysis, SimResult, SimMonteCarloResult, SimFourierResult, SimSvgResult } from "../wbTypes";
-import { CARD, ScreenShell, Section, WbBadge, WbButton, WbError, WbSpinner, errText } from "../ui";
+import { CARD, ScreenShell, Section, WbBadge, WbButton, WbError, WbGateNotice, WbSpinner, errText } from "../ui";
 
 const ANALYSES: { id: SimAnalysis; label: string }[] = [
   { id: "auto", label: "自动" },
@@ -36,7 +36,7 @@ function fmtVal(v: unknown): string {
 
 const PRESET_GROUPS: SimPreset["group"][] = ["基础", "滤波与谐振", "电源与二极管", "放大电路", "晶体管"];
 
-export function SimScreen({ params, navigate: _navigate, notify }: ScreenProps) {
+export function SimScreen({ params, navigate: _navigate, notify, gateLocked }: ScreenProps) {
   const initial = useMemo(() => {
     const q = (params.q || "").trim();
     if (q) {
@@ -100,6 +100,10 @@ export function SimScreen({ params, navigate: _navigate, notify }: ScreenProps) 
     async (override?: { netlist?: string; analysis?: SimAnalysis }) => {
       const text = override?.netlist ?? netlist;
       const kind = override?.analysis ?? analysis;
+      if (gateLocked) {
+        notify("未配置 API Key：电路仿真已被锁定（403 api_key_required）", "err");
+        return;
+      }
       if (!text.trim()) {
         notify("请先输入网表，或选择一个预设电路", "err");
         return;
@@ -126,7 +130,7 @@ export function SimScreen({ params, navigate: _navigate, notify }: ScreenProps) 
         if (aliveRef.current && seq === runSeq.current) setLoading(false);
       }
     },
-    [analysis, netlist, notify, pickDefaultTraces],
+    [analysis, netlist, notify, pickDefaultTraces, gateLocked],
   );
 
   useEffect(() => {
@@ -135,6 +139,10 @@ export function SimScreen({ params, navigate: _navigate, notify }: ScreenProps) 
   }, []);
 
   const runExtra = async (which: "mc" | "fourier" | "svg") => {
+    if (gateLocked) {
+      notify("未配置 API Key：仿真分析已被锁定（403 api_key_required）", "err");
+      return;
+    }
     if (!netlist.trim()) {
       notify("请先输入网表", "err");
       return;
@@ -235,16 +243,21 @@ export function SimScreen({ params, navigate: _navigate, notify }: ScreenProps) 
       actions={
         <>
           <WbBadge tone="accent">NumPy MNA</WbBadge>
-          <WbButton onClick={() => void runExtra("mc")} disabled={!!extraBusy}>{extraBusy === "mc" ? "采样中…" : "蒙特卡洛"}</WbButton>
-          <WbButton onClick={() => void runExtra("fourier")} disabled={!!extraBusy}>{extraBusy === "fourier" ? "分析中…" : "傅里叶 / THD"}</WbButton>
-          <WbButton onClick={() => void runExtra("svg")} disabled={!!extraBusy}>{extraBusy === "svg" ? "绘制中…" : "SVG 原理图"}</WbButton>
+          <WbButton onClick={() => void runExtra("mc")} disabled={!!extraBusy || gateLocked}>{extraBusy === "mc" ? "采样中…" : "蒙特卡洛"}</WbButton>
+          <WbButton onClick={() => void runExtra("fourier")} disabled={!!extraBusy || gateLocked}>{extraBusy === "fourier" ? "分析中…" : "傅里叶 / THD"}</WbButton>
+          <WbButton onClick={() => void runExtra("svg")} disabled={!!extraBusy || gateLocked}>{extraBusy === "svg" ? "绘制中…" : "SVG 原理图"}</WbButton>
           <WbButton onClick={() => setShowHelp((v) => !v)}>{showHelp ? "收起语法" : "语法帮助"}</WbButton>
-          <WbButton variant="primary" onClick={() => void run()} disabled={loading}>
-            {loading ? "求解中…" : "▶ 运行仿真"}
+          <WbButton variant="primary" onClick={() => void run()} disabled={loading || gateLocked}>
+            {gateLocked ? "🔒 需先配置 API Key" : loading ? "求解中…" : "▶ 运行仿真"}
           </WbButton>
         </>
       }
     >
+      {gateLocked && (
+        <div className="mb-4">
+          <WbGateNotice hint="电路仿真（工作点 / 瞬态 / 直流扫描 / 交流 / 蒙特卡洛 / 傅里叶 / SVG）已被锁定：配置 API Key 后才能运行。" />
+        </div>
+      )}
       <div className="grid gap-4 xl:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
         {/* ------------------------------ left column ------------------------------ */}
         <div className="flex min-w-0 flex-col gap-4">
@@ -332,8 +345,8 @@ export function SimScreen({ params, navigate: _navigate, notify }: ScreenProps) 
               <span className="font-mono text-[10px] text-[#5f6f67]">
                 {netlist.split("\n").filter((l) => l.trim() && !l.trim().startsWith("*")).length} 行 · {result?.parsed?.element_count ?? "—"} 个元件
               </span>
-              <WbButton variant="primary" onClick={() => void run()} disabled={loading}>
-                {loading ? "求解中…" : "运行"}
+              <WbButton variant="primary" onClick={() => void run()} disabled={loading || gateLocked}>
+                {gateLocked ? "🔒 需先配置 API Key" : loading ? "求解中…" : "运行"}
               </WbButton>
             </div>
           </Section>

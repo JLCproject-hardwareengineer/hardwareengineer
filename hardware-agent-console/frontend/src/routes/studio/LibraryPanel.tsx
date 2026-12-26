@@ -194,7 +194,7 @@ export function LibraryPanel() {
 
       {/* search + filters */}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <label className="relative flex h-8 min-w-[220px] flex-1 items-center rounded-lg border border-line bg-white focus-within:border-accent/60">
+        <label className="relative flex h-8 min-w-[220px] flex-1 items-center rounded-lg border border-line bg-surface focus-within:border-accent/60">
           <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
             <circle cx="11" cy="11" r="6.5" />
             <path d="m16 16 4.5 4.5" />
@@ -207,7 +207,7 @@ export function LibraryPanel() {
           />
         </label>
 
-        <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }} className="h-8 max-w-[170px] rounded-lg border border-line bg-white px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="品类">
+        <select value={category} onChange={(e) => { setCategory(e.target.value); setPage(1); }} className="h-8 max-w-[170px] rounded-lg border border-line bg-surface px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="品类">
           <option value="">全部品类</option>
           {(stats?.categories || []).map((c) => (
             <option key={c.category} value={c.category}>
@@ -215,17 +215,17 @@ export function LibraryPanel() {
             </option>
           ))}
         </select>
-        <select value={jlcClass} onChange={(e) => { setJlcClass(e.target.value); setPage(1); }} className="h-8 rounded-lg border border-line bg-white px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="库类型">
+        <select value={jlcClass} onChange={(e) => { setJlcClass(e.target.value); setPage(1); }} className="h-8 rounded-lg border border-line bg-surface px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="库类型">
           <option value="">基础+扩展库</option>
           <option value="base">仅基础库</option>
           <option value="expand">仅扩展库</option>
         </select>
-        <select value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }} className="h-8 rounded-lg border border-line bg-white px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="封装来源">
+        <select value={source} onChange={(e) => { setSource(e.target.value); setPage(1); }} className="h-8 rounded-lg border border-line bg-surface px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="封装来源">
           <option value="">全部封装来源</option>
           <option value="jlc_library">官方封装</option>
           <option value="synthesized">合成封装</option>
         </select>
-        <select value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} className="h-8 rounded-lg border border-line bg-white px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="排序">
+        <select value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} className="h-8 rounded-lg border border-line bg-surface px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="排序">
           <option value="stock">库存优先</option>
           <option value="price">价格从低到高</option>
           <option value="code">料号排序</option>
@@ -236,13 +236,13 @@ export function LibraryPanel() {
           onClick={() => { setInStock(!inStock); setPage(1); }}
           className={cn(
             "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition",
-            inStock ? "border-accent/40 bg-accent-soft text-accent-dark" : "border-line bg-white text-muted hover:text-ink-soft",
+            inStock ? "border-accent/40 bg-accent-soft text-accent-dark" : "border-line bg-surface text-muted hover:text-ink-soft",
           )}
         >
           <span className={cn("h-1.5 w-1.5 rounded-full", inStock ? "bg-accent" : "bg-line")} />
           仅有库存
         </button>
-        <button type="button" onClick={resetFilters} className="h-8 rounded-lg border border-line bg-white px-2.5 text-[11px] text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+        <button type="button" onClick={resetFilters} className="h-8 rounded-lg border border-line bg-surface px-2.5 text-[11px] text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
           重置
         </button>
       </div>
@@ -266,10 +266,10 @@ export function LibraryPanel() {
           </Badge>
         </div>
         <div className="flex items-center gap-1.5">
-          <a href={studioApi.libraryExportUrl("json")} className="inline-flex h-7 items-center rounded-lg border border-line bg-white px-2.5 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+          <a href={studioApi.libraryExportUrl("json")} className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-2.5 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
             导出全库 JSON
           </a>
-          <a href={studioApi.libraryExportUrl("csv")} className="inline-flex h-7 items-center rounded-lg border border-line bg-white px-2.5 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+          <a href={studioApi.libraryExportUrl("csv")} className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-2.5 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
             导出全库 CSV
           </a>
         </div>
@@ -302,7 +302,7 @@ export function LibraryPanel() {
               key={it.code}
               type="button"
               onClick={() => void openPart(it.code)}
-              className="group flex flex-col rounded-xl border border-line/80 bg-white/85 p-2.5 text-left transition hover:-translate-y-[1px] hover:border-accent/50 hover:bg-white hover:shadow-[0_12px_26px_-20px_rgba(24,33,30,0.5)]"
+              className="group flex flex-col rounded-xl border border-line/80 bg-surface/85 p-2.5 text-left transition hover:-translate-y-[1px] hover:border-accent/50 hover:bg-surface hover:shadow-[0_12px_26px_-20px_rgba(24,33,30,0.5)]"
             >
               <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5">
@@ -338,7 +338,7 @@ export function LibraryPanel() {
             type="button"
             disabled={page <= 1}
             onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className="h-7 rounded-lg border border-line bg-white px-2.5 text-[11px] text-ink-soft transition hover:border-accent/50 disabled:opacity-40"
+            className="h-7 rounded-lg border border-line bg-surface px-2.5 text-[11px] text-ink-soft transition hover:border-accent/50 disabled:opacity-40"
           >
             上一页
           </button>
@@ -362,7 +362,7 @@ export function LibraryPanel() {
                   onClick={() => setPage(n)}
                   className={cn(
                     "h-7 min-w-[28px] rounded-lg border px-1.5 font-mono text-[10.5px] transition",
-                    n === page ? "border-ink bg-ink text-panel" : "border-line bg-white text-ink-soft hover:border-accent/50",
+                    n === page ? "border-ink bg-ink text-panel" : "border-line bg-surface text-ink-soft hover:border-accent/50",
                   )}
                 >
                   {n}
@@ -373,7 +373,7 @@ export function LibraryPanel() {
             type="button"
             disabled={page >= totalPages}
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className="h-7 rounded-lg border border-line bg-white px-2.5 text-[11px] text-ink-soft transition hover:border-accent/50 disabled:opacity-40"
+            className="h-7 rounded-lg border border-line bg-surface px-2.5 text-[11px] text-ink-soft transition hover:border-accent/50 disabled:opacity-40"
           >
             下一页
           </button>
@@ -381,7 +381,7 @@ export function LibraryPanel() {
       )}
 
       {/* remote sync */}
-      <section className="mt-4 rounded-xl border border-line/80 bg-white/75 p-3">
+      <section className="mt-4 rounded-xl border border-line/80 bg-surface/75 p-3">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <div className="text-[12px] font-semibold text-ink">从嘉立创在线同步元件到本地镜像</div>
@@ -405,9 +405,9 @@ export function LibraryPanel() {
               if (e.key === "Enter") void runSync();
             }}
             placeholder="输入要同步的型号 / 品类关键词，例如 STM32F103、AMS1117、TYPE-C、0603 电阻"
-            className="h-8 min-w-[240px] flex-1 rounded-lg border border-line bg-white px-2.5 text-[11.5px] text-ink outline-none placeholder:text-muted/80 focus:border-accent/60"
+            className="h-8 min-w-[240px] flex-1 rounded-lg border border-line bg-surface px-2.5 text-[11.5px] text-ink outline-none placeholder:text-muted/80 focus:border-accent/60"
           />
-          <select value={syncType} onChange={(e) => setSyncType(e.target.value as "" | "base" | "expand")} className="h-8 rounded-lg border border-line bg-white px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="同步库范围">
+          <select value={syncType} onChange={(e) => setSyncType(e.target.value as "" | "base" | "expand")} className="h-8 rounded-lg border border-line bg-surface px-2 text-[11px] text-ink-soft outline-none focus:border-accent/60" aria-label="同步库范围">
             <option value="">基础+扩展</option>
             <option value="base">仅基础库</option>
             <option value="expand">仅扩展库</option>
@@ -417,7 +417,7 @@ export function LibraryPanel() {
             onClick={() => setSyncFetchDetail(!syncFetchDetail)}
             className={cn(
               "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition",
-              syncFetchDetail ? "border-accent/40 bg-accent-soft text-accent-dark" : "border-line bg-white text-muted",
+              syncFetchDetail ? "border-accent/40 bg-accent-soft text-accent-dark" : "border-line bg-surface text-muted",
             )}
             title="同步时逐个调用 EasyEDA 官方库 API 获取官方封装/符号（可能因限流变慢；失败时回退为元数据 + 合成封装）"
           >
@@ -450,7 +450,7 @@ export function LibraryPanel() {
                 {!!(syncResult.items && syncResult.items.length) && (
                   <ul className="mt-1.5 flex flex-wrap gap-1">
                     {syncResult.items.slice(0, 12).map((it, i) => (
-                      <li key={`${it.code}-${i}`} className="inline-flex items-center gap-1 rounded-md border border-line bg-white px-1.5 py-0.5 font-mono text-[9.5px]">
+                      <li key={`${it.code}-${i}`} className="inline-flex items-center gap-1 rounded-md border border-line bg-surface px-1.5 py-0.5 font-mono text-[9.5px]">
                         <span className="font-semibold text-ink">{it.code}</span>
                         <span className="text-muted">{it.mpn || ""}</span>
                         <Badge tone={it.status === "exists" ? "idle" : it.status === "added" || it.status === "updated" ? "ok" : "warn"}>{it.status}</Badge>
@@ -518,12 +518,12 @@ export function LibraryPanel() {
         {detail && (
           <div className="grid gap-3.5 p-4 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
             <div className="space-y-3">
-              <div className="rounded-xl border border-line/80 bg-white">
+              <div className="rounded-xl border border-line/80 bg-surface">
                 <div className="flex items-center justify-between border-b border-line/70 px-2.5 py-1.5">
                   <span className="eyebrow text-muted">原理图符号 · SYMBOL</span>
                   <Badge tone="idle">{detail.symbol?.pins?.length ?? 0} 引脚</Badge>
                 </div>
-                <div className="flex h-[230px] items-center justify-center overflow-hidden bg-white p-2">
+                <div className="flex h-[230px] items-center justify-center overflow-hidden bg-surface p-2">
                   {symSrc ? (
                     <img src={symSrc} alt={`${detail.mpn} 原理图符号`} className="max-h-full max-w-full object-contain" />
                   ) : (
@@ -532,7 +532,7 @@ export function LibraryPanel() {
                 </div>
               </div>
 
-              <div className="rounded-xl border border-line/80 bg-white">
+              <div className="rounded-xl border border-line/80 bg-surface">
                 <div className="flex items-center justify-between border-b border-line/70 px-2.5 py-1.5">
                   <span className="eyebrow text-muted">封装焊盘预览 · FOOTPRINT</span>
                   <span className="font-mono text-[9.5px] text-muted">{detail.footprint_name || detail.footprint?.name || detail.package}</span>
@@ -547,7 +547,7 @@ export function LibraryPanel() {
                 {fpSvgSrc && (
                   <details className="border-t border-line/70 px-2.5 py-1.5 text-[10.5px] text-muted">
                     <summary className="cursor-pointer select-none">查看官方封装 SVG 原始预览</summary>
-                    <div className="mt-1.5 h-[220px] overflow-hidden rounded-lg border border-line bg-white p-2">
+                    <div className="mt-1.5 h-[220px] overflow-hidden rounded-lg border border-line bg-surface p-2">
                       <img src={fpSvgSrc} alt="官方封装 SVG" className="h-full w-full object-contain" />
                     </div>
                   </details>
@@ -570,7 +570,7 @@ export function LibraryPanel() {
                 <StatTile label="库存" value={fmtStock(detail.stock)} sub={detail.source === "jlc_remote_sync" ? "来自在线同步" : "初始镜像"} />
               </div>
 
-              <div className="rounded-xl border border-line/80 bg-white/85 p-3">
+              <div className="rounded-xl border border-line/80 bg-surface/85 p-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="eyebrow text-muted">基本信息</div>
                   <CopyButton text={detail.code} label="复制料号" />
@@ -604,7 +604,7 @@ export function LibraryPanel() {
                     </a>
                   )}
                   {detail.datasheet && (
-                    <a href={detail.datasheet} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-lg border border-line bg-white px-2.5 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+                    <a href={detail.datasheet} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-2.5 text-[10.5px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
                       数据手册 PDF ↗
                     </a>
                   )}
@@ -613,7 +613,7 @@ export function LibraryPanel() {
               </div>
 
               {!!(detail.attributes && detail.attributes.length) && (
-                <div className="rounded-xl border border-line/80 bg-white/85 p-3">
+                <div className="rounded-xl border border-line/80 bg-surface/85 p-3">
                   <div className="eyebrow mb-2 text-muted">器件参数（{detail.attributes.length}）</div>
                   <dl className="grid grid-cols-1 gap-x-4 gap-y-1 text-[11px] sm:grid-cols-2">
                     {detail.attributes.map((a, i) => (

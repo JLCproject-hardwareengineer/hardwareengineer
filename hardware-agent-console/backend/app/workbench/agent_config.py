@@ -234,7 +234,7 @@ def global_api_key_status() -> dict[str, Any]:
         "default_model": default_cfg.get("model") or "",
         "key_masked": providers.mask_key(eff_key) if eff_key else "",
         "providers_configured": [s.split(":", 1)[1] for s in sources if s.startswith("provider:")],
-        "message": "已配置模型 API Key，可以使用 Agent" if has_any else "未检测到任何模型 API Key：Agent 功能在开始前必须由用户配置 API Key。",
+        "message": "已配置模型 API Key，全部功能已解锁" if has_any else "未检测到任何模型 API Key：所有生成与工具调用都会被强制拒绝（403 api_key_required），请先配置 API Key。",
     }
 
 
@@ -249,8 +249,8 @@ def gate_info() -> dict[str, Any]:
     st = global_api_key_status()
     return {
         "code": "api_key_required",
-        "message": "Agent 需要模型 API 才能工作：当前尚未配置任何 API Key，请先在「API 配置」或「模型厂商」里填入你的 API Key（可全 Agent 共用一个 Key，也可给每个 Agent 单独设置）。",
-        "hint": "打开「AI 实验室 → API 与多智能体」配置 Key，或调用 PUT /api/lab/agents/config / POST /api/wb/providers/{pid} 后再使用 Agent。纯本地的电路仿真与工程导出工具不依赖 API Key。",
+        "message": "未配置模型 API Key：本系统所有功能（建板 / 解析需求 / 自动布线 / DRC / 电路仿真 / 计算工具 / BOM / 导出 / AI 推理 / 多智能体 / RTL 生成与验证 / HIL / 技能 / 联网研究 / 嘉立创出图）在配置 API Key 之前都会被强制拒绝（403 api_key_required）。请先在「API 配置」或「模型厂商」里填入你的 API Key（可全 Agent 共用一个 Key，也可给每个 Agent 单独设置）。",
+        "hint": "打开「AI 实验室 → API Key 配置」配置 Key，或调用 PUT /api/lab/agents/config / POST /api/wb/providers/{pid} 后再使用；仅健康检查、配置读写、Key 测试、元件库/百科/项目列表等只读浏览接口保持开放。",
         "gate": st,
     }
 

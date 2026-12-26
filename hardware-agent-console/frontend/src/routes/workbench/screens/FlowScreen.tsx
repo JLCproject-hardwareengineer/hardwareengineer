@@ -2,13 +2,28 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { fmtBytes, fmtNum, wbApi } from "../wbApi";
 import type { Flow, ScreenProps } from "../wbTypes";
-import { CARD, JsonBlock, KV, Section, ScreenShell, WbBadge, WbButton, WbError, WbSpinner, errText } from "../ui";
+import { CARD, JsonBlock, KV, Section, ScreenShell, WbBadge, WbButton, WbError, WbGateNotice, WbSpinner, errText } from "../ui";
 
 const STRATEGIES: { id: string; label: string; hint: string }[] = [
-  { id: "fast", label: "快速", hint: "布线轮次少，最快" },
-  { id: "balanced", label: "均衡", hint: "速度与连通率平衡" },
-  { id: "quality", label: "质量", hint: "更多轮次择优" },
-  { id: "dense", label: "高密", hint: "更细线宽/间距" },
+  { id: "fast", label: "快速", hint: "加权 A*，速度最快" },
+  { id: "balanced", label: "均衡", hint: "加权 A* + 多起点重启" },
+  { id: "quality", label: "质量", hint: "阻挡感知拆线重布 + 退火排序" },
+  { id: "dense", label: "高密", hint: "3 态转向 A* + 低过孔代价" },
+  { id: "lowvia", label: "少过孔", hint: "高过孔代价 + 顶层横/底层纵偏好" },
+  { id: "length", label: "短线长", hint: "线长优先退火排序" },
+  { id: "extreme", label: "极致", hint: "转向 A* + 协商重布 + 模拟退火（较慢）" },
+  { id: "power", label: "电源优先", hint: "电源网络先行 + 转向 A* + 退火排序" },
+  { id: "manhattan", label: "曼哈顿", hint: "偶数层横走 / 奇数层竖走 + 转向 A*" },
+  { id: "lowbend", label: "少拐角", hint: "高转向罚分 3 态 A* + 退火排序" },
+  { id: "negotiated", label: "协商", hint: "历史拥塞惩罚协商 + 转向 A* + 退火" },
+  { id: "evolution", label: "进化", hint: "交叉 / 变异 / 精英保留的进化排序" },
+  { id: "tabu", label: "禁忌", hint: "禁忌表 / 特赦的禁忌搜索排序" },
+  { id: "aco", label: "蚁群", hint: "信息素矩阵 + 轮盘选择的蚁群排序" },
+  { id: "rl", label: "强化学习", hint: "Q-Learning 动作价值表 + 邻域动作" },
+  { id: "ils", label: "ILS", hint: "迭代局部搜索：两邻域改进 + 随机扰动" },
+  { id: "swarm", label: "粒子群", hint: "PSO 权重向量 + 个体/全局最优引导" },
+  { id: "beam", label: "束搜索", hint: "每层保留前二候选顺序的束搜索" },
+  { id: "hybrid", label: "混合", hint: "协商拥塞 + 遗传进化组合优化（较慢）" },
 ];
 
 function rec(v: unknown): Record<string, unknown> {
@@ -409,7 +424,7 @@ function StepResult({
   return <JsonBlock value={result} />;
 }
 
-export function FlowScreen({ params, navigate, notify }: ScreenProps) {
+export function FlowScreen({ params, navigate, notify, gateLocked }: ScreenProps) {
   const flowId = params.flow_id;
   const [prompt, setPrompt] = useState(params.prompt ?? "");
   const [strategy, setStrategy] = useState(params.strategy ?? "balanced");
@@ -543,6 +558,10 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
 
   const create = async () => {
     if (!prompt.trim()) return;
+    if (gateLocked) {
+      setCreateError("未配置 API Key：新建流程已被锁定（403 api_key_required）");
+      return;
+    }
     setCreating(true);
     setCreateError("");
     try {
@@ -564,6 +583,9 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
         subtitle="8 个步骤 · 每一步独立一屏 · 本步完成后自动跳转下一步"
       >
         <div className="flex max-w-[860px] flex-col gap-3">
+          {gateLocked && (
+            <WbGateNotice hint="新建 PCB 流程（解析 → 原理图/BOM → 自动布线 → DRC → 导出）已被锁定：配置 API Key 后才能创建。" />
+          )}
           <div className={`${CARD} p-3.5`}>
             <label className="font-mono text-[10px] uppercase tracking-wider text-[#5f6f67]" htmlFor="flow-prompt">
               板子需求
@@ -596,8 +618,8 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
             ))}
           </div>
           <div>
-            <WbButton variant="primary" onClick={() => void create()} disabled={creating || !prompt.trim()}>
-              {creating ? "创建中…" : "创建流程并开始 →"}
+            <WbButton variant="primary" onClick={() => void create()} disabled={creating || !prompt.trim() || gateLocked}>
+              {gateLocked ? "🔒 需先配置 API Key" : creating ? "创建中…" : "创建流程并开始 →"}
             </WbButton>
           </div>
           {createError && <WbError error={createError} />}
@@ -645,6 +667,7 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
       }
     >
       <div className="flex flex-col gap-4">
+        {gateLocked && <WbGateNotice hint="流程执行（布线 / DRC / 导出）已被锁定：配置 API Key 后才能继续执行步骤。" />}
         <div className="flex gap-1">
           {flow.steps.map((s, i) => (
             <div
@@ -680,7 +703,7 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
                 <label className="flex items-center gap-1.5 font-mono text-[10px] text-[#8a9a91]">
                   <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> 自动跳转
                 </label>
-                <WbButton variant="primary" onClick={() => advanceTo(idx + 1)}>
+                <WbButton variant="primary" onClick={() => advanceTo(idx + 1)} disabled={gateLocked}>
                   下一步：{nextStep.title} →
                 </WbButton>
               </>
@@ -703,7 +726,7 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
           <div className="flex flex-col gap-2">
             <WbError error={step.error || "步骤执行失败"} />
             <div>
-              <WbButton variant="primary" onClick={() => void runStep(idx)} disabled={running}>
+              <WbButton variant="primary" onClick={() => void runStep(idx)} disabled={running || gateLocked}>
                 重试该步骤
               </WbButton>
             </div>
@@ -722,7 +745,7 @@ export function FlowScreen({ params, navigate, notify }: ScreenProps) {
                     STEP {idx + 2} {nextStep.title}
                   </span>
                 </div>
-                <WbButton variant="primary" onClick={() => advanceTo(idx + 1)}>
+                <WbButton variant="primary" onClick={() => advanceTo(idx + 1)} disabled={gateLocked}>
                   立即继续 →
                 </WbButton>
               </div>

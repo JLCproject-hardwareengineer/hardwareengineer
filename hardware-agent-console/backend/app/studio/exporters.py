@@ -14,6 +14,7 @@ import zipfile
 from typing import Any
 
 from . import jlc_library
+from .layers import all_layer_names, gerber_layer_attrs, layer_count, layer_index, layer_name, pad_layers
 from .model3d import build_mesh, build_scene, to_obj_text, to_stl_bytes
 
 
@@ -94,13 +95,16 @@ def _pad_aperture(pad: dict[str, Any], inflate: float = 0.0) -> tuple[Any, ...]:
     return ("R", round(w, 4), round(h, 4))
 
 
-def gerber_copper(design: dict[str, Any], routing: dict[str, Any], layer: str, title: str) -> str:
+def gerber_copper(design: dict[str, Any], routing: dict[str, Any], layer: str, title: str, layers: int | None = None) -> str:
+    if layers is None:
+        layers = int((routing.get("summary") or {}).get("layers") or 2)
+    L = layer_count({"layers": layers})
     gb = _Gerber(f"{title} {layer} copper")
-    # Pads on this layer.
+    # Pads on this layer (through-hole pads are flashed on every copper layer).
     for comp in design.get("components") or []:
         for pad in comp.get("pads_world") or []:
             pl = pad.get("layer") or "top"
-            if pl != layer and pl != "multi":
+            if layer not in pad_layers(pl, L):
                 continue
             spec = _pad_aperture(pad)
             gb.flash(spec, float(pad["x"]), float(pad["y"]))
@@ -113,11 +117,14 @@ def gerber_copper(design: dict[str, Any], routing: dict[str, Any], layer: str, t
         w = round(float(tr.get("width") or 0.2), 4)
         pts = [[float(p[0]), float(p[1])] for p in tr.get("points") or []]
         gb.line(("C", w), pts)
-    # Vias (copper land on both layers).
+    # Through-hole vias: copper land on every copper layer.
     for v in routing.get("vias") or []:
         gb.flash(("C", round(float(v.get("diameter") or 0.6), 4)), float(v["x"]), float(v["y"]))
     gb.lines.append("G04 vias and pads flashed*")
-    func = "Copper,L1,Top" if layer == "top" else "Copper,L2,Bot"
+    idx = layer_index(layer, L)
+    if idx is None:
+        idx = 0
+    _ext, func = gerber_layer_attrs(idx, L)
     return gb.render(func)
 
 
@@ -234,7 +241,7 @@ def cpl_csv(design: dict[str, Any]) -> str:
     w = csv.writer(buf)
     w.writerow(["Designator", "Val", "Package", "Mid X", "Mid Y", "Rotation", "Layer"])
     for comp in design.get("components") or []:
-        if comp.get("role") == "hole":
+        if comp.get("role") == "hole" or comp.get("bom_excluded"):
             continue
         w.writerow([
             comp["ref"], comp.get("value") or comp.get("mpn") or "", comp.get("footprint_name") or "",
@@ -303,9 +310,14 @@ def manifest_json(
 def gerber_zip(project_id: str, prompt: str, spec: dict[str, Any], design: dict[str, Any], routing: dict[str, Any]) -> bytes:
     title = str(spec.get("title") or spec.get("project_name") or "PCB").replace(" ", "_")[:40]
     prefix = f"{project_id[:8]}_{title}"
+    L = layer_count(spec)
+    copper_files: dict[str, str] = {}
+    for idx in range(L):
+        lname = layer_name(idx, L)
+        ext, _func = gerber_layer_attrs(idx, L)
+        copper_files[f"{prefix}.{ext}"] = gerber_copper(design, routing, lname, title, layers=L)
     files: dict[str, str | bytes] = {
-        f"{prefix}.GTL": gerber_copper(design, routing, "top", title),
-        f"{prefix}.GBL": gerber_copper(design, routing, "bottom", title),
+        **copper_files,
         f"{prefix}.GTS": gerber_mask(design, "top", title),
         f"{prefix}.GBS": gerber_mask(design, "bottom", title),
         f"{prefix}.GTO": gerber_silkscreen(design, title),
@@ -321,7 +333,8 @@ def gerber_zip(project_id: str, prompt: str, spec: dict[str, Any], design: dict[
             f"Board: {spec.get('actual_width_mm')} x {spec.get('actual_height_mm')} mm, {spec.get('layers')} layers, {spec.get('thickness_mm')} mm\r\n"
             f"Routing: {routing.get('summary', {}).get('routed_connections')}/{routing.get('summary', {}).get('total_connections')} connections, "
             f"{routing.get('summary', {}).get('via_count')} vias\r\n"
-            "Layers: GTL top copper, GBL bottom copper, GTS/GBS solder mask, GTO silkscreen, GKO outline, DRL Excellon drill\r\n"
+            f"Layers: {', '.join(gerber_layer_attrs(i, L)[0] for i in range(L))} copper, GTS/GBS solder mask, GTO silkscreen, GKO outline, DRL Excellon drill\r\n"
+            f"Copper stackup: {L} layers (through-hole vias, inner layers routed as signal layers)\r\n"
             "Component data source: " + jlc_library.JLC_ATTRIBUTION + "\r\n"
             "License: " + jlc_library.EASYEDA_LICENSE_FALLBACK + "\r\n"
         ),

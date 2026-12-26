@@ -568,8 +568,65 @@ def synth_mounting_hole(diameter: float = 3.2, pad: float = 5.6) -> dict[str, An
     )
 
 
-def synth_testpad(num: str, x: float = 0.0, y: float = 0.0, size: float = 1.2) -> dict[str, Any]:
-    return _finish("TestPad", [_pad(num, x, y, size, size, shape="ellipse")], {"type": "block", "w": size, "d": size, "h": 0.05, "color": "#c79a45", "cx": x, "cy": y})
+def synth_testpad(num: str, x: float = 0.0, y: float = 0.0, size: float = 1.5) -> dict[str, Any]:
+    # Plated test land (routable copper pad, NOT a mechanical drill hole).
+    return _finish("TestPad-SMD-1.5", [_pad(num, x, y, size, size, shape="ellipse")], {"type": "block", "w": size, "d": size, "h": 0.05, "color": "#c79a45", "cx": x, "cy": y})
+
+
+def synth_sot23_8() -> dict[str, Any]:
+    """SOT-23-8 (pitch 0.65 mm, counter-clockwise pin 1 bottom-left -> 4 top-left, 5 top-right -> 8 bottom-right)."""
+    ys = [-0.975, -0.325, 0.325, 0.975]
+    pads: list[dict[str, Any]] = []
+    left_nums = ["4", "3", "2", "1"]
+    right_nums = ["5", "6", "7", "8"]
+    for y, num in zip(ys, left_nums):
+        pads.append(_pad(num, -1.05, y, 1.0, 0.38, shape="rect"))
+    for y, num in zip(ys, right_nums):
+        pads.append(_pad(num, 1.05, y, 1.0, 0.38, shape="rect"))
+    pads.sort(key=lambda p: int(p["num"]))
+    return _finish("SOT-23-8_L2.9-W1.6-P0.65", pads, {"type": "sot23", "w": 1.7, "d": 2.9, "h": 1.1, "color": BODY_DEFAULT_COLORS["sot23"], "cx": 0.0, "cy": 0.0})
+
+
+def synth_tssop16() -> dict[str, Any]:
+    """TSSOP-16 (pitch 0.65 mm, 0.38 mm lead width -> >=0.25 mm pad-to-pad gap)."""
+    pads: list[dict[str, Any]] = []
+    for i in range(8):
+        y = -2.275 + i * 0.65
+        pads.append(_pad(str(i + 1), -2.7, y, 1.3, 0.38, shape="oval"))
+    for i in range(8):
+        y = -2.275 + i * 0.65
+        pads.append(_pad(str(16 - i), 2.7, y, 1.3, 0.38, shape="oval"))
+    return _finish("TSSOP-16_L5.0-W4.4-P0.65", pads, {"type": "sop", "w": 4.4, "d": 5.0, "h": 1.0, "color": BODY_DEFAULT_COLORS["sop"], "cx": 0.0, "cy": 0.0})
+
+
+def synth_tp4056() -> dict[str, Any]:
+    """TP4056 ESOP-8 with exposed thermal pad 9 (EP -> GND)."""
+    ys = [-1.905, -0.635, 0.635, 1.905]
+    pads: list[dict[str, Any]] = []
+    for y, num in zip(ys, (1, 2, 3, 4)):
+        pads.append(_pad(str(num), -2.6, y, 1.3, 0.65, shape="rect"))
+    for y, num in zip(ys, (8, 7, 6, 5)):
+        pads.append(_pad(str(num), 2.6, y, 1.3, 0.65, shape="rect"))
+    pads.append(_pad("9", 0.0, 0.0, 2.4, 2.4, shape="rect"))
+    return _finish("ESOP-8-EP_L4.9-W3.9-P1.27", pads, {"type": "sop", "w": 3.9, "d": 4.9, "h": 1.5, "color": BODY_DEFAULT_COLORS["sop"], "cx": 0.0, "cy": 0.0})
+
+
+def synth_tf_socket() -> dict[str, Any]:
+    """MicroSD (TF) card socket signal pads 1..8 at 1.1 mm pitch (SD standard numbering)."""
+    pads: list[dict[str, Any]] = []
+    for i in range(8):
+        x = -(7 * 1.1) / 2 + i * 1.1
+        pads.append(_pad(str(i + 1), x, 3.2, 0.7, 1.5, shape="rect"))
+    return _finish("TF-SOCKET-8P-P1.1", pads, {"type": "block", "w": 11.8, "d": 11.2, "h": 1.8, "color": "#b8bec6", "cx": 0.0, "cy": 0.0})
+
+
+def synth_dc_terminal() -> dict[str, Any]:
+    """2P 5.08 mm screw terminal block for external DC input."""
+    pads = [
+        _pad("1", -2.54, 0.0, 2.4, 2.6, shape="ellipse", layer="multi", drill=1.4),
+        _pad("2", 2.54, 0.0, 2.4, 2.6, shape="ellipse", layer="multi", drill=1.4),
+    ]
+    return _finish("CONN-TH_2P-P5.08mm", pads, {"type": "header", "w": 10.16, "d": 7.4, "h": 8.0, "color": "#2b5c8f", "cx": 0.0, "cy": 0.0})
 
 
 SYNTH_TEMPLATES = {
@@ -673,6 +730,22 @@ ROLE_PIN_FALLBACKS: dict[str, dict[str, str]] = {
     "buzzer_smd": {"+": "1", "-": "2"},
     "usb_uart_ch340c": {"VCC": "16", "GND": "1", "TXD": "2", "RXD": "3", "D+": "5", "D-": "6"},
     "usb_uart_cp2102": {"VDD": "6", "VIO": "5", "GND": "3", "TXD": "26", "RXD": "25", "D+": "4", "D-": "5"},
+    "can_transceiver": {"TXD": "1", "D": "1", "GND": "2", "VCC": "3", "RXD": "4", "R": "4", "CANL": "6", "CANH": "7", "RS": "8"},
+    "rs485_transceiver": {"RO": "1", "RE": "2", "DE": "3", "DI": "4", "GND": "5", "A": "6", "B": "7", "VCC": "8"},
+    "ina219": {"IN+": "1", "IN-": "2", "GND": "3", "VS": "4", "VCC": "4", "SCL": "5", "SDA": "6", "A0": "7", "A1": "8"},
+    "charger_tp4056": {"TEMP": "1", "PROG": "2", "GND": "3", "VCC": "4", "BAT": "5", "STDBY": "6", "CHRG": "7", "CE": "8", "EP": "9"},
+    "motor_drv8833": {
+        "NSLEEP": "1", "AOUT1": "2", "AISEN": "3", "AOUT2": "4", "BOUT2": "5", "BISEN": "6", "BOUT1": "7",
+        "NFAULT": "8", "BIN1": "9", "BIN2": "10", "VCP": "11", "VM": "12", "GND": "13", "VINT": "14", "AIN2": "15", "AIN1": "16",
+    },
+    "eth_w5500": {
+        "TXN": "1", "TXP": "2", "RXN": "5", "RXP": "6", "EXRES1": "10", "TOCAP": "20", "VBG": "18", "1V2O": "22",
+        "SPDLED": "24", "LINKLED": "25", "DUPLED": "26", "ACTLED": "27", "VDD": "28", "GND": "29", "XI": "30", "XO": "31",
+        "SCSN": "32", "SCLK": "33", "MISO": "34", "MOSI": "35", "INTN": "36", "RSTN": "37",
+        "AGND": "48", "AVDD": "21",
+    },
+    "header_1x4": {"1": "1", "2": "2", "3": "3", "4": "4"},
+    "sd_socket": {"DAT2": "1", "CD": "2", "DAT3": "2", "CMD": "3", "MOSI": "3", "VDD": "4", "CLK": "5", "SCK": "5", "VSS": "6", "GND": "6", "DAT0": "7", "MISO": "7", "DAT1": "8"},
 }
 
 
@@ -723,4 +796,26 @@ def role_fallback_footprint(role: str, package: str = "", category: str = "") ->
         return synth_usb_c()
     if role == "usb_uart_ch340c":
         return synth_sop(16)
+    if role == "header_1x4":
+        return synth_header(4, 1)
+    if role == "ina219":
+        return synth_sot23_8()
+    if role == "motor_drv8833":
+        return synth_tssop16()
+    if role == "charger_tp4056":
+        return synth_tp4056()
+    if role == "sd_socket":
+        return synth_tf_socket()
+    if role == "eth_w5500":
+        return synth_qfp(48, 7.0, 0.5, 1.4, "LQFP-48")
+    if role in ("can_transceiver", "rs485_transceiver"):
+        return synth_sop(8)
+    if role == "test_point":
+        return synth_testpad("1")
+    if role == "dc_terminal":
+        return synth_dc_terminal()
+    if role in ("battery_conn", "header_2p"):
+        return synth_header(2, 1, pitch=2.0)
+    if role in ("crystal_12m", "crystal_25m"):
+        return synth_crystal_3225()
     return None

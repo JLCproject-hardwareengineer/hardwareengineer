@@ -161,14 +161,14 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
       {error && <div className="mb-3 rounded-xl border border-red-300 bg-red-50 px-3 py-2 text-[11.5px] text-red-700">{error}</div>}
 
       {/* status */}
-      <section className="rounded-xl border border-line/80 bg-white/80 p-3">
+      <section className="rounded-xl border border-line/80 bg-surface/80 p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <span className="text-[12.5px] font-semibold text-ink">嘉立创 CLI 桥接状态</span>
             {modeInfo && <Badge tone={modeInfo.tone}>{modeInfo.label}</Badge>}
             {status?.authenticated && <Badge tone="ok">凭据已就绪</Badge>}
           </div>
-          <button type="button" onClick={() => void loadStatus()} className="inline-flex h-6 items-center rounded-md border border-line bg-white px-2 text-[10px] text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
+          <button type="button" onClick={() => void loadStatus()} className="inline-flex h-6 items-center rounded-md border border-line bg-surface px-2 text-[10px] text-ink-soft transition hover:border-accent/50 hover:text-accent-dark">
             刷新状态
           </button>
         </div>
@@ -215,7 +215,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
 
       <div className="mt-3 grid gap-3 xl:grid-cols-[minmax(0,380px)_minmax(0,1fr)]">
         {/* config */}
-        <section className="rounded-xl border border-line/80 bg-white/80 p-3">
+        <section className="rounded-xl border border-line/80 bg-surface/80 p-3">
           <div className="eyebrow text-muted">CLI 配置</div>
           <div className="mt-2 space-y-2">
             <label className="block">
@@ -224,7 +224,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                 value={exe}
                 onChange={(e) => setExe(e.target.value)}
                 placeholder="例如 jlc-cli / C:\Tools\jlc-cli\jlc-cli.exe"
-                className="mt-1 h-8 w-full rounded-lg border border-line bg-white px-2.5 font-mono text-[11px] text-ink outline-none placeholder:text-muted/70 focus:border-accent/60"
+                className="mt-1 h-8 w-full rounded-lg border border-line bg-surface px-2.5 font-mono text-[11px] text-ink outline-none placeholder:text-muted/70 focus:border-accent/60"
               />
             </label>
             <div className="grid grid-cols-2 gap-2">
@@ -234,7 +234,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                   value={appId}
                   onChange={(e) => setAppId(e.target.value)}
                   placeholder="嘉立创开放平台 App ID"
-                  className="mt-1 h-8 w-full rounded-lg border border-line bg-white px-2.5 font-mono text-[11px] text-ink outline-none placeholder:text-muted/70 focus:border-accent/60"
+                  className="mt-1 h-8 w-full rounded-lg border border-line bg-surface px-2.5 font-mono text-[11px] text-ink outline-none placeholder:text-muted/70 focus:border-accent/60"
                 />
               </label>
               <label className="block">
@@ -245,7 +245,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                   value={appKey}
                   onChange={(e) => setAppKey(e.target.value)}
                   placeholder={cfg?.app_key_set ? "已设置（留空保持不变）" : "嘉立创开放平台 App Key"}
-                  className="mt-1 h-8 w-full rounded-lg border border-line bg-white px-2.5 font-mono text-[11px] text-ink outline-none placeholder:text-muted/70 focus:border-accent/60"
+                  className="mt-1 h-8 w-full rounded-lg border border-line bg-surface px-2.5 font-mono text-[11px] text-ink outline-none placeholder:text-muted/70 focus:border-accent/60"
                 />
               </label>
             </div>
@@ -255,7 +255,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                 value={timeoutS}
                 onChange={(e) => setTimeoutS(e.target.value)}
                 inputMode="numeric"
-                className="mt-1 h-8 w-24 rounded-lg border border-line bg-white px-2.5 font-mono text-[11px] text-ink outline-none focus:border-accent/60"
+                className="mt-1 h-8 w-24 rounded-lg border border-line bg-surface px-2.5 font-mono text-[11px] text-ink outline-none focus:border-accent/60"
               />
             </label>
           </div>
@@ -273,7 +273,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
               type="button"
               onClick={() => void clearConfig()}
               disabled={busy === "save"}
-              className="inline-flex h-7 items-center rounded-lg border border-line bg-white px-2.5 text-[11px] text-ink-soft transition hover:border-accent/50 disabled:opacity-50"
+              className="inline-flex h-7 items-center rounded-lg border border-line bg-surface px-2.5 text-[11px] text-ink-soft transition hover:border-accent/50 disabled:opacity-50"
             >
               清空配置
             </button>
@@ -284,7 +284,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
         </section>
 
         {/* commands */}
-        <section className="rounded-xl border border-line/80 bg-white/80 p-3">
+        <section className="rounded-xl border border-line/80 bg-surface/80 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-[12.5px] font-semibold text-ink">嘉立创建工程命令（{cmds.length || 5}）</div>
@@ -333,7 +333,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
 
       {/* package */}
       {pid && (
-        <section className="mt-3 rounded-xl border border-line/80 bg-white/80 p-3">
+        <section className="mt-3 rounded-xl border border-line/80 bg-surface/80 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-[12.5px] font-semibold text-ink">本地工程包（可导入嘉立创EDA专业版）</div>
@@ -362,7 +362,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                   {pkgFiles.map((f) => {
                     const isScript = f.name.endsWith(".bat") || f.name.endsWith(".sh");
                     return (
-                      <li key={f.name} className="flex items-center justify-between gap-2 rounded-lg border border-line/60 bg-white px-2 py-1">
+                      <li key={f.name} className="flex items-center justify-between gap-2 rounded-lg border border-line/60 bg-surface px-2 py-1">
                         <span className="flex min-w-0 items-center gap-1.5">
                           <Badge tone={isScript ? "accent" : "idle"}>{f.name.split(".").pop()}</Badge>
                           <span className="truncate font-mono text-[10.5px] text-ink">{f.name}</span>
@@ -371,7 +371,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                           <span className="font-mono text-[9.5px] text-muted">{fmtBytes(f.size)}</span>
                           <a
                             href={studioApi.packageFileUrl(pid, f.name)}
-                            className="inline-flex h-6 items-center rounded-md border border-line bg-white px-1.5 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark"
+                            className="inline-flex h-6 items-center rounded-md border border-line bg-surface px-1.5 text-[10px] font-medium text-ink-soft transition hover:border-accent/50 hover:text-accent-dark"
                           >
                             下载
                           </a>
@@ -402,7 +402,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
 
       {/* actions */}
       {pid && (
-        <section className="mt-3 rounded-xl border border-line/80 bg-white/80 p-3">
+        <section className="mt-3 rounded-xl border border-line/80 bg-surface/80 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-[12.5px] font-semibold text-ink">通过 CLI 执行（在嘉立创建工程 / 上传 / 同步 BOM / 报价）</div>
@@ -425,7 +425,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                     "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[11px] font-medium transition disabled:opacity-50",
                     a === "create_project" || a === "all"
                       ? "border-ink bg-ink text-panel hover:bg-ink-soft"
-                      : "border-line bg-white text-ink-soft hover:border-accent/50 hover:text-accent-dark",
+                      : "border-line bg-surface text-ink-soft hover:border-accent/50 hover:text-accent-dark",
                   )}
                 >
                   {isBusy && <Spinner />}
@@ -445,7 +445,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                     <span className="break-all font-mono text-[10px] text-muted">{actionRes.res.binary}</span>
                   </div>
                   {(actionRes.res.results || []).map((r, i) => (
-                    <div key={i} className="mt-2 rounded-lg border border-line/70 bg-white p-2">
+                    <div key={i} className="mt-2 rounded-lg border border-line/70 bg-surface p-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-mono text-[10px] text-ink">$ {r.command}</span>
                         <Badge tone={r.ok ? "ok" : "err"}>exit {r.exit_code}</Badge>
@@ -465,7 +465,7 @@ export function CliPanel({ project }: { project: StudioProject | null }) {
                   {!!(actionRes.res.commands && actionRes.res.commands.length) && (
                     <ul className="mt-1.5 space-y-1.5">
                       {actionRes.res.commands.map((c) => (
-                        <li key={c.id} className="rounded-md border border-amber-200 bg-white/70 p-1.5">
+                        <li key={c.id} className="rounded-md border border-amber-200 bg-surface/70 p-1.5">
                           <div className="flex items-center justify-between gap-2">
                             <span className="text-[10.5px] font-medium text-amber-900">{c.label}</span>
                             <CopyButton text={c.command} />

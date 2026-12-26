@@ -9,6 +9,14 @@ import pytest
 from app.workbench import reasoning, sim, tools
 
 
+@pytest.fixture(autouse=True)
+def _sim_api_key(tmp_path, monkeypatch):
+    """Strict gate: tools and /api/wb/sim/* require a configured API key."""
+    monkeypatch.setenv("WB_DATA_DIR", str(tmp_path))
+    from app.workbench import agent_config
+    agent_config.update_config({"shared": {"provider": "deepseek", "api_key": "sk-test-sim-key", "model": "deepseek-chat", "use_shared": True}})
+
+
 def _sim(netlist: str, analysis: str | None = None, options: dict | None = None) -> dict:
     res = sim.simulate(netlist, analysis, options or {})
     assert res["ok"], res.get("errors")
@@ -314,3 +322,33 @@ def test_new_simulation_tools_and_api_endpoints():
     assert r.status_code == 200 and r.json()["ok"] is True
     r = client.post("/api/wb/sim/svg", json={"netlist": net})
     assert r.status_code == 200 and r.json()["ok"] is True
+
+
+def test_sim_api_requires_api_key_without_key(tmp_path, monkeypatch):
+    empty = tmp_path / "no_key"
+    empty.mkdir()
+    monkeypatch.setenv("WB_DATA_DIR", str(empty))
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.workbench import api
+
+    app = FastAPI()
+    app.include_router(api.router)
+    client = TestClient(app)
+    net = "V1 in 0 5\nR1 in out 1k\nC1 out 0 100n\n.op"
+    for path, body in (
+        ("/api/wb/sim/run", {"netlist": net, "analysis": "auto"}),
+        ("/api/wb/sim/monte-carlo", {"netlist": net, "runs": 4}),
+        ("/api/wb/sim/fourier", {"netlist": "V1 in 0 SIN(0 1 1k)\nR1 in out 1k\n.tran 20u 2m"}),
+        ("/api/wb/sim/svg", {"netlist": net}),
+        ("/api/wb/tools/sim_run/run", {"args": {"netlist": net}}),
+    ):
+        res = client.post(path, json=body)
+        assert res.status_code == 403, (path, res.status_code, res.text)
+        assert res.json()["detail"]["code"] == "api_key_required"
+
+    direct = tools.run_tool("sim_run", {"netlist": net})
+    assert direct["ok"] is False and direct["code"] == "api_key_required"
+    # read-only help stays available
+    assert client.get("/api/wb/sim/help").status_code == 200

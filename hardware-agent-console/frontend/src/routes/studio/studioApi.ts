@@ -174,6 +174,15 @@ export interface StudioSummary {
   wire_length_mm: number;
   traces: number;
   strategy: string;
+  algorithm?: string;
+  optimizer?: string;
+  bends?: number;
+  order_search_steps?: number;
+  blocker_ripups?: number;
+  negotiation_rounds?: number;
+  layer_lengths?: Record<string, number>;
+  inner_length_mm?: number;
+  stackup?: Dict;
   chamfer: boolean;
   route_elapsed_ms: number;
   drc_clean: boolean;
@@ -182,6 +191,15 @@ export interface StudioSummary {
   parse_source: string;
   parse_model?: string | null;
   timings: Record<string, number>;
+  hpwl_before_mm?: number;
+  hpwl_after_mm?: number;
+  placement_optimized?: boolean;
+  pin_conflicts_count?: number;
+  post_opt_runs?: number;
+  post_opt_accepted?: number;
+  via_cost?: number;
+  diff_pairs?: { pair: string; plus: string; minus: string; length_a_mm: number; length_b_mm: number; skew_mm: number }[];
+  diff_pair_skew_max_mm?: number;
 }
 
 export interface StudioProject {
@@ -223,6 +241,10 @@ export interface CreateProjectBody {
   signal_width_mm?: number;
   power_width_mm?: number;
   min_clearance_mm?: number;
+  pin_map?: Record<string, string>;
+  placement_optimize?: boolean;
+  via_cost?: number;
+  post_optimize?: boolean;
 }
 
 export interface RerouteBody {
@@ -232,6 +254,8 @@ export interface RerouteBody {
   signal_width_mm?: number;
   power_width_mm?: number;
   min_clearance_mm?: number;
+  via_cost?: number;
+  post_optimize?: boolean;
 }
 
 export interface ParseResult {
@@ -445,6 +469,25 @@ export interface PinPad {
   num: string;
   name: string;
   net: string | null;
+  label?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  shape?: string;
+  layer?: string;
+  drill?: number;
+  plated?: boolean;
+}
+
+export interface PinComponentBody {
+  type?: string;
+  cx?: number;
+  cy?: number;
+  w?: number;
+  d?: number;
+  h?: number;
+  color?: string;
 }
 
 export interface PinComponent {
@@ -456,6 +499,14 @@ export interface PinComponent {
   package: string;
   part_code?: string | null;
   footprint_name?: string;
+  footprint_source?: string;
+  footprint_modified?: boolean;
+  x?: number;
+  y?: number;
+  rotation?: number;
+  body?: PinComponentBody;
+  courtyard_local?: { x0: number; y0: number; x1: number; y1: number } | null;
+  original_available?: boolean;
   pin_count: number;
   connected_count: number;
   pads: PinPad[];
@@ -469,13 +520,35 @@ export interface ProjectPins {
   attribution: string;
 }
 
+export type PinEditOp =
+  | "set"
+  | "swap"
+  | "disconnect"
+  | "connect"
+  | "update_pad"
+  | "add_pad"
+  | "remove_pad"
+  | "reset_footprint"
+  | "move_comp";
+
 export interface PinEdit {
-  op: "set" | "swap" | "disconnect";
+  op: PinEditOp;
   ref: string;
   pad?: string;
   net?: string | null;
   a?: string;
   b?: string;
+  new_num?: string;
+  label?: string;
+  x?: number;
+  y?: number;
+  w?: number;
+  h?: number;
+  shape?: string;
+  layer?: string;
+  drill?: number;
+  plated?: boolean;
+  rotation?: number;
 }
 
 export interface PinEditResult {
@@ -483,6 +556,7 @@ export interface PinEditResult {
   warnings: string[];
   changed: boolean;
   nets: number;
+  geometry_changed?: boolean;
 }
 
 export interface PinEditResponse extends StudioProject {
@@ -663,10 +737,25 @@ export function fmtMs(ms: number | null | undefined): string {
 }
 
 export const STRATEGY_LABELS: Record<string, string> = {
-  fast: "快速",
-  balanced: "均衡",
-  quality: "质量优先",
-  dense: "高密过孔",
+  fast: "快速（加权 A*）",
+  balanced: "均衡（多起点重启）",
+  quality: "质量优先（阻挡感知重布 + 退火）",
+  dense: "高密过孔（3 态转向 A*）",
+  lowvia: "过孔最少（层偏好）",
+  length: "线长最短（退火排序）",
+  extreme: "极致（转向 A* + 协商重布 + 退火）",
+  power: "电源优先（电源先行 + 转向 A*）",
+  manhattan: "曼哈顿（横/纵层偏好 + 转向 A*）",
+  lowbend: "最少拐角（高转向罚分）",
+  negotiated: "协商拥塞（历史惩罚 + 转向 A*）",
+  evolution: "遗传进化（交叉/变异/精英）",
+  tabu: "禁忌搜索（禁忌表/特赦）",
+  aco: "蚁群算法（信息素排序 + 转向 A*）",
+  rl: "强化学习（Q-Learning + 转向 A*）",
+  ils: "迭代局部搜索（ILS + 转向 A*）",
+  swarm: "粒子群（PSO 权重 + 转向 A*）",
+  beam: "束搜索（Beam + 转向 A*）",
+  hybrid: "混合优化（协商拥塞 + 进化）",
 };
 
 export const CLI_MODE_LABELS: Record<string, { label: string; tone: "ok" | "warn" | "idle" }> = {

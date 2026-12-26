@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { fmtNum, wbApi } from "../wbApi";
 import type { ReasonResult, ScreenProps } from "../wbTypes";
-import { CARD, INPUT, JsonBlock, Section, ScreenShell, WbBadge, WbButton, WbError, WbEmpty, errText } from "../ui";
+import { CARD, INPUT, JsonBlock, Section, ScreenShell, WbBadge, WbButton, WbError, WbEmpty, WbGateNotice, errText } from "../ui";
 
 function ListBlock({ title, items, tone = "default" }: { title: string; items: string[]; tone?: "default" | "warn" }) {
   if (!items?.length) return null;
@@ -21,7 +21,7 @@ function ListBlock({ title, items, tone = "default" }: { title: string; items: s
   );
 }
 
-export function ReasonScreen({ params, navigate, notify }: ScreenProps) {
+export function ReasonScreen({ params, navigate, notify, gateLocked }: ScreenProps) {
   const [q, setQ] = useState(params.q ?? "");
   const [useWeb, setUseWeb] = useState(true);
   const [useLlm, setUseLlm] = useState(true);
@@ -44,6 +44,10 @@ export function ReasonScreen({ params, navigate, notify }: ScreenProps) {
     async (text: string, opts?: { web?: boolean; llm?: boolean; depth?: string }) => {
       const query = text.trim();
       if (!query) return;
+      if (gateLocked) {
+        notify("未配置 API Key：推理面板已被锁定（403 api_key_required）", "err");
+        return;
+      }
       setLoading(true);
       setError("");
       setElapsed(0);
@@ -66,7 +70,7 @@ export function ReasonScreen({ params, navigate, notify }: ScreenProps) {
         if (aliveRef.current) setLoading(false);
       }
     },
-    [useWeb, useLlm, depth, notify],
+    [useWeb, useLlm, depth, notify, gateLocked],
   );
 
   useEffect(() => {
@@ -89,6 +93,9 @@ export function ReasonScreen({ params, navigate, notify }: ScreenProps) {
       actions={<WbButton onClick={() => navigate("home")}>首页</WbButton>}
     >
       <div className="flex flex-col gap-3">
+        {gateLocked && (
+          <WbGateNotice hint="推理面板（本地计算器 / 元件库 / 联网 / LLM 综合）已被锁定：配置 API Key 后才能使用。" />
+        )}
         <div className={`${CARD} p-3`}>
           <div className="flex flex-wrap items-center gap-2">
             <input
@@ -112,8 +119,8 @@ export function ReasonScreen({ params, navigate, notify }: ScreenProps) {
             <label className="flex items-center gap-1.5 font-mono text-[11px] text-[#9fb0a6]">
               <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} /> LLM
             </label>
-            <WbButton variant="primary" onClick={() => void run(q)} disabled={loading || !q.trim()}>
-              {loading ? `推理中 ${(elapsed / 1000).toFixed(1)}s` : "开始推理"}
+            <WbButton variant="primary" onClick={() => void run(q)} disabled={loading || !q.trim() || gateLocked}>
+              {gateLocked ? "🔒 需先配置 API Key" : loading ? `推理中 ${(elapsed / 1000).toFixed(1)}s` : "开始推理"}
             </WbButton>
           </div>
         </div>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { wbApi } from "../wbApi";
 import type { ScreenProps, ToolInfo } from "../wbTypes";
-import { CARD, INPUT, JsonBlock, ScreenShell, WbBadge, WbButton, WbError, WbSpinner, errText, useLoad } from "../ui";
+import { CARD, INPUT, JsonBlock, ScreenShell, WbBadge, WbButton, WbError, WbGateNotice, WbSpinner, errText, useLoad } from "../ui";
 
 interface PropDef {
   type?: string;
@@ -22,7 +22,7 @@ function requiredList(tool: ToolInfo | undefined): string[] {
   return Array.isArray(req) ? (req as string[]) : [];
 }
 
-export function ToolScreen({ params, navigate, notify }: ScreenProps) {
+export function ToolScreen({ params, navigate, notify, gateLocked }: ScreenProps) {
   const name = params.name ?? "";
   const { data, error, loading, reload } = useLoad(() => wbApi.tools(), []);
   const tool = useMemo(() => (data?.tools || []).find((t) => t.name === name), [data, name]);
@@ -93,6 +93,10 @@ export function ToolScreen({ params, navigate, notify }: ScreenProps) {
 
   const run = async () => {
     setRunError("");
+    if (gateLocked) {
+      setRunError("未配置 API Key：工具执行已被锁定（403 api_key_required）");
+      return;
+    }
     const args = buildArgs();
     if (!args) return;
     setRunning(true);
@@ -148,6 +152,9 @@ export function ToolScreen({ params, navigate, notify }: ScreenProps) {
       }
     >
       <div className="flex max-w-[960px] flex-col gap-3">
+        {gateLocked && (
+          <WbGateNotice hint="所有工具（计算 / PCB / BOM / 仿真 / 研究 / AI / 系统）在配置 API Key 前都会被强制拒绝（403 api_key_required）。" />
+        )}
         <div className={`${CARD} p-3.5`}>
           <div className="mb-3 flex items-center gap-2">
             <WbBadge tone="lime">{tool.name}</WbBadge>
@@ -228,8 +235,8 @@ export function ToolScreen({ params, navigate, notify }: ScreenProps) {
             </div>
           )}
           <div className="mt-3 flex items-center gap-2">
-            <WbButton variant="primary" onClick={() => void run()} disabled={running}>
-              {running ? "运行中…" : "运行工具"}
+            <WbButton variant="primary" onClick={() => void run()} disabled={running || gateLocked}>
+              {gateLocked ? "🔒 需先配置 API Key" : running ? "运行中…" : "运行工具"}
             </WbButton>
             {runError && <span className="font-mono text-[11px] text-[#ff8b82]">{runError}</span>}
           </div>

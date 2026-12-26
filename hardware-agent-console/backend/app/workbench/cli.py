@@ -326,7 +326,7 @@ def _render_step(flow: dict[str, Any], step: dict[str, Any]) -> str:
             lines.append(_c(f"  … 其余 {len(r['components']) - 18} 个元件", C.GREY))
     elif sid == "route":
         lines.append(f"  布通 {r.get('routed_connections')}/{r.get('total_connections')} 连接 · 未布通 {r.get('unrouted_connections')} · 过孔 {r.get('via_count')} · 线长 {r.get('wire_length_mm')} mm")
-        lines.append(f"  策略 {r.get('strategy')} · {r.get('passes')} 轮择优 · 倒角 {'开' if r.get('chamfer') else '关'} · 耗时 {r.get('elapsed_ms')} ms")
+        lines.append(f"  策略 {r.get('strategy')}（{r.get('algorithm', '')}）· {r.get('layers', 2)} 层 · {r.get('passes')} 轮择优 · 倒角 {'开' if r.get('chamfer') else '关'} · 耗时 {r.get('elapsed_ms')} ms")
     elif sid == "drc":
         ok = r.get("clean")
         lines.append(_c(f"  {'✓ DRC 通过 · 0 违规' if ok else '✗ 存在 ' + str(r.get('violation_count')) + ' 项待处理'}", C.GREEN if ok else C.AMBER))
@@ -861,7 +861,7 @@ def main(argv: list[str] | None = None) -> int:
                 words = words[:i] + words[i + 2:]
         prompt = " ".join(w for w in words if w != "--all")
         if not prompt:
-            print("usage: flow <prompt> [--strategy fast|balanced|quality|dense] [--all]"); return 2
+            print("usage: flow <prompt> [--strategy fast|balanced|quality|dense|lowvia|length|extreme|power|manhattan|lowbend|negotiated|evolution|tabu|aco|rl|ils|swarm|beam|hybrid] [--all]"); return 2
         from . import agent_config
         try:
             fl = run_flow_screens(prompt, all_steps=("--all" in args) or not _tty(), strategy=strategy)

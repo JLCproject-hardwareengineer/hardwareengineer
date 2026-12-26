@@ -93,7 +93,7 @@ export function VideoPanel({ project }: { project: StudioProject }) {
           </div>
         </div>
         <div className="flex items-center gap-1.5">
-          <label className="flex h-7 items-center gap-1 rounded-lg border border-line bg-white/80 px-2 text-[10.5px] text-muted">
+          <label className="flex h-7 items-center gap-1 rounded-lg border border-line bg-surface/80 px-2 text-[10.5px] text-muted">
             时长
             <select
               value={seconds}
@@ -104,7 +104,7 @@ export function VideoPanel({ project }: { project: StudioProject }) {
               {[3, 6, 10, 15].map((v) => <option key={v} value={v}>{v} 秒</option>)}
             </select>
           </label>
-          <label className="flex h-7 items-center gap-1 rounded-lg border border-line bg-white/80 px-2 text-[10.5px] text-muted">
+          <label className="flex h-7 items-center gap-1 rounded-lg border border-line bg-surface/80 px-2 text-[10.5px] text-muted">
             帧率
             <select
               value={fps}
@@ -135,7 +135,7 @@ export function VideoPanel({ project }: { project: StudioProject }) {
               onClick={() => setStyle(s.id)}
               className={cn(
                 "group rounded-xl border p-3 text-left transition",
-                active ? "border-accent/50 bg-accent-soft" : "border-line/80 bg-white/85 hover:border-accent/40 hover:bg-white",
+                active ? "border-accent/50 bg-accent-soft" : "border-line/80 bg-surface/85 hover:border-accent/40 hover:bg-surface",
               )}
             >
               <div className="flex items-center justify-between gap-2">
@@ -156,7 +156,7 @@ export function VideoPanel({ project }: { project: StudioProject }) {
         })}
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line/80 bg-white/75 px-3 py-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-line/80 bg-surface/75 px-3 py-2">
         <button
           type="button"
           onClick={() => void generate(style)}
@@ -186,7 +186,7 @@ export function VideoPanel({ project }: { project: StudioProject }) {
               <a
                 href={playSrc}
                 download
-                className="inline-flex h-6 items-center rounded-md border border-white/20 px-2 text-[10px] font-medium text-white/80 hover:bg-white/10"
+                className="inline-flex h-6 items-center rounded-md border border-white/20 px-2 text-[10px] font-medium text-white/80 hover:bg-surface/10"
               >
                 下载 MP4
               </a>
@@ -212,7 +212,7 @@ export function VideoPanel({ project }: { project: StudioProject }) {
             </div>
           )}
         </div>
-        <div className="rounded-xl border border-line/80 bg-white/75 p-3">
+        <div className="rounded-xl border border-line/80 bg-surface/75 p-3">
           <div className="eyebrow text-muted">视频来源</div>
           <ul className="mt-2 space-y-1.5 text-[10.5px] leading-relaxed text-ink-soft">
             <li>· 板框 / 厚度 / 阻焊颜色</li>

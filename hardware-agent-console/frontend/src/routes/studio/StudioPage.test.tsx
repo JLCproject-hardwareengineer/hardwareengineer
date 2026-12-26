@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -702,7 +702,7 @@ describe("StudioPage", () => {
     );
     renderPage();
     await waitFor(() => expect(screen.getByTestId("studio-gate-banner")).toBeInTheDocument());
-    expect(screen.getByTestId("studio-gate-banner")).toHaveTextContent("创建电路板前必须配置 AI API Key");
+    expect(screen.getByTestId("studio-gate-banner")).toHaveTextContent("未配置 AI API Key：解析需求、新建工程、重新布线、DRC、引脚编辑、下载导出、工程打包、视频渲染、库同步都会被强制拒绝");
     expect(screen.getByRole("link", { name: /去配置 API Key/ })).toHaveAttribute("href", "/lab?tab=keys");
     const submit = screen.getByRole("button", { name: /创建电路板需先配置 API Key/ });
     expect(submit).toBeDisabled();
@@ -746,5 +746,176 @@ describe("StudioPage", () => {
     expect(body).toMatchObject({ scope: "catalog", pages: 50, page_size: 100, fetch_detail: false, delay_s: 0.45, reset_cursor: false });
     await waitFor(() => expect(screen.getByText(/已枚举 50\/50 页 · 新增 \+1000/)).toBeInTheDocument());
     expect(screen.getAllByText(/本地库 1050/).length).toBeGreaterThan(0);
+  });
+
+  it("appends quick peripheral keywords to the prompt without duplicates", async () => {
+    stubFetch(baseHandler());
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(screen.getByText(/官方封装 16/)).toBeInTheDocument());
+    const textarea = screen.getByPlaceholderText(/描述你的板子/) as HTMLTextAreaElement;
+    const before = textarea.value;
+    const chip = screen.getByRole("button", { name: "+ CAN 总线" });
+    expect(chip).toHaveAttribute("aria-pressed", "false");
+    await user.click(chip);
+    expect(textarea.value).toBe(`${before}，CAN 总线`);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    await user.click(chip);
+    expect(textarea.value.split("CAN 总线").length - 1).toBe(1);
+  });
+
+  it("edits pad geometry, adds / removes pads and resets the footprint from the pin editor", async () => {
+    const project = makeProject();
+    const pinsPayload = {
+      project_id: project.id,
+      revision: 1,
+      attribution: ATTRIBUTION,
+      components: [
+        {
+          ref: "U1",
+          role: "mcu_stm32",
+          display_role: "MCU 主控",
+          value: "STM32F103C8T6",
+          mpn: "STM32F103C8T6",
+          package: "LQFP-48",
+          part_code: "C8734",
+          footprint_name: "LQFP-48",
+          footprint_source: "jlc_library",
+          footprint_modified: false,
+          x: 30,
+          y: 25,
+          rotation: 0,
+          body: { type: "qfp", cx: 0, cy: 0, w: 7, d: 7, h: 1.4, color: "#1b1d1f" },
+          courtyard_local: { x0: -5, y0: -5, x1: 5, y1: 5 },
+          original_available: true,
+          pin_count: 3,
+          connected_count: 2,
+          pads: [
+            { num: "1", name: "VBAT", label: "VBAT", net: "+3V3", x: -4.5, y: 0, w: 0.6, h: 1.4, shape: "rect", layer: "top", drill: 0, plated: false },
+            { num: "2", name: "PC13", label: "PC13", net: "IO_PC13", x: -2, y: 0, w: 0.6, h: 1.4, shape: "rect", layer: "top", drill: 0, plated: false },
+            { num: "3", name: "NC", label: "NC", net: null, x: 0.5, y: 0, w: 0.6, h: 1.4, shape: "rect", layer: "top", drill: 0, plated: false },
+          ],
+        },
+      ],
+      nets: [
+        { name: "+3V3", class: "power", width: 0.3, color: "#d97706", pad_count: 5 },
+        { name: "IO_PC13", class: "signal", width: 0.2, color: "#c8432f", pad_count: 2 },
+      ],
+    };
+    const pinCalls: { edits: { op: string; ref: string; pad?: string; net?: string | null; w?: number; x?: number; y?: number }[] }[] = [];
+    stubFetch(
+      baseHandler((url, init) => {
+        if (url.pathname === "/api/studio/projects" && (!init?.method || init.method === "GET")) {
+          return { items: [{ id: project.id, created_at: project.created_at, updated_at: project.updated_at, prompt: project.prompt, revision: 1, summary: project.summary, has_package: false }], total: 1 };
+        }
+        if (url.pathname === `/api/studio/projects/${project.id}` && (!init?.method || init.method === "GET")) return project;
+        if (url.pathname === `/api/studio/projects/${project.id}/pins` && (!init?.method || init.method === "GET")) return pinsPayload;
+        if (url.pathname === `/api/studio/projects/${project.id}/pins` && init?.method === "POST") {
+          const body = init.body ? JSON.parse(String(init.body)) : { edits: [] };
+          pinCalls.push(body);
+          return {
+            ...project,
+            revision: 2,
+            pin_edit_result: { applied: body.edits.map((e: { op: string; ref: string; pad?: string }) => `${e.op} ${e.ref}.${e.pad || ""}`), warnings: [], changed: true, nets: 2, geometry_changed: true },
+          };
+        }
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await waitFor(() => expect(screen.getByText(/官方封装 16/)).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /STM32 四层开发板/ }));
+    await waitFor(() => expect(screen.getByTestId("board-2d-svg")).toBeInTheDocument());
+    await user.click(screen.getByRole("tab", { name: "引脚编辑" }));
+    await waitFor(() => expect(screen.getByTestId("footprint-canvas")).toBeInTheDocument());
+
+    // select pad 1 from the table, change its width and stage the update_pad edit
+    const clickTableRow = async (padName: string) => {
+      const cell = screen.getAllByText(padName).find((el) => el.closest("table"));
+      expect(cell).toBeTruthy();
+      await user.click(cell as HTMLElement);
+    };
+    await clickTableRow("VBAT");
+    const widthInput = await screen.findByLabelText("焊盘宽度");
+    await user.clear(widthInput);
+    await user.type(widthInput, "1.2");
+    await user.click(screen.getByRole("button", { name: "暂存焊盘修改" }));
+    expect(screen.getByText(/^U1\.1 焊盘修改（尺寸 1\.2×/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /应用并重新布线/ }));
+    await waitFor(() => expect(pinCalls).toHaveLength(1));
+    expect(pinCalls[0].edits).toEqual([{ op: "update_pad", ref: "U1", pad: "1", w: 1.2 }]);
+    await waitFor(() => expect(screen.getByText(/已应用 1 处引脚修改并重新布线/)).toBeInTheDocument());
+
+    // after the reload: stage add_pad then remove_pad, then reset_footprint replaces footprint ops
+    await waitFor(() => expect(screen.getByLabelText("U1 焊盘 1 网络")).toBeInTheDocument());
+    const newPadInput = screen.getByLabelText("新增焊盘编号");
+    await user.clear(newPadInput);
+    await user.type(newPadInput, "4");
+    await user.click(screen.getByRole("button", { name: "＋ 新增焊盘" }));
+    expect(screen.getByText(/^U1 新增焊盘 4$/)).toBeInTheDocument();
+    await clickTableRow("NC");
+    await user.click(screen.getByRole("button", { name: "删除焊盘" }));
+    expect(screen.getByRole("button", { name: "确认删除焊盘？" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "确认删除焊盘？" }));
+    expect(screen.getByText(/^U1 删除焊盘 3$/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "恢复原始封装" }));
+    await user.click(screen.getByRole("button", { name: "确认恢复原始封装？" }));
+    expect(screen.getByText(/^U1 恢复原始封装$/)).toBeInTheDocument();
+    expect(screen.queryByText(/^U1 新增焊盘 4$/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /应用并重新布线/ }));
+    await waitFor(() => expect(pinCalls).toHaveLength(2));
+    expect(pinCalls[1].edits).toEqual([{ op: "reset_footprint", ref: "U1" }]);
+  });
+
+  it("opens the pin editor from the 2D board view and toggles pin numbers", async () => {
+    const project = makeProject();
+    const pinsPayload = {
+      project_id: project.id,
+      revision: 1,
+      attribution: ATTRIBUTION,
+      components: [
+        {
+          ref: "U1",
+          role: "mcu_stm32",
+          display_role: "MCU 主控",
+          value: "STM32F103C8T6",
+          mpn: "STM32F103C8T6",
+          package: "LQFP-48",
+          part_code: "C8734",
+          footprint_name: "LQFP-48",
+          pin_count: 1,
+          connected_count: 1,
+          pads: [{ num: "1", name: "VBAT", label: "VBAT", net: "+3V3", x: 0, y: 0, w: 1, h: 1, shape: "rect", layer: "top", drill: 0 }],
+        },
+      ],
+      nets: [{ name: "+3V3", class: "power", width: 0.3, color: "#d97706", pad_count: 1 }],
+    };
+    stubFetch(
+      baseHandler((url, init) => {
+        if (url.pathname === "/api/studio/projects" && (!init?.method || init.method === "GET")) {
+          return { items: [{ id: project.id, created_at: project.created_at, updated_at: project.updated_at, prompt: project.prompt, revision: 1, summary: project.summary, has_package: false }], total: 1 };
+        }
+        if (url.pathname === `/api/studio/projects/${project.id}` && (!init?.method || init.method === "GET")) return project;
+        if (url.pathname === `/api/studio/projects/${project.id}/pins` && (!init?.method || init.method === "GET")) return pinsPayload;
+        return undefined;
+      }),
+    );
+    const user = userEvent.setup();
+    const { container } = renderPage();
+    await waitFor(() => expect(screen.getByText(/官方封装 16/)).toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /STM32 四层开发板/ }));
+    const svg = await screen.findByTestId("board-2d-svg");
+    expect(svg.querySelector('[data-layer="pads"] text')).toBeNull();
+    await user.click(screen.getByRole("button", { name: "引脚号" }));
+    expect(svg.querySelector('[data-layer="pads"] text')?.textContent).toBe("1");
+
+    // click the component body in the 2D view -> jumps to the pin editor with U1 selected
+    const comps = container.querySelector('[data-layer="components"]');
+    const bodyRect = comps ? comps.querySelectorAll("rect")[1] : null;
+    expect(bodyRect).not.toBeNull();
+    fireEvent.click(bodyRect as Element);
+    await waitFor(() => expect(screen.getByLabelText("U1 焊盘 1 网络")).toBeInTheDocument());
+    expect(screen.getByRole("tab", { name: "引脚编辑" })).toHaveAttribute("aria-selected", "true");
   });
 });

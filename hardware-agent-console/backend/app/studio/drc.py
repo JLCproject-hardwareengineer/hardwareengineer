@@ -10,6 +10,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from .layers import all_layer_names, layer_count, pad_layers
+
 EPS = 1e-6
 
 
@@ -137,6 +139,8 @@ class _Scene:
         self.spec = spec
         self.W = float(spec.get("actual_width_mm") or spec.get("width_mm") or 60.0)
         self.H = float(spec.get("actual_height_mm") or spec.get("height_mm") or 40.0)
+        self.layers = layer_count(spec)
+        self.layer_names = all_layer_names(self.layers)
         self.nets = {int(n["id"]): n["name"] for n in design.get("nets") or []}
         self.pads: list[dict[str, Any]] = []
         self.traces: list[dict[str, Any]] = []  # segments
@@ -166,7 +170,8 @@ class _Scene:
                             net_id = int(n["id"])
                             break
                 layer_attr = pad.get("layer") or "top"
-                layers = ("top", "bottom") if layer_attr == "multi" else (("top",) if layer_attr == "top" else ("bottom",))
+                # Through-hole pads exist on every copper layer (2/4/6/8).
+                layers = tuple(pad_layers(layer_attr, self.layers))
                 core, r = _pad_shape(pad)
                 x0, y0, x1, y1 = core
                 self.pads.append({
@@ -204,6 +209,7 @@ class _Scene:
                     "width": w,
                     "ax": ax, "ay": ay, "bx": bx, "by": by,
                     "fanout": bool(tr.get("fanout")),
+                    "length_mm": round(math.hypot(bx - ax, by - ay), 3),
                     "bbox": (min(ax, bx) - hw, min(ay, by) - hw, max(ax, bx) + hw, max(ay, by) + hw),
                 })
 
@@ -483,6 +489,7 @@ def run_drc(
             "trace_segments": len(scn.traces),
             "vias": len(scn.vias),
             "nets": len(design.get("nets") or []),
+            "layers": scn.layers,
         },
     }
 
@@ -501,9 +508,14 @@ def manufacturability_report(
     summary = (routing or {}).get("summary") or {}
     traces = scn.traces
     vias = scn.vias
-    top = sum(t.get("length_mm", 0.0) for t in traces if t["layer"] == "top")
-    bottom = sum(t.get("length_mm", 0.0) for t in traces if t["layer"] == "bottom")
-    total_len = top + bottom
+    layer_lengths = {name: 0.0 for name in scn.layer_names}
+    for t in traces:
+        seg_len = float(t.get("length_mm") or math.hypot(t["bx"] - t["ax"], t["by"] - t["ay"]))
+        layer_lengths[t["layer"]] = layer_lengths.get(t["layer"], 0.0) + seg_len
+    top = layer_lengths.get("top", 0.0)
+    bottom = layer_lengths.get("bottom", 0.0)
+    inner = sum(v for k, v in layer_lengths.items() if k.startswith("inner"))
+    total_len = sum(layer_lengths.values())
     w = float(spec.get("actual_width_mm") or spec.get("width_mm") or 1.0)
     h = float(spec.get("actual_height_mm") or spec.get("height_mm") or 1.0)
     area = max(w * h, 1e-6)
@@ -522,8 +534,10 @@ def manufacturability_report(
         rec.append(f"还有 {unrouted} 条未布通连接，优先检查受阻网络的引脚密度与线宽")
     if violations:
         rec.append(f"DRC 仍有 {violations} 项违规，先处理几何间距再考虑缩短走线")
-    if total_len and abs(top - bottom) / total_len > 0.35:
+    if scn.layers == 2 and total_len and abs(top - bottom) / total_len > 0.35:
         rec.append("上下层走线长度差异较大，可调整过孔位置以均衡铜层分布")
+    if scn.layers > 2 and total_len > 0 and inner <= 0:
+        rec.append("多层板内层尚未走线，可提高内层利用率以缓解顶层/底层拥塞")
     if vias and len(vias) / max(area / 100.0, 1.0) > 8:
         rec.append("过孔密度偏高，考虑改用更宽的布线通道或减少换层次数")
     if not rec:
@@ -540,6 +554,9 @@ def manufacturability_report(
             "total_length_mm": round(total_len, 2),
             "top_length_mm": round(top, 2),
             "bottom_length_mm": round(bottom, 2),
+            "inner_length_mm": round(inner, 2),
+            "layer_lengths": {k: round(v, 2) for k, v in layer_lengths.items()},
+            "layers": scn.layers,
             "layer_balance_pct": round(min(top, bottom) / max(top, bottom, 1e-6) * 100.0, 1),
             "drc_violations": violations,
             "board_area_mm2": round(area, 2),
