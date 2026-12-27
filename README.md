@@ -131,7 +131,7 @@ hardware-agent-console\start-studio.bat
 打开一个终端（PowerShell 或 bash 都行），执行：
 
 ```bash
-cd C:/Users/appler/Desktop/lowmicrogravity/hardwareengineer/hardware-agent-console/backend
+cd C:/Users/appler/Desktop/hardwareengineer/hardware-agent-console/backend
 
 # 用仓库自带的虚拟环境（推荐，依赖都装好了）
 ../../.venv/Scripts/python.exe -m uvicorn studio_server:app --host 127.0.0.1 --port 8010
@@ -176,7 +176,7 @@ curl http://127.0.0.1:8010/api/wb/catalog/part/C8734
 如果你改了 `frontend/src/` 里的 TypeScript 代码，要重新打包，后端才能给你新页面：
 
 ```bash
-cd C:/Users/appler/Desktop/lowmicrogravity/hardwareengineer/hardware-agent-console/frontend
+cd C:/Users/appler/Desktop/hardwareengineer/hardware-agent-console/frontend
 npm install        # 第一次装依赖时跑一次
 npm run build      # 会先做 tsc 类型检查，再 vite build 打包到 dist/
 ```
@@ -1254,43 +1254,6 @@ print(urllib.request.urlopen(req).read().decode()[:600])
 **状态机细节**：每个 `flow` 对象有 `status`（`running` / `done` / `error`）、`current_step`、`steps[i].status`（`pending`/`running`/`done`/`error`）和 `steps[i].error`。某步抛异常时会捕获成 `TypeError/RuntimeError: ...` 字符串写进 `step["error"]` 并把整个流程置为 `error`，前端能直接把红字错误显示出来，而不是无声卡住。
 
 ---
-
-## 七、数据与文件都在哪些目录
-
-```text
-C:\Users\appler\Desktop\lowmicrogravity\hardwareengineer\
-├── README.md                                  ← 就是这份（唯一一份说明文档）
-├── AGENTS.md                                  ← 设计证据契约/系统提示
-├── movie\                                     ← 两个讲解大视频（B站同款本地原片；历史演示存档）
-│   ├── HardwareEngineer_三项目实例讲解_弹幕解说版.mp4（19.69 MB，5分43秒）
-│   └── HardwareEngineer_功能介绍_能做什么.mp4（11.01 MB，4分02秒）
-├── lcsc-parts-7m\                             ← 729万料号小文件导出（本地保留，Git 代码包不含，获取见 2.6）
-│   ├── part-000.tsv.xz ... part-145.tsv.xz
-│   └── manifest.json                          ← 每个文件多少条、起止料号
-└── hardware-agent-console\
-    ├── start-studio.bat                       ← 一键启动（端口 8010）
-    ├── start-studio.sh / open-console.bat      ← Linux/Mac 启动脚本 / OpenCode 启动脚本
-    ├── release-assets\                        ← 准备上传到 GitHub Release 的附件（已 gitignore，本地硬链接不占额外盘）
-    │   ├── part-000.lcs ... part-013.lcs       ← 14 个主分片
-    │   └── manifest.json / catalog-release-index.json / jlc-library-slim.sqlite3 / lcsc-parts-7m.zip
-    ├── scripts\
-    │   ├── build_showcase_video.py            ← 生成三项目视频的脚本
-    │   ├── build_intro_video.py               ← 生成功能介绍视频的脚本
-    │   ├── export_small_files.py              ← 导出 146 个小文件的脚本
-    │   ├── rebuild_staging_from_small_files.py← 从 146 个 xz 小文件离线重建 staging 中间库
-    │   ├── prepare_catalog_release.py         ← 生成 release-assets 待上传附件 + 内置索引
-    │   ├── upload_catalog_release.py          ← 调 gh CLI 一键创建/覆盖 catalog-v1 Release
-    │   └── download_catalog.py                ← 独立下载脚本（不开后端也能下硬件库）
-    ├── backend\
-    │   ├── studio_server.py                   ← 主后端服务（SPA + /api/studio + /api/wb）
-    │   └── app\
-    │       ├── studio\                        ← 解析/原理图/布线/DRC/导出/3D/视频（jlc_library.py 精简库兼容）
-    │       └── workbench\                     ← 分片库/仿真/实时接口/百科/流程/API/CLI
-    │           ├── catalog_download.py        ← 按需下载引擎（断点续传 + manifest 最后装 + 热加载）
-    │           └── catalog_release_index.json ← 代码内置的文件清单与 SHA-256 索引（Release 索引拉不到时兜底）
-    └── frontend\src\                          ← 前端源码（hub / opencode / studio / wb / workflows）
-        └── routes\hub\CatalogDownloadCard.tsx ← 嵌入「芯片库」标签页的按需下载卡片组件
-```
 
 ### 7.1 运行时数据目录补充（不在仓库根目录但经常要找的）
 
@@ -2840,3 +2803,4 @@ print("bug caught:", rv["verification"]["passed"] is False, "mismatches:", rv["v
   - 平台始终遵守嘉立创不下单、不自动支付红线：任何下单动作都必须由用户本人到 `jlc.com` 人工确认。
 
 ---
+#嘉立创EDA #AI生态热身赛
