@@ -7,7 +7,7 @@ import json
 import queue
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import StreamingResponse
@@ -571,13 +571,35 @@ def wb_mcp_rpc(body: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/sim/help")
 def wb_sim_help() -> dict[str, Any]:
-    return sim_mod.netlist_help()
+    from . import logic_sim, sim_extra
+    info = dict(sim_mod.netlist_help())
+    info["extra_analyses"] = list(sim_extra.EXTRA_ANALYSES)
+    info["extra_analysis_notes"] = {
+        "noise": "options: out(输出节点), src(参考输入源), fstart, fstop, points, sweep('dec'/'lin'), temp_c",
+        "tf": "options: output(输出节点), input_src(输入电压源名, 如 V1)",
+        "temp": "options: tstart/temp_min(起始温度°C, 默认-40), tstop(终止温度°C, 默认125; 亦支持 start/stop), points, node",
+        "sens": "options: node(观测节点), rel_step(相对步长, 默认0.005)",
+        "power": "options: load_ref(负载器件名, 可选)",
+        "stability": "options: node(环路观测节点), fstart, fstop, points, sweep, target_db",
+        "eye": "options: node, bitrate(bps), threshold_v；网表需含瞬态激励(PULSE等)",
+        "group_delay": "options: node, fstart, fstop, points, sweep",
+        "impedance": "options: node_p(端口正节点), node_n(默认'0'), fstart, fstop, points, sweep",
+        "corner": "options: watch(观测节点), corner_analysis('op'/'dc'/'ac'), tolerance(默认0.1), include_all, full_factorial",
+    }
+    info["logic_gates"] = list(logic_sim.GATE_TYPES) + ["dff(时钟上升沿触发, 可选同步复位与位宽)"]
+    info["logic_presets"] = [{"id": p["id"], "title": p["title"]} for p in logic_sim.LOGIC_PRESETS]
+    info["system_sim_kinds"] = ["buck", "boost", "thermal", "battery", "pid", "motor"]
+    return info
 
 
 @router.post("/sim/run")
 def wb_sim_run(body: SimBody) -> dict[str, Any]:
     _require_gate()
-    result = sim_mod.simulate(body.netlist, body.analysis, body.options)
+    from . import sim_extra
+    if body.analysis in sim_extra.EXTRA_ANALYSES:
+        result = sim_extra.analyze(body.netlist, body.analysis, body.options)
+    else:
+        result = sim_mod.simulate(body.netlist, body.analysis, body.options)
     return store.public(result)
 
 
@@ -606,3 +628,196 @@ def wb_sim_fourier(body: SimFourierBody) -> dict[str, Any]:
 def wb_sim_svg(body: SimSvgBody) -> dict[str, Any]:
     _require_gate()
     return store.public(sim_mod.schematic_svg(body.netlist, width=body.width))
+
+
+# ---------------------------------------------------------------------------
+# Extended simulations: SPICE extra analyses, digital logic, Verilog RTL, system physics
+# ---------------------------------------------------------------------------
+
+
+class SimAdvancedBody(BaseModel):
+    netlist: str
+    options: dict[str, Any] = Field(default_factory=dict)
+
+
+class LogicSimBody(BaseModel):
+    netlist: str = ""
+    preset: str | None = None
+    vectors: list[dict[str, Any]] | None = None
+    clock: str = "clk"
+    inputs: list[str] | None = None
+    outputs: list[str] | None = None
+    truth_table: bool = True
+
+
+class VerilogSimBody(BaseModel):
+    code: str = ""
+    preset: str | None = None
+    vectors: list[dict[str, Any]] | None = None
+    cycles: int = 24
+    clock: str | None = "clk"
+    module_name: str | None = None
+
+
+class SystemSimBody(BaseModel):
+    kind: Literal["buck", "boost", "thermal", "battery", "pid", "motor"]
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+def _run_extra_analysis(netlist: str, analysis: str, options: dict[str, Any]) -> dict[str, Any]:
+    from . import sim_extra
+    res = sim_extra.analyze(netlist, analysis, options)
+    return store.public(res)
+
+
+@router.get("/sim/extra-presets")
+def wb_sim_extra_presets() -> dict[str, Any]:
+    from . import sim_extra
+    return {"presets": store.public(sim_extra.SIM_EXTRA_PRESETS), "analyses": list(sim_extra.EXTRA_ANALYSES)}
+
+
+@router.post("/sim/advanced")
+def wb_sim_advanced(body: SimAdvancedBody, analysis: str = Query(...)) -> dict[str, Any]:
+    _require_gate()
+    from . import sim_extra
+    if analysis not in sim_extra.EXTRA_ANALYSES:
+        raise HTTPException(status_code=400, detail=f"不支持的扩展分析类型：{analysis}")
+    return _run_extra_analysis(body.netlist, analysis, body.options)
+
+
+@router.post("/sim/noise")
+def wb_sim_noise(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "noise", body.options)
+
+
+@router.post("/sim/tf")
+def wb_sim_tf(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "tf", body.options)
+
+
+@router.post("/sim/temp-sweep")
+def wb_sim_temp_sweep(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "temp", body.options)
+
+
+@router.post("/sim/sensitivity")
+def wb_sim_sensitivity(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "sens", body.options)
+
+
+@router.post("/sim/power")
+def wb_sim_power(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "power", body.options)
+
+
+@router.post("/sim/stability")
+def wb_sim_stability(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "stability", body.options)
+
+
+@router.post("/sim/eye")
+def wb_sim_eye(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "eye", body.options)
+
+
+@router.post("/sim/group-delay")
+def wb_sim_group_delay(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "group_delay", body.options)
+
+
+@router.post("/sim/impedance")
+def wb_sim_impedance(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "impedance", body.options)
+
+
+@router.post("/sim/corner")
+def wb_sim_corner(body: SimAdvancedBody) -> dict[str, Any]:
+    _require_gate()
+    return _run_extra_analysis(body.netlist, "corner", body.options)
+
+
+@router.get("/sim/logic-presets")
+def wb_sim_logic_presets() -> dict[str, Any]:
+    from . import logic_sim
+    return {"presets": logic_sim.LOGIC_PRESETS, "gates": list(logic_sim.GATE_TYPES)}
+
+
+@router.post("/sim/logic")
+def wb_sim_logic(body: LogicSimBody) -> dict[str, Any]:
+    _require_gate()
+    from . import logic_sim
+    netlist = body.netlist
+    vectors = body.vectors
+    inputs, outputs = body.inputs, body.outputs
+    if not netlist.strip() and body.preset:
+        p = next((x for x in logic_sim.LOGIC_PRESETS if x.get("id") == body.preset), None)
+        if not p:
+            raise HTTPException(status_code=400, detail=f"未知数字逻辑示例：{body.preset}")
+        netlist = p["netlist"]
+        vectors = vectors if vectors is not None else p.get("vectors")
+        inputs = inputs if inputs is not None else p.get("inputs")
+        outputs = outputs if outputs is not None else p.get("outputs")
+    if not netlist.strip():
+        raise HTTPException(status_code=400, detail="请提供逻辑门网表 netlist 或 preset")
+    return store.public(logic_sim.simulate_logic(netlist, vectors=vectors, clock=body.clock, inputs=inputs, outputs=outputs, truth_table=body.truth_table))
+
+
+@router.get("/sim/verilog-presets")
+def wb_sim_verilog_presets() -> dict[str, Any]:
+    from . import hdl_mage
+    items = [{"id": k, "label": v.get("label"), "module_name": v.get("default_name"), "code": v["rtl"].replace("{mod}", v["default_name"])} for k, v in hdl_mage.TEMPLATES.items()]
+    return {"presets": items}
+
+
+@router.post("/sim/verilog")
+def wb_sim_verilog(body: VerilogSimBody) -> dict[str, Any]:
+    _require_gate()
+    from . import verilog_sim
+    from .tools import _verilog_preset_vectors
+    code = body.code.strip()
+    module_name = body.module_name
+    if not code and body.preset:
+        from . import hdl_mage
+        t = hdl_mage.TEMPLATES.get(body.preset)
+        if not t:
+            raise HTTPException(status_code=400, detail=f"未知 Verilog 模板：{body.preset}")
+        module_name = module_name or t["default_name"]
+        code = t["rtl"].replace("{mod}", module_name)
+    if not code:
+        raise HTTPException(status_code=400, detail="请提供 Verilog 代码 code 或模板 preset")
+    vectors = body.vectors if body.vectors is not None else _verilog_preset_vectors(code, max(4, min(int(body.cycles), 500)))
+    return store.public(verilog_sim.simulate_vectors(code, vectors, clock=body.clock, module_name=module_name))
+
+
+@router.post("/sim/system")
+def wb_sim_system(body: SystemSimBody) -> dict[str, Any]:
+    _require_gate()
+    from . import system_sim
+    p = dict(body.params or {})
+    try:
+        if body.kind == "buck":
+            res = system_sim.simulate_buck(**p)
+        elif body.kind == "boost":
+            res = system_sim.simulate_boost(**p)
+        elif body.kind == "thermal":
+            res = system_sim.thermal_transient(**p)
+        elif body.kind == "battery":
+            res = system_sim.battery_discharge(**p)
+        elif body.kind == "pid":
+            res = system_sim.pid_closed_loop(**p)
+        else:
+            res = system_sim.dc_motor_sim(**p)
+    except TypeError as exc:
+        raise HTTPException(status_code=422, detail=f"参数错误：{exc}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return store.public(res)

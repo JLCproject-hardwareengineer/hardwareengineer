@@ -501,6 +501,44 @@ def apply_pin_edits(design: dict[str, Any], spec: dict[str, Any], edits: list[di
                 _add(na, ref, b)
             applied.append(f"{ref}.{a}（{na or '空'}）↔ {ref}.{b}（{nb or '空'}）")
             continue
+        if op == "label_pin":
+            pad_l = str(edit.get("pad") or "").strip()
+            if not pad_l or pad_l not in pad_sets[ref]:
+                warnings.append(f"第 {idx + 1} 条修改已忽略：{ref} 的封装不含焊盘 {pad_l or '?'}")
+                continue
+            lbl = str(edit.get("label") or "").strip()[:40]
+            labels_d = comp.setdefault("pin_labels", {})
+            if lbl:
+                if labels_d.get(pad_l) != lbl:
+                    labels_d[pad_l] = lbl
+                    applied.append(f"{ref}.{pad_l} 引脚名设为「{lbl}」")
+                else:
+                    warnings.append(f"{ref}.{pad_l} 引脚名已是「{lbl}」")
+            elif pad_l in labels_d:
+                labels_d.pop(pad_l, None)
+                applied.append(f"{ref}.{pad_l} 清除自定义引脚名（恢复默认）")
+            else:
+                warnings.append(f"{ref}.{pad_l} 没有自定义引脚名可清除")
+            continue
+        if op == "rename_net":
+            old_name = str(edit.get("net") or "").strip()
+            new_name = str(edit.get("new_net") or edit.get("label") or "").strip()
+            if not old_name or old_name not in nets:
+                warnings.append(f"第 {idx + 1} 条修改已忽略：网络「{old_name or '?'}」不存在")
+                continue
+            if not _NET_NAME_RE.match(new_name):
+                warnings.append(f"第 {idx + 1} 条修改已忽略：新网络名「{new_name}」无效（不能为空/含空白，最长 40 字符）")
+                continue
+            if old_name == new_name:
+                warnings.append(f"网络「{old_name}」名称未变化")
+                continue
+            old_pins = list(nets[old_name]["pins"])
+            for r_pin, p_pin in old_pins:
+                _remove(r_pin, p_pin)
+                _add(new_name, r_pin, p_pin)
+            nets.pop(old_name, None)
+            applied.append(f"网络改名 {old_name} → {new_name}（{len(old_pins)} 个焊盘）")
+            continue
         pad = str(edit.get("pad") or "").strip()
         if not pad or pad not in pad_sets.get(ref, set()):
             warnings.append(f"第 {idx + 1} 条修改已忽略：{ref} 的封装不含焊盘 {pad or '?'}")
@@ -617,6 +655,6 @@ def refresh_comp_geometry(comp: dict[str, Any]) -> None:
 def _nets_touched(edits: list[dict[str, Any]]) -> bool:
     for e in edits or []:
         op = str((e or {}).get("op") or "set").lower()
-        if op in ("set", "connect", "disconnect", "swap"):
+        if op in ("set", "connect", "disconnect", "swap", "rename_net"):
             return True
     return False

@@ -529,13 +529,16 @@ export type PinEditOp =
   | "add_pad"
   | "remove_pad"
   | "reset_footprint"
-  | "move_comp";
+  | "move_comp"
+  | "label_pin"
+  | "rename_net";
 
 export interface PinEdit {
   op: PinEditOp;
   ref: string;
   pad?: string;
   net?: string | null;
+  new_net?: string | null;
   a?: string;
   b?: string;
   new_num?: string;
@@ -549,6 +552,58 @@ export interface PinEdit {
   drill?: number;
   plated?: boolean;
   rotation?: number;
+}
+
+export interface CustomPad {
+  num: string;
+  label?: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  shape: string;
+  layer: string;
+  drill?: number;
+  plated?: boolean;
+}
+
+export interface CustomFootprint {
+  name: string;
+  pads: CustomPad[];
+  bbox?: { x0: number; y0: number; x1: number; y1: number; w?: number; h?: number };
+  body?: PinComponentBody;
+  model_3d?: Dict;
+  source?: string;
+  description?: string;
+}
+
+export interface CustomFootprintSummary {
+  name: string;
+  pad_count: number;
+  width_mm: number;
+  height_mm: number;
+  updated_at?: string;
+  description?: string;
+  footprint: CustomFootprint;
+}
+
+export interface FootprintTemplateDef {
+  kind: string;
+  title: string;
+  params: Dict;
+  notes?: string;
+}
+
+export interface FootprintIndexResult {
+  custom: CustomFootprintSummary[];
+  templates: { parametric: FootprintTemplateDef[]; builtin: string[] };
+  shapes: string[];
+  layers: string[];
+}
+
+export interface FootprintResult extends StudioProject {
+  footprint_result?: Dict | null;
+  pin_map_result?: Dict | null;
 }
 
 export interface PinEditResult {
@@ -685,6 +740,30 @@ export const studioApi = {
   projectPins: (id: string) => jfetch<ProjectPins>(`${STUDIO_API}/projects/${id}/pins`),
   editPins: (id: string, body: { edits: PinEdit[]; reroute?: boolean; strategy?: string | null; chamfer?: boolean | null }) =>
     post<PinEditResponse>(`${STUDIO_API}/projects/${id}/pins`, body),
+
+  // custom footprints & batch pin-map import
+  listFootprints: () => jfetch<FootprintIndexResult>(`${STUDIO_API}/footprints`),
+  getFootprint: (name: string) => jfetch<{ name: string; footprint: CustomFootprint; kicad: string }>(`${STUDIO_API}/footprints/${encodeURIComponent(name)}`),
+  saveFootprint: (name: string, footprint: CustomFootprint, description?: string, overwrite = true) =>
+    post<{ ok: boolean; name: string; pad_count: number; footprint: CustomFootprint }>(`${STUDIO_API}/footprints`, { name, footprint, overwrite, description }),
+  updateFootprint: (name: string, footprint: CustomFootprint, description?: string) =>
+    jfetch<{ ok: boolean; name: string; pad_count: number; footprint: CustomFootprint }>(`${STUDIO_API}/footprints/${encodeURIComponent(name)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, footprint, overwrite: true, description }),
+    }),
+  deleteFootprint: (name: string) =>
+    jfetch<{ ok: boolean; deleted: string }>(`${STUDIO_API}/footprints/${encodeURIComponent(name)}`, { method: "DELETE" }),
+  footprintFromTemplate: (kind: string, params: Dict, name?: string, save = false, overwrite = true) =>
+    post<{ ok: boolean; saved: boolean; footprint: CustomFootprint; kicad: string }>(`${STUDIO_API}/footprints/template`, { kind, name: name || null, params, save, overwrite }),
+  exportFootprint: (body: { format: "kicad" | "json"; name?: string | null; footprint?: CustomFootprint }) =>
+    post<{ format: string; filename: string; content: string }>(`${STUDIO_API}/footprints/export`, body),
+  importFootprint: (body: { format: "kicad" | "json"; text?: string; name?: string | null; footprint?: CustomFootprint; save?: boolean; overwrite?: boolean }) =>
+    post<{ ok: boolean; saved: boolean; name: string; pad_count: number; footprint: CustomFootprint }>(`${STUDIO_API}/footprints/import`, body),
+  applyFootprint: (id: string, body: { ref: string; name?: string | null; footprint?: CustomFootprint; reroute?: boolean; strategy?: string | null; chamfer?: boolean | null }) =>
+    post<FootprintResult>(`${STUDIO_API}/projects/${id}/footprint`, body),
+  importPinMap: (id: string, body: { items: string | Dict[]; mode?: "move" | "strict"; reroute?: boolean; strategy?: string | null; chamfer?: boolean | null }) =>
+    post<FootprintResult>(`${STUDIO_API}/projects/${id}/pin-map`, body),
 
   // CLI bridge
   cliStatus: () => jfetch<CliStatus>(`${STUDIO_API}/cli/status`),

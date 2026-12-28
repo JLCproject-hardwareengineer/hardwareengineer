@@ -5,6 +5,9 @@ import { SIM_HELP, SIM_PRESETS, type SimPreset } from "../simPresets";
 import { wbApi } from "../wbApi";
 import type { ScreenProps, SimAnalysis, SimResult, SimMonteCarloResult, SimFourierResult, SimSvgResult } from "../wbTypes";
 import { CARD, ScreenShell, Section, WbBadge, WbButton, WbError, WbGateNotice, WbSpinner, errText } from "../ui";
+import { SimExtraPanel } from "./SimExtraPanel";
+import { SimDigitalPanel } from "./SimDigitalPanel";
+import { SimSystemPanel } from "./SimSystemPanel";
 
 const ANALYSES: { id: SimAnalysis; label: string }[] = [
   { id: "auto", label: "自动" },
@@ -70,6 +73,7 @@ export function SimScreen({ params, navigate: _navigate, notify, gateLocked }: S
   const [extraBusy, setExtraBusy] = useState("");
   const [mcRuns, setMcRuns] = useState(100);
   const [mcTol, setMcTol] = useState(5);
+  const [simMode, setSimMode] = useState<"spice" | "advanced" | "digital" | "system">("spice");
   const runSeq = useRef(0);
   const aliveRef = useRef(true);
 
@@ -239,18 +243,20 @@ export function SimScreen({ params, navigate: _navigate, notify, gateLocked }: S
     <ScreenShell
       eyebrow="WORKBENCH · SIMULATION"
       title="电路仿真引擎"
-      subtitle="SPICE 风格网表 · 改进节点分析 (MNA) + 牛顿迭代 · 工作点 / 瞬态 / 直流扫描 / 交流小信号"
+      subtitle="SPICE MNA + 高级噪声/稳定性/眼图/极限角 + 数字逻辑 / Verilog RTL + 电源热电池电机多物理场"
       actions={
-        <>
-          <WbBadge tone="accent">NumPy MNA</WbBadge>
-          <WbButton onClick={() => void runExtra("mc")} disabled={!!extraBusy || gateLocked}>{extraBusy === "mc" ? "采样中…" : "蒙特卡洛"}</WbButton>
-          <WbButton onClick={() => void runExtra("fourier")} disabled={!!extraBusy || gateLocked}>{extraBusy === "fourier" ? "分析中…" : "傅里叶 / THD"}</WbButton>
-          <WbButton onClick={() => void runExtra("svg")} disabled={!!extraBusy || gateLocked}>{extraBusy === "svg" ? "绘制中…" : "SVG 原理图"}</WbButton>
-          <WbButton onClick={() => setShowHelp((v) => !v)}>{showHelp ? "收起语法" : "语法帮助"}</WbButton>
-          <WbButton variant="primary" onClick={() => void run()} disabled={loading || gateLocked}>
-            {gateLocked ? "🔒 需先配置 API Key" : loading ? "求解中…" : "▶ 运行仿真"}
-          </WbButton>
-        </>
+        simMode === "spice" ? (
+          <>
+            <WbBadge tone="accent">NumPy MNA</WbBadge>
+            <WbButton onClick={() => void runExtra("mc")} disabled={!!extraBusy || gateLocked}>{extraBusy === "mc" ? "采样中…" : "蒙特卡洛"}</WbButton>
+            <WbButton onClick={() => void runExtra("fourier")} disabled={!!extraBusy || gateLocked}>{extraBusy === "fourier" ? "分析中…" : "傅里叶 / THD"}</WbButton>
+            <WbButton onClick={() => void runExtra("svg")} disabled={!!extraBusy || gateLocked}>{extraBusy === "svg" ? "绘制中…" : "SVG 原理图"}</WbButton>
+            <WbButton onClick={() => setShowHelp((v) => !v)}>{showHelp ? "收起语法" : "语法帮助"}</WbButton>
+            <WbButton variant="primary" onClick={() => void run()} disabled={loading || gateLocked}>
+              {gateLocked ? "🔒 需先配置 API Key" : loading ? "求解中…" : "▶ 运行仿真"}
+            </WbButton>
+          </>
+        ) : undefined
       }
     >
       {gateLocked && (
@@ -258,6 +264,35 @@ export function SimScreen({ params, navigate: _navigate, notify, gateLocked }: S
           <WbGateNotice hint="电路仿真（工作点 / 瞬态 / 直流扫描 / 交流 / 蒙特卡洛 / 傅里叶 / SVG）已被锁定：配置 API Key 后才能运行。" />
         </div>
       )}
+      <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="仿真引擎模式">
+        {(
+          [
+            { id: "spice", label: "SPICE 基础与 MC" },
+            { id: "advanced", label: "高级分析与新器件" },
+            { id: "digital", label: "数字逻辑 / Verilog" },
+            { id: "system", label: "电源·热·电池·控制·电机" },
+          ] as const
+        ).map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            role="tab"
+            aria-selected={simMode === m.id}
+            onClick={() => setSimMode(m.id)}
+            className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+              simMode === m.id
+                ? "border-[#7ce8b4] bg-[#10281f] text-[#7ce8b4]"
+                : "border-[#2b3a31] bg-[#121a16] text-[#9fb0a6] hover:border-[#3f7a5f] hover:text-[#e8efe9]"
+            }`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      {simMode === "advanced" && <SimExtraPanel notify={notify} gateLocked={gateLocked} initialNetlist={netlist} />}
+      {simMode === "digital" && <SimDigitalPanel notify={notify} gateLocked={gateLocked} />}
+      {simMode === "system" && <SimSystemPanel notify={notify} gateLocked={gateLocked} />}
+      {simMode === "spice" && (
       <div className="grid gap-4 xl:grid-cols-[minmax(0,400px)_minmax(0,1fr)]">
         {/* ------------------------------ left column ------------------------------ */}
         <div className="flex min-w-0 flex-col gap-4">
@@ -823,6 +858,7 @@ export function SimScreen({ params, navigate: _navigate, notify, gateLocked }: S
           )}
         </div>
       </div>
+      )}
     </ScreenShell>
   );
 }

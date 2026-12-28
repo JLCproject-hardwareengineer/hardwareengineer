@@ -36,7 +36,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from app import agent_ai
-from app.studio import autorouter, design as design_mod, drc, exporters, jlc_cli, jlc_library, model3d, pcb_video, pin_edit, prompt_parser
+from app.studio import autorouter, custom_footprints, design as design_mod, drc, exporters, jlc_cli, jlc_library, model3d, pcb_video, pin_edit, prompt_parser
 from app.workbench import agent_config
 
 APP_VERSION = "1.0.0"
@@ -477,10 +477,11 @@ class LibraryPinsBody(BaseModel):
 
 
 class PinEditItem(BaseModel):
-    op: Literal["set", "swap", "disconnect", "connect", "update_pad", "add_pad", "remove_pad", "reset_footprint", "move_comp"] = "set"
+    op: Literal["set", "swap", "disconnect", "connect", "update_pad", "add_pad", "remove_pad", "reset_footprint", "move_comp", "label_pin", "rename_net"] = "set"
     ref: str = Field(min_length=1, max_length=24)
     pad: str | None = None
     net: str | None = None
+    new_net: str | None = None
     a: str | None = None
     b: str | None = None
     new_num: str | None = None
@@ -1182,6 +1183,234 @@ def studio_library_export(fmt: str = Query("json", pattern="^(json|csv)$")) -> R
 @app.get("/api/studio/library/sync-log")
 def studio_library_sync_log(limit: int = Query(12, ge=1, le=100)) -> dict[str, Any]:
     return {"items": jlc_library.recent_sync_log(limit), "attribution": jlc_library.JLC_ATTRIBUTION}
+
+
+# ---------------------------------------------------------------------------
+# Custom footprints & batch pin-map editing
+# ---------------------------------------------------------------------------
+
+
+class FootprintSaveBody(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    footprint: dict[str, Any]
+    overwrite: bool = True
+    description: str | None = None
+
+
+class FootprintTemplateBody(BaseModel):
+    kind: str = Field(min_length=1, max_length=32)
+    name: str | None = None
+    params: dict[str, Any] = Field(default_factory=dict)
+    save: bool = False
+    overwrite: bool = True
+
+
+class FootprintExportBody(BaseModel):
+    format: Literal["kicad", "json"] = "kicad"
+    name: str | None = None
+    footprint: dict[str, Any] | None = None
+
+
+class FootprintImportBody(BaseModel):
+    format: Literal["kicad", "json"] = "kicad"
+    text: str | None = None
+    name: str | None = None
+    footprint: dict[str, Any] | None = None
+    save: bool = True
+    overwrite: bool = True
+
+
+class ApplyFootprintBody(BaseModel):
+    ref: str = Field(min_length=1, max_length=24)
+    name: str | None = None
+    footprint: dict[str, Any] | None = None
+    reroute: bool = True
+    strategy: Literal["fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid"] | None = None
+    chamfer: bool | None = None
+
+
+class PinMapImportBody(BaseModel):
+    items: Any
+    mode: Literal["move", "strict"] = "move"
+    reroute: bool = True
+    strategy: Literal["fast", "balanced", "quality", "dense", "lowvia", "length", "extreme", "power", "manhattan", "lowbend", "negotiated", "evolution", "tabu", "aco", "rl", "ils", "swarm", "beam", "hybrid"] | None = None
+    chamfer: bool | None = None
+
+
+@app.get("/api/studio/footprints")
+def studio_list_footprints() -> dict[str, Any]:
+    """List saved custom footprints plus parametric and builtin template metadata (open read-only)."""
+    return {
+        "custom": custom_footprints.list_footprints(),
+        "templates": custom_footprints.list_templates(),
+        "shapes": ["rect", "oval", "ellipse", "roundrect", "circle"],
+        "layers": ["top", "bottom", "multi"],
+    }
+
+
+@app.get("/api/studio/footprints/{name}")
+def studio_get_footprint(name: str) -> dict[str, Any]:
+    fp = custom_footprints.get_footprint(name)
+    if fp is None:
+        raise HTTPException(status_code=404, detail=f"自定义封装不存在：{name}")
+    return {"name": name, "footprint": fp, "kicad": custom_footprints.export_kicad(fp)}
+
+
+@app.post("/api/studio/footprints")
+def studio_save_footprint(body: FootprintSaveBody) -> dict[str, Any]:
+    _require_board_creation_key()
+    try:
+        fp = custom_footprints.save_footprint(body.name, body.footprint, overwrite=body.overwrite, description=body.description or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"ok": True, "name": fp["name"], "pad_count": len(fp["pads"]), "footprint": fp}
+
+
+@app.put("/api/studio/footprints/{name}")
+def studio_update_footprint(name: str, body: FootprintSaveBody) -> dict[str, Any]:
+    _require_board_creation_key()
+    try:
+        fp = custom_footprints.save_footprint(name, body.footprint, overwrite=True, description=body.description or "")
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"ok": True, "name": fp["name"], "pad_count": len(fp["pads"]), "footprint": fp}
+
+
+@app.delete("/api/studio/footprints/{name}")
+def studio_delete_footprint(name: str) -> dict[str, Any]:
+    _require_board_creation_key()
+    ok = custom_footprints.delete_footprint(name)
+    if not ok:
+        raise HTTPException(status_code=404, detail=f"自定义封装不存在：{name}")
+    return {"ok": True, "deleted": name}
+
+
+@app.post("/api/studio/footprints/template")
+def studio_footprint_from_template(body: FootprintTemplateBody) -> dict[str, Any]:
+    _require_board_creation_key()
+    try:
+        fp = custom_footprints.generate_template(body.kind, name=body.name, **(body.params or {}))
+        if body.save:
+            custom_footprints.save_footprint(fp["name"], fp, overwrite=body.overwrite)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {"ok": True, "saved": bool(body.save), "footprint": fp, "kicad": custom_footprints.export_kicad(fp)}
+
+
+@app.post("/api/studio/footprints/export")
+def studio_export_footprint(body: FootprintExportBody) -> dict[str, Any]:
+    _require_board_creation_key()
+    fp = body.footprint
+    if fp is None and body.name:
+        fp = custom_footprints.get_footprint(body.name)
+    if fp is None:
+        raise HTTPException(status_code=404, detail="未找到要导出的封装，请提供 name 或 footprint")
+    try:
+        if body.format == "json":
+            return {"format": "json", "filename": f"{fp.get('name', 'footprint')}.json", "content": json.dumps(custom_footprints.validate_footprint(fp), ensure_ascii=False, indent=2)}
+        return {"format": "kicad", "filename": f"{fp.get('name', 'footprint')}.kicad_mod", "content": custom_footprints.export_kicad(fp)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/studio/footprints/import")
+def studio_import_footprint(body: FootprintImportBody) -> dict[str, Any]:
+    _require_board_creation_key()
+    try:
+        if body.footprint is not None:
+            raw = body.footprint
+            if body.name:
+                raw = {**raw, "name": body.name}
+            fp = custom_footprints.validate_footprint(raw)
+        elif body.text is not None:
+            if body.format == "json":
+                fp = custom_footprints.validate_footprint(json.loads(body.text), name=body.name)
+            else:
+                fp = custom_footprints.import_kicad(body.text, name=body.name)
+        else:
+            raise ValueError("请提供 text（KiCad/JSON 文本）或 footprint 对象")
+        if body.save:
+            custom_footprints.save_footprint(fp["name"], fp, overwrite=body.overwrite)
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise HTTPException(status_code=422, detail=f"封装导入失败：{exc}") from exc
+    return {"ok": True, "saved": bool(body.save), "name": fp["name"], "pad_count": len(fp["pads"]), "footprint": fp}
+
+
+async def _commit_design_mutation(proj: dict[str, Any], result: dict[str, Any], *, label: str, reroute: bool, strategy: str | None = None, chamfer: bool | None = None) -> dict[str, Any]:
+    if not result.get("changed"):
+        out = dict(proj)
+        out["pin_edit_result"] = result
+        out["footprint_result"] = result.get("footprint_result")
+        return out
+    pid = proj["id"]
+    _apply_overrides(proj.setdefault("spec", {}), strategy=strategy, chamfer=chamfer)
+    detail = "；".join(result.get("applied") or result.get("warnings") or [])[:240]
+    if reroute:
+        log = list(proj.get("log") or [])
+        log.append({
+            "step": "pin_edit", "label": label, "status": "done", "ms": 0,
+            "detail": f"{detail} · 剩余 {result.get('nets', 0)} 个网络",
+        })
+        proj["log"] = log
+        await asyncio.to_thread(_run_reroute, proj, None)
+    else:
+        t0 = time.perf_counter()
+        spec, design, old_routing = proj["spec"], proj["design"], proj.get("routing")
+        drc_res = await asyncio.to_thread(drc.run_drc, design, old_routing, spec)
+        scene = await asyncio.to_thread(model3d.build_scene, design, old_routing or {}, spec)
+        timings = dict(proj.get("timings") or {})
+        timings["pin_edit_drc_scene_ms"] = _ms(t0)
+        result["warnings"] = list(result.get("warnings") or []) + ["未重新布线：现有走线/过孔仍是旧连接，请重新布线更新铜皮"]
+        log = list(proj.get("log") or [])
+        log.append({
+            "step": "pin_edit", "label": label + "（未重新布线）", "status": "warn", "ms": _ms(t0),
+            "detail": f"{detail} · DRC {drc_res['violation_count']} 项",
+        })
+        proj["log"] = log
+        proj["drc"] = drc_res
+        proj["scene"] = scene
+        proj["timings"] = timings
+        proj["summary"] = _summary_of(spec, design, old_routing, drc_res, timings)
+        proj["revision"] = int(proj.get("revision") or 1) + 1
+    await asyncio.to_thread(_save_project, proj)
+    proj["artifacts"] = _artifacts(pid)
+    proj["pin_edit_result"] = {k: v for k, v in result.items() if k != "footprint_result"}
+    return proj
+
+
+@app.post("/api/studio/projects/{pid}/footprint")
+async def studio_project_apply_footprint(pid: str, body: ApplyFootprintBody) -> dict[str, Any]:
+    _require_board_creation_key()
+    proj = _load_project(pid)
+    fp = body.footprint
+    if fp is None and body.name:
+        fp = custom_footprints.get_footprint(body.name)
+    if fp is None:
+        raise HTTPException(status_code=404, detail="未找到封装：请提供已保存的封装 name 或内联 footprint 对象")
+    design = proj["design"]
+    try:
+        res = custom_footprints.apply_custom_footprint(design, body.ref, fp)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    result = dict(res)
+    result["applied"] = res.get("warnings")[:1] or [f"{body.ref} 应用封装 {res['footprint']}"]
+    result["footprint_result"] = res
+    out = await _commit_design_mutation(proj, result, label="应用自定义封装 → 重建几何与网络映射", reroute=body.reroute, strategy=body.strategy, chamfer=body.chamfer)
+    out["footprint_result"] = res
+    return out
+
+
+@app.post("/api/studio/projects/{pid}/pin-map")
+async def studio_project_import_pin_map(pid: str, body: PinMapImportBody) -> dict[str, Any]:
+    _require_board_creation_key()
+    proj = _load_project(pid)
+    try:
+        result = custom_footprints.import_pin_map(proj["design"], proj["spec"], body.items, mode=body.mode)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    out = await _commit_design_mutation(proj, result, label="批量导入引脚映射表 → 更新网络与引脚名", reroute=body.reroute, strategy=body.strategy, chamfer=body.chamfer)
+    out["pin_map_result"] = {k: result[k] for k in ("imported", "skipped", "mode", "changed", "warnings", "applied") if k in result}
+    return out
 
 
 # ---------------------------------------------------------------------------

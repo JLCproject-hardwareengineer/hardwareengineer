@@ -271,7 +271,30 @@ export interface Overview {
 // Circuit simulation
 // ---------------------------------------------------------------------------
 
-export type SimAnalysis = "auto" | "op" | "tran" | "dc" | "ac";
+export type SimAnalysis =
+  | "auto"
+  | "op"
+  | "tran"
+  | "dc"
+  | "ac"
+  | "noise"
+  | "tf"
+  | "temp"
+  | "sens"
+  | "power"
+  | "stability"
+  | "eye"
+  | "group_delay"
+  | "impedance"
+  | "corner";
+
+export interface SimExtraResult {
+  ok: boolean;
+  analysis?: string;
+  summary?: string;
+  errors?: string[];
+  [key: string]: unknown;
+}
 
 export interface SimDevice {
   name: string;

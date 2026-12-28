@@ -8,6 +8,7 @@ import { Board2DView } from "./Board2DView";
 import { Board3DView } from "./Board3DView";
 import { BomPanel } from "./BomPanel";
 import { CliPanel } from "./CliPanel";
+import { CustomFootprintPanel } from "./CustomFootprintPanel";
 import { DownloadsPanel } from "./DownloadsPanel";
 import { DrcPanel } from "./DrcPanel";
 import { LibraryPanel } from "./LibraryPanel";
@@ -28,7 +29,7 @@ import {
 } from "./studioApi";
 import { Badge, EmptyState, Spinner } from "./ui";
 
-type TabId = "pcb" | "model3d" | "pcb3d" | "video" | "pins" | "drc" | "bom" | "library" | "cli" | "export";
+type TabId = "pcb" | "model3d" | "pcb3d" | "video" | "pins" | "footprint" | "drc" | "bom" | "library" | "cli" | "export";
 type ThemeMode = "dark" | "light";
 
 const TABS: { id: TabId; label: string }[] = [
@@ -37,6 +38,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "pcb3d", label: "PCB 3D 预览" },
   { id: "video", label: "PCB 视频" },
   { id: "pins", label: "引脚编辑" },
+  { id: "footprint", label: "自定义封装" },
   { id: "drc", label: "DRC" },
   { id: "bom", label: "BOM" },
   { id: "library", label: "元件库" },
@@ -83,6 +85,14 @@ const TAB_ICONS: Record<TabId, ReactNode> = {
     <Icon>
       <rect x="7" y="7" width="10" height="10" rx="2" />
       <path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" />
+    </Icon>
+  ),
+  footprint: (
+    <Icon>
+      <rect x="4" y="5" width="6" height="4" rx="0.8" />
+      <rect x="4" y="15" width="6" height="4" rx="0.8" />
+      <rect x="14" y="5" width="6" height="4" rx="0.8" />
+      <path d="M14 17h6M17 14v6" />
     </Icon>
   ),
   drc: (
@@ -753,6 +763,20 @@ export function StudioPage() {
             ) : (
               renderNoProject("还没有可编辑的引脚表", "生成 PCB 后，这里列出每个元件的全部焊盘、引脚名与所属网络：可逐脚改网络、新建自定义网络、在同元件内交换两脚网络、在封装画布上拖动焊盘或修改焊盘几何、增删焊盘、恢复原始封装与调整元件位置姿态；应用后自动重建网表并重新自动布线。")
             )
+          )}
+
+          {/* ---- Custom footprints & pin-map ---- */}
+          {tab === "footprint" && (
+            <CustomFootprintPanel
+              project={project}
+              gateBlocked={gateBlocked}
+              routeStrategy={routeStrategy}
+              routeChamfer={routeChamfer}
+              onApplied={(proj) => {
+                setProject(proj);
+                void refreshHistory();
+              }}
+            />
           )}
 
           {/* ---- DRC ---- */}

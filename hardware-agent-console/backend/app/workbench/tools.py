@@ -28,6 +28,7 @@ GROUP_TITLES = {
     "ai": "AI 推理与模型",
     "legacy": "旧版命令行",
     "system": "系统与项目",
+    "footprint": "自定义封装",
 }
 
 
@@ -1352,7 +1353,9 @@ def _tool_list(args):
 # ===========================================================================
 
 _SIM_OPT_KEYS = ("tstop", "tstep", "max_steps", "integration", "source", "start", "stop", "step",
-                 "fstart", "fstop", "points", "sweep")
+                 "fstart", "fstop", "points", "sweep", "out", "src", "output", "input_src", "node",
+                 "watch", "node_p", "node_n", "temp_c", "rel_step", "tolerance", "target_db", "bitrate",
+                 "threshold_v", "load_ref", "full_factorial", "include_all", "corner_analysis", "sweep_kind")
 
 
 def _sim_options(args: dict[str, Any], record: int = 200) -> dict[str, Any]:
@@ -1368,10 +1371,19 @@ def _sim_options(args: dict[str, Any], record: int = 200) -> dict[str, Any]:
 
 
 def _sim_run(args: dict[str, Any], analysis: str | None = None) -> dict[str, Any]:
-    from . import sim as sim_engine
-    res = sim_engine.simulate(str(args.get("netlist") or ""), analysis, _sim_options(args))
+    from . import sim as sim_engine, sim_extra
+    a = analysis or str(args.get("analysis") or "auto")
+    opts = _sim_options(args)
+    if args.get("options") and isinstance(args.get("options"), dict):
+        opts.update(args["options"])
+    if a in sim_extra.EXTRA_ANALYSES:
+        if a == "noise" and opts.get("sweep"):
+            opts["sweep_kind"] = opts["sweep"]
+        res = sim_extra.analyze(str(args.get("netlist") or ""), a, opts)
+    else:
+        res = sim_engine.simulate(str(args.get("netlist") or ""), analysis, opts)
     if not res.get("ok"):
-        raise ValueError("; ".join(res.get("errors") or ["仿真失败"]))
+        raise ValueError("; ".join(res.get("errors") or [str(res.get("error") or "仿真失败")]))
     return res
 
 
@@ -1382,13 +1394,17 @@ _SIM_NETLIST_PROP = {"type": "string", "description": "SPICE 风格网表文本�
       "Simulate a SPICE-like netlist. Analysis auto-detects .tran/.dc/.ac/.op or infer from sources; returns node waveforms, metrics and operating point.",
       properties={
           "netlist": _SIM_NETLIST_PROP,
-          "analysis": {"type": "string", "enum": ["auto", "op", "tran", "dc", "ac"]},
+          "analysis": {"type": "string", "enum": ["auto", "op", "tran", "dc", "ac", "noise", "tf", "temp", "sens", "power", "stability", "eye", "group_delay", "impedance", "corner"]},
           "tstop": {"type": "number"}, "tstep": {"type": "number"},
           "source": {"type": "string"}, "start": {"type": "number"}, "stop": {"type": "number"}, "step": {"type": "number"},
           "fstart": {"type": "number"}, "fstop": {"type": "number"}, "points": {"type": "number"},
           "sweep": {"type": "string", "enum": ["dec", "oct", "lin"]},
           "max_steps": {"type": "number"}, "integration": {"type": "string", "enum": ["trap", "be"]},
-          "max_points": {"type": "number"},
+          "max_points": {"type": "number"}, "node": {"type": "string"}, "out": {"type": "string"}, "src": {"type": "string"},
+          "output": {"type": "string"}, "input_src": {"type": "string"}, "watch": {"type": "string"},
+          "node_p": {"type": "string"}, "node_n": {"type": "string"}, "temp_c": {"type": "number"},
+          "rel_step": {"type": "number"}, "tolerance": {"type": "number"}, "target_db": {"type": "number"},
+          "bitrate": {"type": "number"}, "full_factorial": {"type": "boolean"}, "include_all": {"type": "boolean"},
       }, required=["netlist"])
 def _sim_run_tool(args):
     analysis = str(args.get("analysis") or "auto")
@@ -1491,3 +1507,826 @@ def _sim_svg_tool(args):
     if not res.get("ok"):
         raise ValueError("; ".join(res.get("errors") or ["SVG 生成失败"]))
     return res
+
+
+# ---------------------------------------------------------------------------
+# Extended simulation tools (SPICE extra analyses, digital logic, Verilog RTL,
+# power/thermal/battery/control/motor system simulations)
+# ---------------------------------------------------------------------------
+
+_NUM = {"type": "number"}
+_STR = {"type": "string"}
+_OBJ = {"type": "object"}
+_ARR = {"type": "array"}
+_BOOL = {"type": "boolean"}
+_OPTS_PROP = {"type": "object", "description": "额外仿真选项字典（合并进分析 options）"}
+
+
+def _ok_or_raise(res: dict[str, Any], fallback: str = "仿真失败") -> dict[str, Any]:
+    if isinstance(res, dict) and res.get("ok") is False:
+        errs = res.get("errors") or ([res.get("error")] if res.get("error") else None) or [fallback]
+        raise ValueError("; ".join(str(e) for e in errs))
+    return res
+
+
+@tool("sim_noise", "sim", "噪声分析 (Noise)",
+      "SPICE small-signal noise analysis: output noise V/sqrt(Hz), input-referred noise and integrated RMS noise (Johnson + shot + op-amp model noise).",
+      properties={
+          "netlist": _SIM_NETLIST_PROP, "out": _STR, "src": _STR, "fstart": _NUM, "fstop": _NUM,
+          "points": _NUM, "sweep": {"type": "string", "enum": ["dec", "lin"]}, "temp_c": _NUM, "options": _OPTS_PROP,
+      }, required=["netlist"])
+def _sim_noise_tool(args):
+    opts = dict(args.get("options") or {})
+    opts.update({k: args[k] for k in ("fstart", "fstop", "sweep", "temp_c") if args.get(k) is not None})
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.noise_analysis(
+        str(args.get("netlist") or ""), out=str(args.get("out") or ""), src=str(args.get("src") or ""),
+        fstart=float(opts.get("fstart") or 10.0), fstop=float(opts.get("fstop") or 1e6),
+        kind=str(opts.get("sweep") or "dec"), n=int(args.get("points") or opts.get("points") or 20),
+        temp_c=args.get("temp_c"), options=opts,
+    ))
+
+
+@tool("sim_tf", "sim", "传递函数分析 (.TF)",
+      "Compute DC transfer gain, input resistance and output resistance between a source and an output node (SPICE .TF).",
+      properties={"netlist": _SIM_NETLIST_PROP, "output": _STR, "input_src": _STR, "options": _OPTS_PROP},
+      required=["netlist"])
+def _sim_tf_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.transfer_function(
+        str(args.get("netlist") or ""), output=str(args.get("output") or args.get("node") or ""),
+        input_src=str(args.get("input_src") or ""), options=args.get("options"),
+    ))
+
+
+@tool("sim_temp_sweep", "sim", "温度扫描分析",
+      "Solve DC operating points across a temperature range (-55..150°C typical, custom allowed) including diode Is(T), MOSFET Vth(T) and resistor TC= models.",
+      properties={
+          "netlist": _SIM_NETLIST_PROP, "temp_min": _NUM, "temp_max": _NUM, "points": _NUM, "node": _STR, "options": _OPTS_PROP,
+      }, required=["netlist"])
+def _sim_temp_sweep_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.temp_sweep(
+        str(args.get("netlist") or ""), tstart=float(args.get("temp_min") if args.get("temp_min") is not None else -40.0),
+        tstop=float(args.get("temp_max") if args.get("temp_max") is not None else 125.0),
+        points=int(args.get("points") or 34), node=str(args.get("node") or ""), options=args.get("options"),
+    ))
+
+
+@tool("sim_sensitivity", "sim", "灵敏度分析 (Sensitivity)",
+      "Finite-difference DC sensitivity of a node voltage to every resistor / element value (absolute V/unit and normalized S=V/X * dX/dV).",
+      properties={"netlist": _SIM_NETLIST_PROP, "node": _STR, "rel_step": _NUM, "options": _OPTS_PROP},
+      required=["netlist"])
+def _sim_sens_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.sensitivity_analysis(
+        str(args.get("netlist") or ""), node=str(args.get("node") or ""),
+        rel_step=float(args.get("rel_step") or 0.005), options=args.get("options"),
+    ))
+
+
+@tool("sim_power", "sim", "功耗与功率平衡分析",
+      "Operating-point power budget: per-device dissipation (W), source delivered power (W) and conservation-of-energy balance check.",
+      properties={"netlist": _SIM_NETLIST_PROP, "load_ref": _STR, "options": _OPTS_PROP},
+      required=["netlist"])
+def _sim_power_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.power_analysis(
+        str(args.get("netlist") or ""), load_ref=str(args.get("load_ref") or ""), options=args.get("options"),
+    ))
+
+
+@tool("sim_stability", "sim", "环路稳定性 (相位裕度/增益裕度)",
+      "Loop-gain frequency response analysis: unity-gain crossover frequency, phase margin (°), gain margin (dB) and stability verdict.",
+      properties={
+          "netlist": _SIM_NETLIST_PROP, "node": _STR, "fstart": _NUM, "fstop": _NUM,
+          "points": _NUM, "sweep": {"type": "string", "enum": ["dec", "lin"]}, "target_db": _NUM, "options": _OPTS_PROP,
+      }, required=["netlist"])
+def _sim_stab_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.loop_stability(
+        str(args.get("netlist") or ""), node=str(args.get("node") or ""),
+        fstart=float(args.get("fstart") or 1.0), fstop=float(args.get("fstop") or 1e8),
+        points=int(args.get("points") or 60), kind=str(args.get("sweep") or "dec"),
+        target_db=float(args.get("target_db") or 0.0), options=args.get("options"),
+    ))
+
+
+@tool("sim_eye", "sim", "眼图分析 (Eye Diagram)",
+      "Overlay PRBS/transient waveform segments by unit interval (UI) to compute eye height (V), eye width (UI) and 2D voltage-time density heatmap.",
+      properties={
+          "netlist": _SIM_NETLIST_PROP, "node": _STR, "bitrate": _NUM, "threshold_v": _NUM, "options": _OPTS_PROP,
+      }, required=["netlist"])
+def _sim_eye_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.eye_diagram(
+        str(args.get("netlist") or ""), node=str(args.get("node") or ""),
+        bitrate=float(args.get("bitrate") or 1e6), threshold_v=args.get("threshold_v"), options=args.get("options"),
+    ))
+
+
+@tool("sim_group_delay", "sim", "群延迟分析 (Group Delay)",
+      "Frequency-dependent group delay tau_g(f) = -d(phi)/d(omega) from AC phase response (important for filters and pulse fidelity).",
+      properties={
+          "netlist": _SIM_NETLIST_PROP, "node": _STR, "fstart": _NUM, "fstop": _NUM,
+          "points": _NUM, "sweep": {"type": "string", "enum": ["dec", "oct", "lin"]},
+      }, required=["netlist"])
+def _sim_gd_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.group_delay(
+        str(args.get("netlist") or ""), node=str(args.get("node") or ""),
+        fstart=float(args.get("fstart") or 1.0), fstop=float(args.get("fstop") or 1e6),
+        points=int(args.get("points") or 50), kind=str(args.get("sweep") or "dec"),
+    ))
+
+
+@tool("sim_impedance", "sim", "端口阻抗分析 (Z(f) / PDN 阻抗)",
+      "Drive a port with a 1 A AC test source to extract complex impedance magnitude (Ω/dBΩ), phase (°), ESR/resonant peaks and PDN target impedance checks.",
+      properties={
+          "netlist": _SIM_NETLIST_PROP, "node_p": _STR, "node_n": _STR, "fstart": _NUM, "fstop": _NUM,
+          "points": _NUM, "sweep": {"type": "string", "enum": ["dec", "oct", "lin"]}, "options": _OPTS_PROP,
+      }, required=["netlist"])
+def _sim_z_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.impedance_analysis(
+        str(args.get("netlist") or ""), node_p=str(args.get("node_p") or ""), node_n=str(args.get("node_n") or "0"),
+        fstart=float(args.get("fstart") or 1.0), fstop=float(args.get("fstop") or 1e6),
+        points=int(args.get("points") or 60), kind=str(args.get("sweep") or "dec"), options=args.get("options"),
+    ))
+
+
+@tool("sim_corner", "sim", "工艺角/最坏情况分析 (Corner)",
+      "Worst-case / corner analysis sweeping passive tolerances: one-at-a-time corners or full-factorial combinations, reporting min/max watch node.",
+      properties={
+          "netlist": _SIM_NETLIST_PROP, "watch": _STR, "analysis_type": {"type": "string", "enum": ["op", "dc", "ac"]},
+          "tolerance": _NUM, "include_all": _BOOL, "full_factorial": _BOOL, "options": _OPTS_PROP,
+      }, required=["netlist"])
+def _sim_corner_tool(args):
+    from . import sim_extra
+    return _ok_or_raise(sim_extra.corner_analysis(
+        str(args.get("netlist") or ""), watch=str(args.get("watch") or ""),
+        analysis=str(args.get("analysis_type") or "op"), tolerance=float(args.get("tolerance") if args.get("tolerance") is not None else 0.1),
+        include_all=bool(args.get("include_all", True)), full_factorial=bool(args.get("full_factorial", False)),
+        options=args.get("options"),
+    ))
+
+
+@tool("sim_extra_presets", "sim", "扩展仿真与器件示例库",
+      "Return ready-to-run example netlists for K mutual inductance, S switches (Buck), B behavioral sources, .model overrides, noise, TF, temp, sens, power, stability, eye, group delay, impedance and corner analyses.",
+      properties={"category": _STR})
+def _sim_extra_presets_tool(args):
+    from . import sim_extra
+    cat = str(args.get("category") or "").strip()
+    items = [p for p in sim_extra.SIM_EXTRA_PRESETS if not cat or cat in str(p.get("category", ""))]
+    return {"presets": items, "count": len(items), "extra_analyses": list(sim_extra.EXTRA_ANALYSES),
+            "new_elements": ["F (CCCS 电流控制电流源)", "H (CCVS 电流控制电压源)", "S (压控开关 VT/VH/RON/ROFF)", "B (行为源 V=.../I=...)", "K (互感耦合 K L1 L2 k)", ".model 参数覆盖", ".temp 温度与 R 的 TC= 温度系数"]}
+
+
+@tool("sim_logic", "sim", "数字逻辑门电路仿真",
+      "Simulate combinational & sequential (DFF) digital gate netlists (and/or/not/nand/nor/xor/xnor/buf/dff with optional bus width). Produces truth table, vector traces and timing-step states.",
+      properties={
+          "netlist": {"type": "string", "description": "每行一个门，例如 'xor g1 a b out' 或 'dff ff1 clk d q rst 4'；可用 preset 替代"},
+          "preset": _STR, "vectors": _ARR, "clock": _STR, "inputs": _ARR, "outputs": _ARR, "truth_table": _BOOL,
+      })
+def _sim_logic_tool(args):
+    from . import logic_sim
+    netlist = args.get("netlist")
+    vectors = args.get("vectors")
+    inputs = args.get("inputs")
+    outputs = args.get("outputs")
+    if (not netlist) and args.get("preset"):
+        p = next((x for x in logic_sim.LOGIC_PRESETS if x.get("id") == args.get("preset")), None)
+        if not p:
+            raise ValueError(f"未知逻辑示例「{args['preset']}」，可选：{', '.join(x['id'] for x in logic_sim.LOGIC_PRESETS)}")
+        netlist = p["netlist"]
+        vectors = vectors if vectors is not None else p.get("vectors")
+        inputs = inputs if inputs is not None else p.get("inputs")
+        outputs = outputs if outputs is not None else p.get("outputs")
+    if not netlist:
+        raise ValueError("请提供逻辑网表 netlist 或示例 id preset")
+    return _ok_or_raise(logic_sim.simulate_logic(
+        netlist, vectors=vectors, clock=str(args.get("clock") or "clk"),
+        inputs=inputs, outputs=outputs, truth_table=bool(args.get("truth_table", True)),
+    ))
+
+
+@tool("sim_logic_presets", "sim", "数字逻辑示例库", "List built-in digital logic netlist examples (full adder, MUX, 4-bit adder, counter, shift register).", properties={})
+def _sim_logic_presets_tool(args):
+    from . import logic_sim
+    return {"presets": logic_sim.LOGIC_PRESETS, "count": len(logic_sim.LOGIC_PRESETS)}
+
+
+def _verilog_preset_vectors(rtl: str, cycles: int) -> list[dict[str, Any]]:
+    # Extract input ports and widths for automatic stimulus generation.
+    ports: list[tuple[str, int]] = []
+    for m in re.finditer(r"\binput\s+(?:wire|reg|logic)?\s*(?:\[(\d+)\s*:\s*0\]\s*)?([A-Za-z_]\w*)", rtl):
+        w = int(m.group(1)) + 1 if m.group(1) else 1
+        ports.append((m.group(2), w))
+    vecs: list[dict[str, Any]] = []
+    for i in range(max(4, cycles)):
+        v: dict[str, Any] = {}
+        for name, w in ports:
+            low = name.lower()
+            if low in ("clk", "clock"):
+                continue
+            mask = (1 << min(w, 32)) - 1
+            if low in ("rst_n", "reset_n", "rstn", "nrst"):
+                v[name] = 0 if i < 2 else 1
+            elif low in ("rst", "reset", "clear", "clr"):
+                v[name] = 1 if i < 2 else 0
+            elif low in ("en", "enable", "ce"):
+                v[name] = 1
+            else:
+                v[name] = ((i * 3 + (i // 5)) & mask) if w > 1 else (i // 3) % 2
+        vecs.append(v)
+    return vecs
+
+
+@tool("sim_verilog", "sim", "Verilog RTL 行为仿真",
+      "Run synthesizable Verilog-2001 RTL on input vectors with the built-in event-driven simulator (NBA, posedge/negedge, always @*, case, loops). Provide code or a preset template (counter/pwm/...).",
+      properties={
+          "code": _STR, "preset": _STR, "vectors": _ARR, "cycles": _NUM, "clock": _STR, "module_name": _STR,
+      })
+def _sim_verilog_tool(args):
+    from . import hdl_mage, verilog_sim
+    code = str(args.get("code") or "").strip()
+    module_name = str(args.get("module_name") or "").strip() or None
+    if not code and args.get("preset"):
+        key = str(args.get("preset"))
+        t = hdl_mage.TEMPLATES.get(key)
+        if not t:
+            raise ValueError(f"未知 Verilog 模板「{key}」，可选：{', '.join(hdl_mage.TEMPLATES.keys())}")
+        module_name = module_name or t["default_name"]
+        code = t["rtl"].replace("{mod}", module_name)
+    if not code:
+        raise ValueError("请提供 Verilog RTL 代码 code 或模板 preset")
+    vectors = args.get("vectors")
+    if vectors is None:
+        vectors = _verilog_preset_vectors(code, int(args.get("cycles") or 24))
+    res = verilog_sim.simulate_vectors(code, vectors, clock=args.get("clock") if "clock" in args else "clk", module_name=module_name)
+    return _ok_or_raise(res, "Verilog 仿真失败")
+
+
+@tool("sim_verilog_presets", "sim", "Verilog 模板库", "List built-in Verilog module templates (RTL source + default module name) usable in sim_verilog.", properties={})
+def _sim_verilog_presets_tool(args):
+    from . import hdl_mage
+    items = [{"id": k, "label": v.get("label"), "module_name": v.get("default_name"), "code": v["rtl"].replace("{mod}", v["default_name"])} for k, v in hdl_mage.TEMPLATES.items()]
+    return {"presets": items, "count": len(items)}
+
+
+@tool("sim_buck_converter", "sim", "Buck 降压电源系统仿真",
+      "Physics-based Buck converter model with CCM/DCM boundary, inductor current & output voltage ripple, losses (MOSFET Rds_on, diode Vd, inductor DCR, cap ESR), efficiency and gate charge loss.",
+      properties={
+          "vin": _NUM, "vout": _NUM, "iout": _NUM, "fsw_hz": _NUM, "l_uh": _NUM, "c_uf": _NUM,
+          "esr_ohm": _NUM, "rds_on_ohm": _NUM, "vd_diode": _NUM, "dcr_ohm": _NUM, "qg_nc": _NUM, "vgs_drive": _NUM,
+      }, required=["vin", "vout", "iout"])
+def _sys_buck_tool(args):
+    from . import system_sim
+    return _ok_or_raise(system_sim.simulate_buck(**{k: args[k] for k in (
+        "vin", "vout", "iout", "fsw_hz", "l_uh", "c_uf", "esr_ohm", "rds_on_ohm", "vd_diode", "dcr_ohm", "qg_nc", "vgs_drive"
+    ) if args.get(k) is not None}), "Buck 仿真失败")
+
+
+@tool("sim_boost_converter", "sim", "Boost 升压电源系统仿真",
+      "Physics-based Boost converter model with duty cycle, inductor & capacitor sizing, inductor/output ripple, conduction & diode losses and efficiency.",
+      properties={
+          "vin": _NUM, "vout": _NUM, "iout": _NUM, "fsw_hz": _NUM, "l_uh": _NUM, "c_uf": _NUM,
+          "esr_ohm": _NUM, "rds_on_ohm": _NUM, "vd_diode": _NUM,
+      }, required=["vin", "vout", "iout"])
+def _sys_boost_tool(args):
+    from . import system_sim
+    return _ok_or_raise(system_sim.simulate_boost(**{k: args[k] for k in (
+        "vin", "vout", "iout", "fsw_hz", "l_uh", "c_uf", "esr_ohm", "rds_on_ohm", "vd_diode"
+    ) if args.get(k) is not None}), "Boost 仿真失败")
+
+
+@tool("sim_thermal_transient", "sim", "热瞬态仿真 (Cauer RC 网络)",
+      "Transient thermal simulation of semiconductor/PCB heating & cooling using single or multi-stage Foster/Cauer Rth-tau RC networks; returns temperature curves and time constants.",
+      properties={
+          "power_w": {"description": "Constant heating power (W) or list of {t, power} steps", "type": ["number", "array"]},
+          "rth_c_w": _NUM, "tau_s": _NUM, "stages": _ARR, "ta_c": _NUM, "tstop_s": _NUM, "dt_s": _NUM,
+      })
+def _sys_thermal_tool(args):
+    from . import system_sim
+    kw = {k: args[k] for k in ("rth_c_w", "tau_s", "stages", "ta_c", "tstop_s", "dt_s") if args.get(k) is not None}
+    pw = args.get("power_w")
+    return _ok_or_raise(system_sim.thermal_transient(10.0 if pw is None else pw, **kw), "热仿真失败")
+
+
+@tool("sim_battery_discharge", "sim", "电池放电仿真 (Peukert + 内阻)",
+      "Battery pack discharge curve simulation with Peukert high-rate capacity loss, internal resistance sag, configurable OCV curve / cutoff voltage and runtime estimation.",
+      properties={
+          "capacity_ah": _NUM, "nominal_voltage": _NUM, "load_current_a": _NUM, "profile": _ARR,
+          "internal_resistance_ohm": _NUM, "peukert_k": _NUM, "reference_current_a": _NUM,
+          "cutoff_voltage": _NUM, "full_voltage": _NUM, "tstop_h": _NUM, "tstep_min": _NUM,
+      }, required=["load_current_a"])
+def _sys_bat_tool(args):
+    from . import system_sim
+    kw = {k: args[k] for k in (
+        "capacity_ah", "nominal_voltage", "profile", "internal_resistance_ohm", "peukert_k",
+        "reference_current_a", "cutoff_voltage", "full_voltage", "tstop_h", "tstep_min",
+    ) if args.get(k) is not None}
+    return _ok_or_raise(system_sim.battery_discharge(load_current_a=float(args["load_current_a"]), **kw), "电池放电仿真失败")
+
+
+@tool("sim_pid_control", "sim", "PID 闭环控制仿真",
+      "Closed-loop PID simulation for a 1st/2nd-order + transport-delay plant with output saturation anti-windup and derivative-on-measurement. Returns response curve, overshoot and settling time.",
+      properties={
+          "setpoint": _NUM, "kp": _NUM, "ki": _NUM, "kd": _NUM, "plant_gain": _NUM,
+          "plant_tau1_s": _NUM, "plant_tau2_s": _NUM, "plant_delay_s": _NUM, "tstop_s": _NUM,
+          "dt_s": _NUM, "output_min": _NUM, "output_max": _NUM, "initial_value": _NUM,
+      })
+def _sys_pid_tool(args):
+    from . import system_sim
+    kw = {k: args[k] for k in (
+        "setpoint", "kp", "ki", "kd", "plant_gain", "plant_tau1_s", "plant_tau2_s", "plant_delay_s",
+        "tstop_s", "dt_s", "output_min", "output_max", "initial_value",
+    ) if args.get(k) is not None}
+    return _ok_or_raise(system_sim.pid_closed_loop(**kw), "PID 仿真失败")
+
+
+@tool("sim_motor_dc", "sim", "直流有刷电机仿真 (电磁-机械)",
+      "Brushed DC motor electromechanical simulation (V = iR + L di/dt + Ke*w, J dw/dt = Kt*i - B*w - Tload) via RK4; returns speed/current curves and steady-state comparison.",
+      properties={
+          "voltage": _NUM, "resistance_ohm": _NUM, "inductance_h": _NUM, "kv_v_per_rad_s": _NUM,
+          "kt_nm_per_a": _NUM, "inertia_kgm2": _NUM, "friction_nm_s": _NUM, "load_torque_nm": _NUM,
+          "tstop_s": _NUM, "dt_s": _NUM,
+      })
+def _sys_motor_tool(args):
+    from . import system_sim
+    kw = {k: args[k] for k in (
+        "voltage", "resistance_ohm", "inductance_h", "kv_v_per_rad_s", "kt_nm_per_a",
+        "inertia_kgm2", "friction_nm_s", "load_torque_nm", "tstop_s", "dt_s",
+    ) if args.get(k) is not None}
+    return _ok_or_raise(system_sim.dc_motor_sim(**kw), "直流电机仿真失败")
+
+
+# ---------------------------------------------------------------------------
+# Custom footprint & pin-map tools
+# ---------------------------------------------------------------------------
+
+
+def _cf():
+    from app.studio import custom_footprints as cf_mod
+    return cf_mod
+
+
+@tool("fp_templates", "footprint", "封装模板列表", "List parametric footprint templates (chip, qfp, qfn, sop, tssop, sot23, sot223, dip, header, bga, to220, grid) and built-in named footprints.", properties={})
+def _fp_templates_tool(args):
+    return _cf().list_templates()
+
+
+@tool("fp_from_template", "footprint", "参数化生成封装",
+      "Generate a custom footprint from a parametric template (pad pitch, sizes, BGA ball map, exposed pad, through-hole drill, labels), optionally saving it to the custom library.",
+      properties={
+          "kind": _STR, "name": _STR, "params": _OBJ, "save": _BOOL, "overwrite": _BOOL,
+      }, required=["kind"])
+def _fp_from_template_tool(args):
+    cf_mod = _cf()
+    fp = cf_mod.generate_template(str(args.get("kind") or ""), name=args.get("name"), **(args.get("params") or {}))
+    saved = False
+    if args.get("save"):
+        cf_mod.save_footprint(fp["name"], fp, overwrite=bool(args.get("overwrite", True)))
+        saved = True
+    return {"footprint": fp, "saved": saved, "kicad": cf_mod.export_kicad(fp), "report": cf_mod.inspect_footprint(fp)}
+
+
+@tool("fp_list_custom", "footprint", "自定义封装列表", "List all user-saved custom footprints with pad counts, bounding boxes and update timestamps.", properties={})
+def _fp_list_custom_tool(args):
+    items = _cf().list_footprints()
+    return {"items": items, "count": len(items)}
+
+
+@tool("fp_get", "footprint", "读取封装详情", "Fetch a saved custom footprint (or built-in synthesized footprint by template name) together with its KiCad export and DFM report.", properties={"name": _STR}, required=["name"])
+def _fp_get_tool(args):
+    cf_mod = _cf()
+    fp = cf_mod.get_footprint(str(args.get("name") or ""))
+    if fp is None:
+        raise ValueError(f"未找到封装「{args.get('name')}」")
+    return {"footprint": fp, "kicad": cf_mod.export_kicad(fp), "report": cf_mod.inspect_footprint(fp)}
+
+
+@tool("fp_save_custom", "footprint", "新建/保存自定义封装",
+      "Create or overwrite a custom footprint from explicit pad definitions (num, x, y, w, h, shape, layer, drill, plated, label). Runs validation and annular-ring / pad-spacing DFM checks.",
+      properties={
+          "name": _STR, "footprint": _OBJ, "overwrite": _BOOL, "description": _STR,
+      }, required=["name", "footprint"])
+def _fp_save_custom_tool(args):
+    cf_mod = _cf()
+    fp = cf_mod.save_footprint(str(args["name"]), args["footprint"], overwrite=bool(args.get("overwrite", True)), description=str(args.get("description") or ""))
+    return {"footprint": fp, "report": cf_mod.inspect_footprint(fp)}
+
+
+@tool("fp_delete_custom", "footprint", "删除自定义封装", "Delete a saved custom footprint by name from the custom library (does not alter existing boards).", properties={"name": _STR}, required=["name"])
+def _fp_delete_custom_tool(args):
+    ok = _cf().delete_footprint(str(args.get("name") or ""))
+    if not ok:
+        raise ValueError(f"自定义封装不存在：{args.get('name')}")
+    return {"deleted": args["name"]}
+
+
+@tool("fp_update_pads", "footprint", "修改封装内焊盘与引脚",
+      "Patch specific pads inside a saved custom footprint by pad number (merge x, y, w, h, shape, layer, drill, plated, label), remove pads by number, or append brand-new pads.",
+      properties={
+          "name": _STR, "updates": _ARR, "add_pads": _ARR, "remove_pads": _ARR,
+      }, required=["name"])
+def _fp_update_pads_tool(args):
+    cf_mod = _cf()
+    cur = cf_mod.get_footprint(str(args["name"]))
+    if cur is None:
+        raise ValueError(f"自定义封装不存在：{args['name']}")
+    pads = {str(p["num"]): dict(p) for p in cur["pads"]}
+    order = [str(p["num"]) for p in cur["pads"]]
+    allowed = {"x", "y", "w", "h", "shape", "layer", "drill", "plated", "label"}
+    for up in args.get("updates") or []:
+        num = str((up or {}).get("num") or "").strip()
+        if num not in pads:
+            raise ValueError(f"待修改焊盘 {num} 不存在于封装 {args['name']} 中")
+        for k, v in (up or {}).items():
+            if k in allowed and v is not None:
+                if k == "label" and not str(v).strip():
+                    pads[num].pop("label", None)
+                else:
+                    pads[num][k] = v
+    for rm in args.get("remove_pads") or []:
+        num = str(rm).strip()
+        if num in pads:
+            del pads[num]
+            order.remove(num)
+    for ap in args.get("add_pads") or []:
+        num = str((ap or {}).get("num") or "").strip()
+        if num in pads:
+            raise ValueError(f"新增焊盘 {num} 与现有焊盘重复")
+        pads[num] = dict(ap)
+        order.append(num)
+    merged = [pads[n] for n in order]
+    fp = cf_mod.save_footprint(str(args["name"]), {**cur, "pads": merged}, overwrite=True)
+    return {"footprint": fp, "report": cf_mod.inspect_footprint(fp)}
+
+
+@tool("fp_validate", "footprint", "封装 DFM 校验",
+      "Validate pad numbers, geometry ranges, drill vs pad size, and compute PCB DFM metrics: min annular ring (孔环宽度), min pad gap (焊盘间距), overlaps and warnings.",
+      properties={"footprint": _OBJ}, required=["footprint"])
+def _fp_validate_tool(args):
+    return _cf().inspect_footprint(args["footprint"])
+
+
+@tool("fp_export_kicad", "footprint", "导出 KiCad 封装 (.kicad_mod)",
+      "Export a saved custom footprint (by name) or inline footprint JSON to a KiCad .kicad_mod S-expression file text.",
+      properties={"name": _STR, "footprint": _OBJ}, )
+def _fp_export_kicad_tool(args):
+    cf_mod = _cf()
+    fp = args.get("footprint") or (cf_mod.get_footprint(str(args.get("name") or "")) if args.get("name") else None)
+    if not fp:
+        raise ValueError("请提供已保存封装 name 或内联 footprint 对象")
+    text = cf_mod.export_kicad(fp)
+    return {"format": "kicad", "filename": f"{fp.get('name', 'footprint')}.kicad_mod", "content": text}
+
+
+@tool("fp_import_kicad", "footprint", "导入 KiCad 封装 (.kicad_mod)",
+      "Parse KiCad .kicad_mod text (SMD / through-hole / roundrect / oval / np_thru_hole pads, F.Cu/B.Cu layers, drills) into a Studio footprint and optionally save it to the custom library.",
+      properties={"text": _STR, "name": _STR, "save": _BOOL, "overwrite": _BOOL}, required=["text"])
+def _fp_import_kicad_tool(args):
+    cf_mod = _cf()
+    fp = cf_mod.import_kicad(str(args.get("text") or ""), name=args.get("name"))
+    if args.get("save", True):
+        cf_mod.save_footprint(fp["name"], fp, overwrite=bool(args.get("overwrite", True)))
+    return {"footprint": fp, "saved": bool(args.get("save", True)), "report": cf_mod.inspect_footprint(fp)}
+
+
+@tool("fp_apply_to_board", "pcb", "为电路板应用自定义封装与引脚映射",
+      "Build a board from a prompt, apply a custom/template footprint to a target component (net remapping by pad number then label), optionally import a CSV pin map, and run routing + DRC to verify manufacturability.",
+      properties={
+          "prompt": _STR, "ref": _STR, "footprint_name": _STR, "footprint": _OBJ,
+          "template_kind": _STR, "template_params": _OBJ, "pin_map_csv": _STR,
+          "mode": {"type": "string", "enum": ["move", "strict"]}, "reroute": _BOOL,
+      }, required=["prompt", "ref"])
+def _fp_apply_board_tool(args):
+    cf_mod = _cf()
+    _, design, autorouter, drc, *_ = _studio()
+    spec = _spec_for(str(args.get("prompt") or ""))
+    d = design.build_design(spec)
+    ref = str(args["ref"])
+    fp = args.get("footprint")
+    if fp is None and args.get("footprint_name"):
+        fp = cf_mod.get_footprint(str(args["footprint_name"]))
+    if fp is None and args.get("template_kind"):
+        fp = cf_mod.generate_template(str(args["template_kind"]), **(args.get("template_params") or {}))
+    fp_res = None
+    if fp is not None:
+        fp_res = cf_mod.apply_custom_footprint(d, ref, fp)
+    pm_res = None
+    if args.get("pin_map_csv"):
+        pm_res = cf_mod.import_pin_map(d, spec, str(args["pin_map_csv"]), mode=str(args.get("mode") or "move"))
+    if fp_res is None and pm_res is None:
+        raise ValueError("请提供 footprint_name / footprint / template_kind 或 pin_map_csv 中的至少一项")
+    reroute = bool(args.get("reroute", True))
+    routing = autorouter.route_board(d, spec) if reroute else {}
+    drc_res = drc.run_drc(d, routing or None, spec)
+    target = next((c for c in d["components"] if str(c["ref"]) == ref), None)
+    return {
+        "component": {"ref": ref, "footprint_name": target.get("footprint_name") or (target.get("footprint") or {}).get("name"),
+                      "pad_count": len((target.get("footprint") or {}).get("pads") or []),
+                      "pin_labels": target.get("pin_labels"), "pins": target.get("pins")},
+        "footprint_result": fp_res,
+        "pin_map_result": ({k: pm_res.get(k) for k in ("imported", "skipped", "mode", "changed", "warnings")} if pm_res else None),
+        "drc": {"clean": drc_res.get("clean"), "violation_count": drc_res.get("violation_count"), "counts_by_rule": drc_res.get("counts_by_rule")},
+        "routing": routing.get("summary") if reroute else None,
+        "warnings": (fp_res or {}).get("warnings", []) + (pm_res or {}).get("warnings", []),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Extra hardware engineering calculators
+# ---------------------------------------------------------------------------
+
+import math as _math
+
+
+@tool("calc_creepage_clearance", "calc", "电气间隙与爬电距离 (IEC)",
+      "Estimate minimum clearance (电气间隙) and creepage distance (爬电距离) from working peak/RMS voltage, pollution degree (1-4) and material group (I/II/III) using IEC 60664 / 60950 style reference tables.",
+      properties={
+          "voltage_v": _NUM, "pollution_degree": _NUM, "material_group": _STR, "coated": _BOOL,
+      }, required=["voltage_v"])
+def _calc_creepage_tool(args):
+    v = float(args["voltage_v"])
+    pd = int(args.get("pollution_degree") or 2)
+    mg = str(args.get("material_group") or "I").upper()
+    coated = bool(args.get("coated", False))
+    if pd not in (1, 2, 3, 4):
+        raise ValueError("污染等级 pollution_degree 须为 1~4")
+    # Reference clearance table (peak/impulse levels, IEC 60950-1 Table 5A simplified for mains transients)
+    cl_table = [(50, 0.4), (100, 0.5), (150, 0.8), (300, 1.5), (600, 2.5), (1000, 4.0), (1500, 6.0), (2000, 8.0), (3000, 13.0), (6000, 25.0)]
+    cr_table = {
+        "I": [(50, 0.18), (125, 0.45), (250, 1.25), (400, 2.0), (500, 2.5), (630, 3.15), (800, 4.0), (1000, 5.0)],
+        "II": [(50, 0.24), (125, 0.6), (250, 1.6), (400, 2.6), (500, 3.2), (630, 4.2), (800, 5.6), (1000, 7.1)],
+        "III": [(50, 0.38), (125, 0.9), (250, 2.5), (400, 4.0), (500, 5.0), (630, 6.3), (800, 8.0), (1000, 10.0)],
+    }
+    pd_mult = {1: 0.6, 2: 1.0, 3: 1.4, 4: 2.0}[pd]
+
+    def interp(tbl, val):
+        if val <= tbl[0][0]:
+            return tbl[0][1]
+        for i in range(1, len(tbl)):
+            if val <= tbl[i][0]:
+                x0, y0 = tbl[i - 1]
+                x1, y1 = tbl[i]
+                return y0 + (y1 - y0) * (val - x0) / (x1 - x0)
+        return tbl[-1][1] * (val / tbl[-1][0])
+
+    clearance = round(interp(cl_table, v) * pd_mult, 3)
+    cr_key = "I" if mg in ("I", "1", "M1") else ("II" if mg in ("II", "2") else "III")
+    creepage = round(max(interp(cr_table[cr_key], v) * (1.0 if pd == 2 else pd_mult), clearance), 3)
+    if coated:
+        creepage = round(min(creepage, clearance), 3)
+    return {"voltage_v": v, "pollution_degree": pd, "material_group": cr_key, "clearance_mm": clearance,
+            "creepage_mm": creepage, "coated": coated, "basis": "IEC 60950-1 / 60664 reference table interpolation (参考估算，安规认证以目标标准条款实测为准)"}
+
+
+@tool("calc_tvs_select", "calc", "TVS 瞬态抑制二极管选型",
+      "Size TVS standoff voltage VRWM, breakdown VBR, clamping voltage VC and required peak pulse current IPP for an input protection rail.",
+      properties={
+          "working_voltage_v": _NUM, "transient_energy_j": _NUM, "pulse_duration_us": _NUM, "pulse_power_w": _NUM,
+          "bidirectional": _BOOL, "safety_margin": _NUM,
+      }, required=["working_voltage_v"])
+def _calc_tvs_tool(args):
+    vw = float(args["working_voltage_v"])
+    margin = float(args.get("safety_margin") or 1.1)
+    vrwm = vw * margin
+    vbr_min = vrwm * 1.12
+    vbr_max = vrwm * 1.24
+    vc_typ = round(vrwm * 1.45, 3)
+    if args.get("pulse_power_w"):
+        ipp = float(args["pulse_power_w"]) / vc_typ
+    elif args.get("transient_energy_j") and args.get("pulse_duration_us"):
+        # Approx triangular pulse: E = 0.5 * P_peak * t  ->  P_peak = 2E/t, Ipp = P_peak/VC
+        t_s = float(args["pulse_duration_us"]) * 1e-6
+        p_peak = 2.0 * float(args["transient_energy_j"]) / t_s
+        ipp = p_peak / vc_typ
+    else:
+        ipp = None
+    return {
+        "working_voltage_v": vw, "recommended_min_VRWM_v": round(vrwm, 3),
+        "expected_VBR_range_v": [round(vbr_min, 3), round(vbr_max, 3)], "typical_clamping_VC_v": vc_typ,
+        "required_IPP_a": round(ipp, 3) if ipp is not None else None,
+        "type": "双向 (bidirectional)" if args.get("bidirectional") else "单向 (unidirectional)",
+        "notes": "选型准则：VRWM ≥ 正常工作电压（含容差）；VC 低于被保护器件绝对最大额定值并留 20% 裕量；IPP 满足浪涌脉冲波形（如 8/20µs、10/1000µs）下的峰值脉冲电流。",
+    }
+
+
+@tool("calc_ldo_dropout", "calc", "LDO 压差与热裕量核算",
+      "Check minimum input voltage for an LDO from dropout voltage or PMOS Rds(on), and compute dissipation, efficiency and junction temperature margin.",
+      properties={
+          "vout": _NUM, "iout": _NUM, "dropout_v": _NUM, "rds_on_ohm": _NUM, "ripple_pp_v": _NUM,
+          "vin_nominal": _NUM, "ta_c": _NUM, "rth_ja_c_w": _NUM, "tj_max_c": _NUM,
+      }, required=["vout", "iout"])
+def _calc_ldo_dropout_tool(args):
+    vout, iout = float(args["vout"]), float(args["iout"])
+    drop = float(args["dropout_v"]) if args.get("dropout_v") is not None else (float(args.get("rds_on_ohm") or 0.0) * iout)
+    ripple = float(args.get("ripple_pp_v") or 0.0)
+    vin_min_needed = round(vout + drop + ripple / 2, 4)
+    vin = float(args.get("vin_nominal") or vin_min_needed)
+    p_diss = max(0.0, (vin - vout) * iout)
+    eff = vout / vin * 100.0 if vin > 0 else 0.0
+    tj = None
+    margin_c = None
+    if args.get("rth_ja_c_w") is not None:
+        tj = round(float(args.get("ta_c") or 25.0) + p_diss * float(args["rth_ja_c_w"]), 2)
+        margin_c = round(float(args.get("tj_max_c") or 125.0) - tj, 2)
+    return {
+        "dropout_v": round(drop, 4), "min_input_voltage_v": vin_min_needed, "vin_nominal_v": round(vin, 4),
+        "sufficient_input_voltage": vin >= vin_min_needed, "power_dissipation_w": round(p_diss, 4),
+        "efficiency_percent": round(eff, 2), "estimated_tj_c": tj, "tj_margin_c": margin_c,
+    }
+
+
+@tool("calc_opamp_bias_error", "calc", "运放偏置电流误差与补偿",
+      "Estimate output voltage error caused by input bias current Ib and offset voltage Vos in a non-inverting amplifier, and find the bias-compensation resistor Rcomp.",
+      properties={
+          "ib_na": _NUM, "ios_na": _NUM, "vos_uv": _NUM, "r_source_ohm": _NUM, "r1_ground_ohm": _NUM, "r2_feedback_ohm": _NUM,
+      }, required=["ib_na", "r_source_ohm", "r1_ground_ohm", "r2_feedback_ohm"])
+def _calc_opamp_bias_tool(args):
+    ib = float(args["ib_na"]) * 1e-9
+    ios = float(args.get("ios_na") or 0.0) * 1e-9
+    vos = float(args.get("vos_uv") or 0.0) * 1e-6
+    rs = float(args["r_source_ohm"])
+    r1 = float(args["r1_ground_ohm"])
+    r2 = float(args["r2_feedback_ohm"])
+    gain = 1.0 + r2 / r1
+    rp_ideal = (r1 * r2) / (r1 + r2)
+    rcomp = max(0.0, rp_ideal - rs)
+    # With Rcomp compensation, residual input difference current is Ios:
+    err_comp = gain * (vos + ios * rs)
+    return {
+        "closed_loop_gain": round(gain, 4),
+        "parallel_resistance_r1_r2_ohm": round(rp_ideal, 2),
+        "recommended_rcomp_ohm": round(rcomp, 2),
+        "uncompensated_error_v_bound": round(abs(vos * gain) + ib * r2 + gain * ib * abs(rp_ideal - rs), 6),
+        "compensated_error_v_typical": round(abs(err_comp), 6),
+        "gain_times_vos_only_v": round(gain * vos, 6),
+        "formula_note": "未补偿上界 ≈ (1+R2/R1)·Vos + Ib·R2 + (1+R2/R1)·Ib·|Rp-Rs|；加入 Rcomp=Rp-Rs 后残余误差 ≈ (1+R2/R1)·(Vos+Ios·Rs)。",
+    }
+
+
+@tool("calc_shunt_amplifier", "calc", "电流采样放大器设计",
+      "Design a low-side / high-side current sense chain: shunt resistor value, power rating, sense voltage range and output voltage swing for a given amplifier gain.",
+      properties={
+          "max_current_a": _NUM, "target_gain": _NUM, "vref_v": _NUM, "vcc_v": _NUM,
+          "shunt_milliohm": _NUM, "sense_full_scale_v": _NUM,
+      }, required=["max_current_a", "target_gain"])
+def _calc_shunt_amp_tool(args):
+    imax = float(args["max_current_a"])
+    gain = float(args["target_gain"])
+    vref = float(args.get("vref_v") or 0.0)
+    vcc = float(args.get("vcc_v") or 3.3)
+    fs = args.get("sense_full_scale_v")
+    r_shunt = float(args["shunt_milliohm"]) * 1e-3 if args.get("shunt_milliohm") is not None else (
+        (float(fs) / gain) / imax if fs is not None else (0.1 * vcc / gain) / imax
+    )
+    v_shunt_mv = imax * r_shunt * 1e3
+    v_out_max = vref + imax * r_shunt * gain
+    p_shunt = imax * imax * r_shunt
+    return {
+        "shunt_resistance_ohm": round(r_shunt, 6),
+        "shunt_resistance_mohm": round(r_shunt * 1e3, 4),
+        "shunt_voltage_at_max_mv": round(v_shunt_mv, 4),
+        "output_voltage_at_max_v": round(v_out_max, 4),
+        "shunt_power_w": round(p_shunt, 4),
+        "recommended_resistor_power_w": round(p_shunt * 2.0, 4),
+        "fits_supply_swing": v_out_max <= vcc * 0.95,
+        "notes": "采样电阻功率建议按计算功耗 ≥2 倍余量选型（精密测量建议 ≤1% 温漂 TCR ≤50ppm/°C 合金电阻）。",
+    }
+
+
+@tool("calc_butterworth_lc", "calc", "巴特沃斯 LC 低通滤波器",
+      "Synthesize Butterworth LC low-pass ladder values for order N (1-5), source/load impedance R0 and cutoff frequency fc (both T-series-L-first and pi-shunt-C-first topologies).",
+      properties={"order": _NUM, "fc_hz": _NUM, "r0_ohm": _NUM, "topology": {"type": "string", "enum": ["pi", "t"]}},
+      required=["order", "fc_hz", "r0_ohm"])
+def _calc_butter_lc_tool(args):
+    n = int(args["order"])
+    if n < 1 or n > 5:
+        raise ValueError("支持阶数 N = 1..5")
+    fc = float(args["fc_hz"])
+    r0 = float(args["r0_ohm"])
+    topo = str(args.get("topology") or "pi")
+    g_table = {
+        1: [2.0],
+        2: [1.41421356, 1.41421356],
+        3: [1.0, 2.0, 1.0],
+        4: [0.76536686, 1.84775907, 1.84775907, 0.76536686],
+        5: [0.61803399, 1.61803399, 2.0, 1.61803399, 0.61803399],
+    }
+    omega_c = 2.0 * _math.pi * fc
+    elems: list[dict[str, Any]] = []
+    for k, gk in enumerate(g_table[n]):
+        is_c = (k % 2 == 0) if topo == "pi" else (k % 2 == 1)
+        if is_c:
+            elems.append({"pos": k + 1, "type": "C_shunt" if topo == "pi" else "C_series", "value_uf": round((gk / (omega_c * r0)) * 1e6, 4)})
+        else:
+            elems.append({"pos": k + 1, "type": "L_series", "value_uh": round((gk * r0 / omega_c) * 1e6, 4)})
+    return {"order": n, "topology": topo, "fc_hz": fc, "r0_ohm": r0, "elements": elems,
+            "note": "g 系数来自标准 Butterworth 原型（-3 dB 截止点精确为 fc）；pi 拓扑首件为并联 C（C_shunt），其余 L 均为串联臂 L_series；t 拓扑首件为串联 L，中间 C 为串联 C_series（若需对地并联 C 滤波器请选 pi 拓扑）。"}
+
+
+@tool("calc_impedance_match_l", "calc", "L 型阻抗匹配网络",
+      "Compute L-section impedance matching components (series arm + shunt arm) to transform R_low to R_high at target frequency f0, plus approximate bandwidth.",
+      properties={"r_low_ohm": _NUM, "r_high_ohm": _NUM, "freq_hz": _NUM, "highpass": _BOOL},
+      required=["r_low_ohm", "r_high_ohm", "freq_hz"])
+def _calc_lmatch_tool(args):
+    rl = float(args["r_low_ohm"])
+    rh = float(args["r_high_ohm"])
+    f0 = float(args["freq_hz"])
+    if rl <= 0 or rh <= rl:
+        raise ValueError("需满足 0 < R_low < R_high（R_high→R_low 也可匹配，请交换两侧顺序输入）")
+    q = _math.sqrt(rh / rl - 1.0)
+    w = 2.0 * _math.pi * f0
+    highpass = bool(args.get("highpass", False))
+    # Standard L-match (R_high at shunt side, R_low transformed up by (1+Q^2)):
+    # Shunt branch across R_high has reactance X_p = R_high / Q; series branch from R_low has X_s = Q * R_low.
+    x_s = q * rl
+    x_p = rh / q
+    # Low-pass: series L = X_s/w, shunt C with X_C = X_p
+    l_lp = x_s / w
+    c_lp = 1.0 / (w * x_p)
+    # High-pass: series C with X_C = X_s, shunt L = X_p/w
+    c_hp = 1.0 / (w * x_s)
+    l_hp = x_p / w
+    return {
+        "q_factor": round(q, 4), "freq_hz": f0, "approx_bandwidth_hz": round(f0 / q, 2),
+        "orientation": "低阻端串联臂 + 高阻端并联臂（高阻负载接在并联臂节点）",
+        "exact_network": {
+            "topology_lowpass": "低阻端串联 L → 高阻端节点对地并联 C",
+            "series_l_uh": round(l_lp * 1e6, 5),
+            "shunt_c_uf": round(c_lp * 1e6, 5),
+            "topology_highpass": "低阻端串联 C → 高阻端节点对地并联 L",
+            "series_c_uf": round(c_hp * 1e6, 5),
+            "shunt_l_uh": round(l_hp * 1e6, 5),
+        },
+        "selected_preference": "highpass" if highpass else "lowpass",
+    }
+
+
+@tool("calc_supercap_backup", "calc", "超级电容后备电源计算",
+      "Size supercapacitor capacitance for a constant-power or constant-current backup load, accounting for minimum system voltage, ESR droop and DC/DC efficiency.",
+      properties={
+          "v_full": _NUM, "v_min": _NUM, "backup_time_s": _NUM, "load_power_w": _NUM, "load_current_a": _NUM,
+          "esr_ohm": _NUM, "converter_efficiency": _NUM, "aging_margin": _NUM,
+      }, required=["v_full", "v_min", "backup_time_s"])
+def _calc_supercap_tool(args):
+    vf, vmin, t = float(args["v_full"]), float(args["v_min"]), float(args["backup_time_s"])
+    esr = float(args.get("esr_ohm") or 0.0)
+    eff = min(1.0, max(0.1, float(args.get("converter_efficiency") or 0.9)))
+    margin = float(args.get("aging_margin") or 1.25)
+    if vf <= vmin:
+        raise ValueError("v_full 必须大于 v_min")
+    if args.get("load_power_w") is not None:
+        p_in = float(args["load_power_w"]) / eff
+        # Average discharge current approximation over usable window
+        v_avg = (vf + vmin) / 2
+        i_avg = p_in / v_avg
+        mode = "constant_power_approx"
+    elif args.get("load_current_a") is not None:
+        i_avg = float(args["load_current_a"]) / eff
+        mode = "constant_current"
+    else:
+        raise ValueError("请提供 load_power_w 或 load_current_a")
+    v_droop = i_avg * esr
+    dv = vf - vmin - v_droop
+    if dv <= 0:
+        raise ValueError("ESR 压降超过可用电压窗口，请减小 ESR 或减小负载电流")
+    c_farad = (i_avg * t / dv) * margin
+    energy_useful_j = 0.5 * c_farad * (vf * vf - vmin * vmin)
+    energy_load_j = (float(args.get("load_power_w")) if args.get("load_power_w") is not None else vf * float(args["load_current_a"])) * t
+    return {
+        "mode": mode, "average_input_current_a": round(i_avg, 4), "esr_droop_v": round(v_droop, 4),
+        "usable_voltage_window_v": round(dv, 4), "recommended_capacitance_f": round(c_farad, 3),
+        "stored_energy_j": round(energy_useful_j, 2), "required_load_energy_j": round(energy_load_j, 2),
+        "efficiency_factor": eff, "aging_margin_factor": margin,
+    }
+
+
+@tool("calc_fan_life_cooling", "calc", "强制风冷散热估算",
+      "Estimate required airflow (CFM / m³/h) to remove heat P in an enclosure with target air temperature rise ΔT, plus heatsink thermal resistance target.",
+      properties={"power_w": _NUM, "delta_t_c": _NUM, "ambient_c": _NUM, "tj_max_c": _NUM, "rth_jc_c_w": _NUM},
+      required=["power_w", "delta_t_c"])
+def _calc_fan_cooling_tool(args):
+    p = float(args["power_w"])
+    dt = float(args["delta_t_c"])
+    if dt <= 0:
+        raise ValueError("温差 ΔT 必须大于 0")
+    # Air volumetric heat capacity ~ 1120 J/(m^3*K) at sea level -> m^3/s = P / (1120 * dT)
+    m3_s = p / (1120.0 * dt)
+    cfm = m3_s * 2118.88
+    m3_h = m3_s * 3600.0
+    out = {"power_w": p, "delta_t_c": dt, "required_airflow_m3_s": round(m3_s, 6), "required_airflow_m3_h": round(m3_h, 2), "required_airflow_cfm": round(cfm, 2)}
+    if args.get("rth_jc_c_w") is not None and args.get("tj_max_c") is not None:
+        ta = float(args.get("ambient_c") or 25.0)
+        air_local = ta + dt
+        rth_total_max = (float(args["tj_max_c"]) - air_local) / p
+        rth_sa_needed = rth_total_max - float(args["rth_jc_c_w"])
+        out["local_air_temp_c"] = round(air_local, 2)
+        out["max_total_rth_ja_c_w"] = round(rth_total_max, 3)
+        out["required_heatsink_rth_sa_c_w"] = round(rth_sa_needed, 3)
+        out["heatsink_feasible"] = rth_sa_needed > 0
+    return out
+

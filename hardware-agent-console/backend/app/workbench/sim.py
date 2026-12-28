@@ -21,6 +21,7 @@ allowed).  Uppercase ``M`` means mega, lowercase ``m`` means milli.
 
 from __future__ import annotations
 
+import ast
 import math
 import random
 import re
@@ -59,7 +60,8 @@ def parse_value(text: Any) -> float:
     if not s:
         raise ValueError("empty number")
     s = s.replace("µ", "u").replace("μ", "u").replace("Ω", "ohm").replace("ω", "ohm")
-    m = re.match(r"^([+-]?\d+)([a-zA-Z])(\d+)$", s)
+    # 4k7 style decimal shorthand, excluding e/E so scientific notation 1e6 stays 1e6
+    m = re.match(r"^([+-]?\d+)([a-df-zA-DF-Z])(\d+)$", s)
     if m:
         base, mid, frac = m.groups()
         return float(f"{base}.{frac}") * _suffix(mid)
@@ -173,7 +175,7 @@ def wave_value(wave: dict[str, Any] | None, t: float) -> float:
 @dataclass
 class Element:
     name: str
-    kind: str                 # r c l v i d q m x e g
+    kind: str                 # r c l v i d q m x e g f h s b k
     nodes: list[str]
     value: float = 0.0
     model: str = ""
@@ -183,6 +185,7 @@ class Element:
     wave: dict[str, Any] | None = None
     raw: str = ""
     line: int = 0
+    params: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -194,6 +197,8 @@ class Netlist:
     source_lines: list[tuple[int, str]] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     errors: list[str] = field(default_factory=list)
+    models: dict[str, dict[str, Any]] = field(default_factory=dict)
+    temp_c: float = 27.0
 
 
 def _merge_parens(tokens: list[str]) -> list[str]:
@@ -323,9 +328,28 @@ def parse_netlist(text: str) -> Netlist:
                                           "fstart": parse_value(tokens[3]), "fstop": parse_value(tokens[4])}
                 elif head == ".op":
                     net.analyses["op"] = True
-                elif head in (".model", ".param", ".options", ".option", ".print", ".plot", ".probe", ".save", ".ic", ".nodeset", ".temp", ".meas"):
-                    if head == ".model":
-                        net.warnings.append(f"第 {line_no} 行：已忽略 .model（使用内置器件模型）")
+                elif head == ".model":
+                    if len(tokens) < 3:
+                        raise ValueError(".model 需要 名称 类型(参数=值 …)，例如 .model MYD D(Is=1e-12 N=1.8 BV=5.1)")
+                    mname = tokens[1]
+                    mtype = re.match(r"^([A-Za-z0-9_]+)", tokens[2])
+                    if not mtype:
+                        raise ValueError(".model 类型无效")
+                    mbody = tokens[2][mtype.end():] + " " + " ".join(tokens[3:])
+                    params: dict[str, float] = {}
+                    for kv in re.finditer(r"([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([^\s()]+)", mbody):
+                        params[kv.group(1).lower()] = parse_value(kv.group(2))
+                    if not params:
+                        net.warnings.append(f"第 {line_no} 行：.model {mname} 未包含 key=value 参数，已忽略")
+                    else:
+                        net.models[mname.lower()] = {"name": mname, "type": mtype.group(1).upper(), "params": params}
+                elif head == ".temp":
+                    if len(tokens) < 2:
+                        raise ValueError(".temp 需要温度值（摄氏度），例如 .temp 85")
+                    net.temp_c = parse_value(tokens[1])
+                    net.warnings.append(f"第 {line_no} 行：环境温度设为 {net.temp_c:g}°C")
+                elif head in (".param", ".options", ".option", ".print", ".plot", ".probe", ".save", ".ic", ".nodeset", ".meas"):
+                    pass
                 else:
                     net.warnings.append(f"第 {line_no} 行：忽略未知指令 {tokens[0]}")
             except ValueError as exc:
@@ -334,7 +358,7 @@ def parse_netlist(text: str) -> Netlist:
 
         try:
             kind = head[0]
-            if kind not in ("r", "c", "l", "v", "i", "d", "q", "m", "x", "e", "g") or len(tokens) < 3:
+            if kind not in ("r", "c", "l", "v", "i", "d", "q", "m", "x", "e", "g", "f", "h", "s", "b", "k") or len(tokens) < 3:
                 # a reference designator with digits (R1, D2, Q3...) is a malformed element, not a title
                 looks_like_part = bool(re.match(r"^[A-Za-z]{1,2}\d+[A-Za-z0-9_]*$", tokens[0]))
                 if looks_like_part:
@@ -356,7 +380,12 @@ def parse_netlist(text: str) -> Netlist:
                     raise ValueError(f"{name} 的数值必须大于 0")
                 if kind == "c" and val < 0:
                     raise ValueError(f"{name} 的电容不能为负")
-                net.elements.append(Element(name=name, kind=kind, nodes=[n1, n2], value=val, raw=line, line=line_no))
+                el = Element(name=name, kind=kind, nodes=[n1, n2], value=val, raw=line, line=line_no)
+                for extra_tok in tokens[4:]:
+                    m_tc = re.match(r"^TC\s*=\s*([+-]?[0-9.eE+-]+)$", extra_tok, re.I)
+                    if m_tc and kind == "r":
+                        el.params["tc"] = parse_value(m_tc.group(1))
+                net.elements.append(el)
             elif kind in ("v", "i"):
                 n1, n2 = add_node(tokens[1]), add_node(tokens[2])
                 el = Element(name=name, kind=kind, nodes=[n1, n2], raw=line, line=line_no)
@@ -407,6 +436,54 @@ def parse_netlist(text: str) -> Netlist:
                 nodes = [add_node(t) for t in tokens[1:5]]
                 gm = parse_value(tokens[5])
                 net.elements.append(Element(name=name, kind="g", nodes=nodes, value=gm, raw=line, line=line_no))
+            elif kind in ("f", "h"):
+                # F: CCCS (gain of current source branch), H: CCVS (transresistance ohms)
+                if len(tokens) < 5:
+                    raise ValueError(f"{name} 需要 输出+ 输出- 控制电压源名 增益/跨阻")
+                n1, n2 = add_node(tokens[1]), add_node(tokens[2])
+                ctrl = tokens[3]
+                val = parse_value(tokens[4])
+                net.elements.append(Element(name=name, kind=kind, nodes=[n1, n2], value=val,
+                                            params={"ctrl": ctrl}, raw=line, line=line_no))
+            elif kind == "s":
+                # Voltage-controlled switch: S1 a b nc+ nc- SW[(vt vh ron roff)]
+                if len(tokens) < 5:
+                    raise ValueError(f"{name} 需要 端子1 端子2 控制+ 控制- [型号]")
+                nodes = [add_node(t) for t in tokens[1:5]]
+                model = tokens[5] if len(tokens) > 5 else "SW"
+                sp: dict[str, Any] = {"vt": 1.0, "vh": 0.05, "ron": 10.0, "roff": 1e6}
+                if "(" in model and model.endswith(")"):
+                    inner = model[model.index("(") + 1:-1]
+                    nums = [a for a in re.split(r"[\s,]+", inner.strip()) if a]
+                    for idx, key in enumerate(("vt", "vh", "ron", "roff")):
+                        if idx < len(nums) and "=" not in nums[idx]:
+                            sp[key] = parse_value(nums[idx])
+                sp["ron"] = max(1e-3, float(sp["ron"]))
+                sp["roff"] = max(float(sp["ron"]) * 10.0, float(sp["roff"]))
+                sp["vh"] = max(1e-4, float(sp["vh"]))
+                net.elements.append(Element(name=name, kind="s", nodes=nodes, model=model, params=sp, raw=line, line=line_no))
+            elif kind == "b":
+                # Behavioral source: B1 out 0 V=V(in)*V(in)  or  B1 out 0 I=V(a)*1m
+                if len(tokens) < 4:
+                    raise ValueError(f"{name} 需要 节点1 节点2 V=表达式 或 I=表达式")
+                n1, n2 = add_node(tokens[1]), add_node(tokens[2])
+                expr_txt = " ".join(tokens[3:]).strip()
+                m_b = re.match(r"^([VvIi])\s*=\s*(.+)$", expr_txt, re.S)
+                if not m_b:
+                    raise ValueError(f"{name} 行为源需写成 V=表达式 或 I=表达式（例如 V=V(in)^2）")
+                mode = m_b.group(1).lower()
+                expr = m_b.group(2).strip().replace("^", "**")
+                net.elements.append(Element(name=name, kind="b", nodes=[n1, n2], model=mode.upper(),
+                                            params={"mode": mode, "expr": expr}, raw=line, line=line_no))
+            elif kind == "k":
+                # Mutual inductance: K1 L1 L2 0.95
+                if len(tokens) < 4:
+                    raise ValueError(f"{name} 需要 电感1 电感2 耦合系数（如 K1 L1 L2 0.95）")
+                kval = parse_value(tokens[3])
+                if abs(kval) > 1.0 or abs(kval) < 1e-6:
+                    raise ValueError(f"{name} 耦合系数绝对值需在 (0, 1] 内")
+                net.elements.append(Element(name=name, kind="k", nodes=[], value=kval, model=f"{tokens[1]},{tokens[2]}",
+                                            params={"l1": tokens[1], "l2": tokens[2], "k": kval}, raw=line, line=line_no))
         except ValueError as exc:
             net.errors.append(f"第 {line_no} 行：{exc}")
 
@@ -440,26 +517,51 @@ def _zener_voltage(model: str) -> float:
     return 5.1
 
 
-def _diode_params(model: str) -> dict[str, Any]:
+def _model_param_lookup(model: str, models: dict[str, dict[str, Any]] | None) -> dict[str, float]:
+    if not models or not model:
+        return {}
+    entry = models.get(str(model).lower())
+    if not entry:
+        return {}
+    return dict(entry.get("params") or {})
+
+
+def _diode_params(model: str, models: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     m = (model or "D").upper()
     if "LED" in m:
-        return {"Is": 1e-20, "n": 1.8, "Vz": 0.0, "name": "LED"}
-    if "SCHOTTKY" in m or m.startswith("SS") or m.startswith("BAT") or "SBD" in m:
-        return {"Is": 1e-6, "n": 1.05, "Vz": 0.0, "name": "肖特基二极管"}
-    if "ZENER" in m or m.startswith("BZX") or m.startswith("1N47") or m.startswith("ZD") or "稳压" in m:
+        out = {"Is": 1e-20, "n": 1.8, "Vz": 0.0, "name": "LED"}
+    elif "SCHOTTKY" in m or m.startswith("SS") or m.startswith("BAT") or "SBD" in m:
+        out = {"Is": 1e-6, "n": 1.05, "Vz": 0.0, "name": "肖特基二极管"}
+    elif "ZENER" in m or m.startswith("BZX") or m.startswith("1N47") or m.startswith("ZD") or "稳压" in m:
         vz = _zener_voltage(m)
-        return {"Is": 1e-12, "n": 1.0, "Vz": vz, "name": f"齐纳二极管 {vz:g}V"}
-    return {"Is": 2.52e-9, "n": 1.752, "Vz": 0.0, "name": "硅二极管"}
+        out = {"Is": 1e-12, "n": 1.0, "Vz": vz, "name": f"齐纳二极管 {vz:g}V"}
+    else:
+        out = {"Is": 2.52e-9, "n": 1.752, "Vz": 0.0, "name": "硅二极管"}
+    kv = _model_param_lookup(model, models)
+    if kv:
+        out["Is"] = kv.get("is", out["Is"])
+        out["n"] = max(0.1, kv.get("n", out["n"]))
+        out["Vz"] = kv.get("bv", kv.get("vz", out["Vz"]))
+        out["name"] = f"自定义二极管 {model}"
+    return out
 
 
-def _bjt_params(model: str) -> dict[str, Any]:
+def _bjt_params(model: str, models: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     m = (model or "NPN").upper()
     pnp = "PNP" in m
-    return {"pnp": pnp, "Is": 1e-14, "bf": 100.0, "br": 1.0, "nf": 1.0, "nr": 1.0,
-            "name": "PNP 三极管" if pnp else "NPN 三极管"}
+    out = {"pnp": pnp, "Is": 1e-14, "bf": 100.0, "br": 1.0, "nf": 1.0, "nr": 1.0,
+           "name": "PNP 三极管" if pnp else "NPN 三极管"}
+    kv = _model_param_lookup(model, models)
+    if kv:
+        out["pnp"] = "PNP" in str((models or {}).get(str(model).lower(), {}).get("type", "NPN")).upper()
+        out["Is"] = kv.get("is", out["Is"])
+        out["bf"] = max(0.1, kv.get("bf", out["bf"]))
+        out["br"] = max(0.01, kv.get("br", out["br"]))
+        out["name"] = f"自定义{'PNP' if out['pnp'] else 'NPN'}三极管 {model}"
+    return out
 
 
-def _mos_params(model: str) -> dict[str, Any]:
+def _mos_params(model: str, models: dict[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     m = (model or "NMOS").upper()
     pmos = "PMOS" in m or m.startswith("P")
     vto = 2.0
@@ -468,8 +570,17 @@ def _mos_params(model: str) -> dict[str, Any]:
         vto, kp = 2.1, 0.15
     elif "AO3400" in m or "IRL" in m or "SI2302" in m:
         vto, kp = 1.0, 0.5
-    return {"pmos": pmos, "vto": vto, "kp": kp, "lam": 0.01,
-            "name": "PMOS 场效应管" if pmos else "NMOS 场效应管"}
+    out = {"pmos": pmos, "vto": vto, "kp": kp, "lam": 0.01,
+           "name": "PMOS 场效应管" if pmos else "NMOS 场效应管"}
+    kv = _model_param_lookup(model, models)
+    if kv:
+        mtype = str((models or {}).get(str(model).lower(), {}).get("type", "NMOS")).upper()
+        out["pmos"] = ("PMOS" in mtype) or (pmos and "NMOS" not in mtype)
+        out["vto"] = kv.get("vto", kv.get("vt", out["vto"]))
+        out["kp"] = max(1e-6, kv.get("kp", out["kp"]))
+        out["lam"] = kv.get("lambda", kv.get("lam", out["lam"]))
+        out["name"] = f"自定义{'PMOS' if out['pmos'] else 'NMOS'} {model}"
+    return out
 
 
 def _describe(el: Element) -> dict[str, Any]:
@@ -481,7 +592,10 @@ def _describe(el: Element) -> dict[str, Any]:
             d["dc"] = el.dc
         return d
     if el.kind == "r":
-        return {"name": el.name, "type": "电阻", "nodes": el.nodes, "value": el.value}
+        d = {"name": el.name, "type": "电阻", "nodes": el.nodes, "value": el.value}
+        if el.params.get("tc"):
+            d["tc"] = el.params["tc"]
+        return d
     if el.kind == "c":
         return {"name": el.name, "type": "电容", "nodes": el.nodes, "value": el.value}
     if el.kind == "l":
@@ -496,6 +610,17 @@ def _describe(el: Element) -> dict[str, Any]:
         return {"name": el.name, "type": "运算放大器", "nodes": el.nodes, "model": "OPAMP"}
     if el.kind == "e":
         return {"name": el.name, "type": "压控电压源", "nodes": el.nodes, "value": el.value}
+    if el.kind == "f":
+        return {"name": el.name, "type": "流控电流源 (CCCS)", "nodes": el.nodes, "value": el.value, "ctrl": el.params.get("ctrl")}
+    if el.kind == "h":
+        return {"name": el.name, "type": "流控电压源 (CCVS)", "nodes": el.nodes, "value": el.value, "ctrl": el.params.get("ctrl")}
+    if el.kind == "s":
+        return {"name": el.name, "type": "压控开关", "nodes": el.nodes, "model": el.model, **{k: el.params[k] for k in ("vt", "ron", "roff")}}
+    if el.kind == "b":
+        return {"name": el.name, "type": f"行为{'电压' if el.params.get('mode') == 'v' else '电流'}源",
+                "nodes": el.nodes, "expr": el.params.get("expr")}
+    if el.kind == "k":
+        return {"name": el.name, "type": "互感耦合", "nodes": [], "l1": el.params.get("l1"), "l2": el.params.get("l2"), "k": el.value}
     return {"name": el.name, "type": "压控电流源", "nodes": el.nodes, "value": el.value}
 
 
@@ -532,10 +657,74 @@ def _solve_linear(A: np.ndarray, z: np.ndarray) -> np.ndarray:
     return x
 
 
+_B_FUNCS = {
+    "sin": math.sin, "cos": math.cos, "tan": math.tan,
+    "asin": math.asin, "acos": math.acos, "atan": math.atan,
+    "sinh": math.sinh, "cosh": math.cosh, "tanh": math.tanh,
+    "exp": lambda v: math.exp(max(-80.0, min(80.0, v))),
+    "log": lambda v: math.log(max(1e-30, v)),
+    "log10": lambda v: math.log10(max(1e-30, v)),
+    "sqrt": lambda v: math.sqrt(max(0.0, v)),
+    "abs": abs, "min": min, "max": max, "pow": lambda a, b: float(a) ** float(b),
+}
+
+
+def _compile_b_expr(expr: str, node_set: set[str], branch_names: set[str]) -> tuple[Any, list[str], list[str]]:
+    """Compile a safe behavioral expression supporting V(node), I(Vsrc) and arithmetic/math."""
+    nodes_found: list[str] = []
+    branches_found: list[str] = []
+
+    def repl(m: re.Match[str]) -> str:
+        kind = m.group(1).upper()
+        ident = m.group(2)
+        if kind == "V":
+            norm = "0" if ident.lower() in ("0", "gnd", "ground") else ident
+            if norm != "0" and norm not in node_set:
+                raise SimError(f"行为源表达式引用了不存在的节点 {ident!r}")
+            if norm != "0" and norm not in nodes_found:
+                nodes_found.append(norm)
+            return f'__v("{norm}")'
+        if ident not in branch_names:
+            raise SimError(f"行为源表达式引用了不存在的电流支路源 {ident!r}")
+        if ident not in branches_found:
+            branches_found.append(ident)
+        return f'__i("{ident}")'
+
+    py_expr = re.sub(r"\b([VvIi])\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)", repl, expr)
+    try:
+        tree = ast.parse(py_expr, mode="eval")
+    except SyntaxError as exc:
+        raise SimError(f"行为源表达式语法错误 {expr!r}：{exc.msg}") from exc
+    allowed_names = set(_B_FUNCS) | {"__v", "__i", "pi", "e"}
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.Expression, ast.Load, ast.operator, ast.unaryop)):
+            continue
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float, str)):
+            continue
+        if isinstance(n, ast.BinOp):
+            if not isinstance(n.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.Pow, ast.Mod)):
+                raise SimError("行为源表达式不支持该运算符")
+        elif isinstance(n, ast.UnaryOp):
+            if not isinstance(n.op, (ast.UAdd, ast.USub)):
+                raise SimError("行为源表达式只支持正负一元运算")
+        elif isinstance(n, ast.Call):
+            if not isinstance(n.func, ast.Name) or n.func.id not in allowed_names or n.keywords:
+                raise SimError(f"行为源表达式只允许调用 {sorted(allowed_names)}")
+        elif isinstance(n, ast.Name):
+            if n.id not in allowed_names:
+                raise SimError(f"行为源表达式包含未知变量 {n.id!r}（请用数值、V(节点) 或 I(电源名)）")
+        else:
+            raise SimError(f"行为源表达式包含不支持的语法 {type(n).__name__}")
+    return compile(tree, "<behavioral>", "eval"), nodes_found, branches_found
+
+
 class Circuit:
-    def __init__(self, net: Netlist):
+    def __init__(self, net: Netlist, temp_c: float | None = None):
         self.net = net
         self.elements = net.elements
+        self.temp_c = float(temp_c if temp_c is not None else getattr(net, "temp_c", 27.0))
+        self.vt = 8.617333262e-5 * (self.temp_c + 273.15)
+        self.temp_is_factor = 2.0 ** ((self.temp_c - 27.0) / 10.0)
         self.user_nodes = list(net.nodes)
         self.node_col = {n: i for i, n in enumerate(self.user_nodes)}
         self.n_nodes = len(self.user_nodes)
@@ -543,7 +732,10 @@ class Circuit:
         self.int_col: dict[str, int] = {}
         nxt = self.n_nodes
         for el in self.elements:
-            if el.kind in ("v", "e", "l"):
+            if el.kind in ("v", "e", "h", "l"):
+                self.branch_col[el.name] = nxt
+                nxt += 1
+            elif el.kind == "b" and el.params.get("mode") == "v":
                 self.branch_col[el.name] = nxt
                 nxt += 1
             elif el.kind == "x":
@@ -552,10 +744,46 @@ class Circuit:
                 self.branch_col[el.name] = nxt
                 nxt += 1
         self.size = nxt
-        self.nonlinear = [el for el in self.elements if el.kind in ("d", "q", "m")]
-        self._diode_p = {el.name: _diode_params(el.model) for el in self.elements if el.kind == "d"}
-        self._bjt_p = {el.name: _bjt_params(el.model) for el in self.elements if el.kind == "q"}
-        self._mos_p = {el.name: _mos_params(el.model) for el in self.elements if el.kind == "m"}
+        self.couplings = [el for el in self.elements if el.kind == "k"]
+        self.nonlinear = [el for el in self.elements if el.kind in ("d", "q", "m", "s", "b")]
+        self._diode_p = {el.name: _diode_params(el.model, net.models) for el in self.elements if el.kind == "d"}
+        self._bjt_p = {el.name: _bjt_params(el.model, net.models) for el in self.elements if el.kind == "q"}
+        self._mos_p = {el.name: _mos_params(el.model, net.models) for el in self.elements if el.kind == "m"}
+        if abs(self.temp_c - 27.0) > 1e-9:
+            for p in self._diode_p.values():
+                p["Is"] = p["Is"] * self.temp_is_factor
+            for p in self._bjt_p.values():
+                p["Is"] = p["Is"] * self.temp_is_factor
+            for p in self._mos_p.values():
+                p["vto"] = p["vto"] - 0.002 * (self.temp_c - 27.0)
+
+        # Validate cross-element references and precompile behavioral sources.
+        v_sources = {el.name.lower(): el for el in self.elements if el.kind == "v"}
+        l_map = {el.name.lower(): el for el in self.elements if el.kind == "l"}
+        branch_names = set(self.branch_col)
+        for el in self.elements:
+            if el.kind in ("f", "h"):
+                ctrl = str(el.params.get("ctrl") or "")
+                if ctrl.lower() not in v_sources:
+                    raise SimError(f"{el.name} 的控制电压源 {ctrl!r} 不存在（必须是 V 源名称）")
+                el.params["ctrl"] = v_sources[ctrl.lower()].name
+                el.params["ctrl_branch"] = self.branch_col[v_sources[ctrl.lower()].name]
+            elif el.kind == "k":
+                l1, l2 = str(el.params.get("l1") or ""), str(el.params.get("l2") or "")
+                if l1.lower() not in l_map or l2.lower() not in l_map or l1.lower() == l2.lower():
+                    raise SimError(f"{el.name} 引用的电感无效：{l1!r}、{l2!r}（必须指向两个不同的 L 元件）")
+                el.params["l1"] = l_map[l1.lower()].name
+                el.params["l2"] = l_map[l2.lower()].name
+            elif el.kind == "b":
+                code, bn, bb = _compile_b_expr(str(el.params.get("expr") or ""), set(self.user_nodes), branch_names)
+                el.params["_code"] = code
+                el.params["_b_nodes"] = bn
+                el.params["_b_branches"] = bb
+
+    def r_value(self, el: Element) -> float:
+        tc = float(el.params.get("tc") or 0.0)
+        r = el.value * (1.0 + tc * (self.temp_c - 20.0)) if tc else el.value
+        return max(1e-6, r)
 
     # -- column helpers -----------------------------------------------------
     def col(self, node: str) -> int:
@@ -565,7 +793,10 @@ class Circuit:
 
     def v(self, x: np.ndarray, node: str) -> float:
         c = self.col(node)
-        return 0.0 if c < 0 else float(x[c])
+        if c < 0:
+            return 0.0
+        val = x[c]
+        return float(val.real) if isinstance(val, (complex, np.complexfloating)) else float(val)
 
     # -- linear stamping ----------------------------------------------------
     def _stamp_g(self, A, c1: int, c2: int, g) -> None:
@@ -607,7 +838,7 @@ class Circuit:
         for el in self.elements:
             k = el.kind
             if k == "r":
-                g = 1.0 / max(el.value, 1e-12)
+                g = 1.0 / self.r_value(el)
                 self._stamp_g(A, self.col(el.nodes[0]), self.col(el.nodes[1]), g)
             elif k == "c":
                 if kind == "ac":
@@ -685,6 +916,24 @@ class Circuit:
                     A[on, cp] -= gm
                 if on >= 0 and cn >= 0:
                     A[on, cn] += gm
+            elif k == "f":
+                op, on = self.col(el.nodes[0]), self.col(el.nodes[1])
+                bc = int(el.params["ctrl_branch"])
+                if op >= 0:
+                    A[op, bc] += el.value
+                if on >= 0:
+                    A[on, bc] -= el.value
+            elif k == "h":
+                br = self.branch_col[el.name]
+                op, on = self.col(el.nodes[0]), self.col(el.nodes[1])
+                bc = int(el.params["ctrl_branch"])
+                if op >= 0:
+                    A[op, br] += 1
+                    A[br, op] += 1
+                if on >= 0:
+                    A[on, br] -= 1
+                    A[br, on] -= 1
+                A[br, bc] -= el.value
             elif k == "x":
                 out_c, inp_c, inn_c = (self.col(x) for x in el.nodes[:3])
                 int_c = self.int_col[el.name]
@@ -701,6 +950,25 @@ class Circuit:
                     A[br, inp_c] -= gain
                 if inn_c >= 0:
                     A[br, inn_c] += gain
+        # Mutual inductance couplings (stamped after all L branch equations exist).
+        if self.couplings and kind in ("ac", "tran"):
+            for el in self.couplings:
+                l1_name, l2_name = str(el.params["l1"]), str(el.params["l2"])
+                l1_el = next(e for e in self.elements if e.name == l1_name and e.kind == "l")
+                l2_el = next(e for e in self.elements if e.name == l2_name and e.kind == "l")
+                m_h = el.value * math.sqrt(l1_el.value * l2_el.value)
+                br1, br2 = self.branch_col[l1_name], self.branch_col[l2_name]
+                if kind == "ac":
+                    A[br1, br2] -= 1j * w * m_h
+                    A[br2, br1] -= 1j * w * m_h
+                else:
+                    reqm = (2.0 * m_h / h) if use_trap else (m_h / h)
+                    ip1 = (ind_state or {}).get(l1_name, (0.0, 0.0))[0]
+                    ip2 = (ind_state or {}).get(l2_name, (0.0, 0.0))[0]
+                    A[br1, br2] -= reqm
+                    A[br2, br1] -= reqm
+                    z[br1] -= reqm * ip2
+                    z[br2] -= reqm * ip1
         return A, z
 
     # -- nonlinear stamping -------------------------------------------------
@@ -711,6 +979,101 @@ class Circuit:
             self._stamp_bjt(el, x, A, z, state, ac)
         elif el.kind == "m":
             self._stamp_mos(el, x, A, z, state, ac)
+        elif el.kind == "s":
+            self._stamp_switch(el, x, A, z, ac)
+        elif el.kind == "b":
+            self._stamp_behavioral(el, x, A, z, ac)
+
+    def _stamp_switch(self, el: Element, x: np.ndarray, A, z, ac: bool) -> None:
+        p = el.params
+        ca, cb, ccp, ccn = (self.col(n) for n in el.nodes[:4])
+        va = 0.0 if ca < 0 else float(x[ca])
+        vb = 0.0 if cb < 0 else float(x[cb])
+        vcp = 0.0 if ccp < 0 else float(x[ccp])
+        vcn = 0.0 if ccn < 0 else float(x[ccn])
+        vc = vcp - vcn
+        vab = va - vb
+        u = max(-60.0, min(60.0, (vc - p["vt"]) / p["vh"]))
+        sig = 1.0 / (1.0 + math.exp(-u))
+        goff, gon = 1.0 / p["roff"], 1.0 / p["ron"]
+        g = goff + (gon - goff) * sig
+        dg = (gon - goff) * sig * (1.0 - sig) / p["vh"]
+        self._stamp_g(A, ca, cb, g)
+        if dg and vab:
+            dgc = dg * vab
+            for col_t, sgn in ((ca, 1.0), (cb, -1.0)):
+                if col_t < 0:
+                    continue
+                if ccp >= 0:
+                    A[col_t, ccp] += sgn * dgc
+                if ccn >= 0:
+                    A[col_t, ccn] -= sgn * dgc
+        if not ac:
+            # Newton RHS = f(v_k) - J·v_k = g*vab - (g*vab + dg*vab*vc) = -dg*vab*vc
+            ieq = -dg * vab * vc
+            self._stamp_i(z, ca, cb, ieq)
+
+    def _b_value(self, el: Element, x: np.ndarray, overrides: dict[Any, float] | None = None) -> float:
+        def _v(nm: str) -> float:
+            c = self.col(nm)
+            if c < 0:
+                return 0.0
+            return float(overrides[c]) if (overrides and c in overrides) else float(x[c])
+
+        def _i(nm: str) -> float:
+            bc = self.branch_col[nm]
+            key = ("br", bc)
+            return float(overrides[key]) if (overrides and key in overrides) else float(x[bc])
+
+        env: dict[str, Any] = {"__v": _v, "__i": _i, "pi": math.pi, "e": math.e, **_B_FUNCS}
+        val = float(eval(el.params["_code"], {"__builtins__": {}}, env))  # noqa: S307 - AST-validated expression
+        if not math.isfinite(val):
+            raise SimError(f"行为源 {el.name} 表达式求值非有限数（请检查定义域，如除零）")
+        return val
+
+    def _stamp_behavioral(self, el: Element, x: np.ndarray, A, z, ac: bool) -> None:
+        nodes = list(el.params.get("_b_nodes") or [])
+        branches = list(el.params.get("_b_branches") or [])
+        f0 = self._b_value(el, x)
+        derivs: list[tuple[str, int, float, float]] = []  # (kind, col, dval, cur_val)
+        for nm in nodes:
+            c = self.col(nm)
+            vcur = 0.0 if c < 0 else float(x[c])
+            if c < 0:
+                continue
+            h = 1e-6 * max(1.0, abs(vcur))
+            d = (self._b_value(el, x, {c: vcur + h}) - self._b_value(el, x, {c: vcur - h})) / (2.0 * h)
+            derivs.append(("node", c, d, vcur))
+        for nm in branches:
+            bc = self.branch_col[nm]
+            icur = float(x[bc])
+            h = 1e-5 * max(1e-3, abs(icur))
+            d = (self._b_value(el, x, {("br", bc): icur + h}) - self._b_value(el, x, {("br", bc): icur - h})) / (2.0 * h)
+            derivs.append(("branch", bc, d, icur))
+        if el.params.get("mode") == "v":
+            br = self.branch_col[el.name]
+            ca, cb = self.col(el.nodes[0]), self.col(el.nodes[1])
+            if ca >= 0:
+                A[ca, br] += 1
+                A[br, ca] += 1
+            if cb >= 0:
+                A[cb, br] -= 1
+                A[br, cb] -= 1
+            for _k, col_d, d, _cur in derivs:
+                A[br, col_d] -= d
+            if not ac:
+                rhs = f0 - sum(d * cur for _k, _c, d, cur in derivs)
+                z[br] = rhs
+        else:
+            ca, cb = self.col(el.nodes[0]), self.col(el.nodes[1])
+            for _k, col_d, d, _cur in derivs:
+                if ca >= 0:
+                    A[ca, col_d] += d
+                if cb >= 0:
+                    A[cb, col_d] -= d
+            if not ac:
+                ieq = f0 - sum(d * cur for _k, _c, d, cur in derivs)
+                self._stamp_i(z, ca, cb, ieq)
 
     def _stamp_diode(self, el: Element, x: np.ndarray, A, z, state: dict[str, Any], ac: bool) -> None:
         p = self._diode_p[el.name]
@@ -929,9 +1292,10 @@ class Circuit:
                 devices.append({"name": el.name, "type": "电感", "current": _sig(i, 6), "voltage": 0.0})
             elif k == "r":
                 va, vb = self.v(x, el.nodes[0]), self.v(x, el.nodes[1])
-                i = (va - vb) / max(el.value, 1e-12)
+                rv = self.r_value(el)
+                i = (va - vb) / rv
                 devices.append({"name": el.name, "type": "电阻", "current": _sig(i, 6), "voltage": _sig(va - vb, 6),
-                                "power_w": _sig(i * i * el.value, 6)})
+                                "power_w": _sig(i * i * rv, 6)})
             elif k == "c":
                 va, vb = self.v(x, el.nodes[0]), self.v(x, el.nodes[1])
                 devices.append({"name": el.name, "type": "电容", "voltage": _sig(va - vb, 6), "current": 0.0})
@@ -971,6 +1335,38 @@ class Circuit:
                 out, inp, inn = (self.v(x, n) for n in el.nodes[:3])
                 devices.append({"name": el.name, "type": "运放", "vout": _sig(out, 6), "vp": _sig(inp, 6),
                                 "vn": _sig(inn, 6), "vdiff": _sig(inp - inn, 8)})
+            elif k == "s":
+                va, vb = self.v(x, el.nodes[0]), self.v(x, el.nodes[1])
+                vc = self.v(x, el.nodes[2]) - self.v(x, el.nodes[3])
+                p = el.params
+                sig = 1.0 / (1.0 + math.exp(-max(-60.0, min(60.0, (vc - p["vt"]) / p["vh"]))))
+                r_on_off = 1.0 / (1.0 / p["roff"] + (1.0 / p["ron"] - 1.0 / p["roff"]) * sig)
+                cur = (va - vb) / max(r_on_off, 1e-6)
+                devices.append({"name": el.name, "type": "压控开关", "state": "闭合" if sig > 0.5 else "断开",
+                                "vctrl": _sig(vc, 5), "resistance_ohm": _sig(r_on_off, 5),
+                                "voltage": _sig(va - vb, 6), "current": _sig(cur, 6),
+                                "power_w": _sig(cur * (va - vb), 6)})
+            elif k == "b":
+                val = self._b_value(el, x)
+                if el.params.get("mode") == "v":
+                    devices.append({"name": el.name, "type": "行为电压源", "expr": el.params.get("expr"),
+                                    "voltage": _sig(val, 6), "current": _sig(float(x[self.branch_col[el.name]]), 6)})
+                else:
+                    vv = self.v(x, el.nodes[0]) - self.v(x, el.nodes[1])
+                    devices.append({"name": el.name, "type": "行为电流源", "expr": el.params.get("expr"),
+                                    "current": _sig(val, 6), "voltage": _sig(vv, 6), "power_w": _sig(-vv * val, 6)})
+            elif k in ("f", "h"):
+                bc_ctrl = int(el.params["ctrl_branch"])
+                ictrl = float(x[bc_ctrl])
+                if k == "f":
+                    vv = self.v(x, el.nodes[0]) - self.v(x, el.nodes[1])
+                    devices.append({"name": el.name, "type": "流控电流源", "current": _sig(el.value * ictrl, 6),
+                                    "voltage": _sig(vv, 6), "power_w": _sig(-vv * el.value * ictrl, 6)})
+                else:
+                    br = self.branch_col[el.name]
+                    cur = float(x[br])
+                    vv = self.v(x, el.nodes[0]) - self.v(x, el.nodes[1])
+                    devices.append({"name": el.name, "type": "流控电压源", "voltage": _sig(vv, 6), "current": _sig(cur, 6)})
         return {"nodes": nodes, "branches": branches, "devices": devices}
 
     @staticmethod
@@ -1411,7 +1807,7 @@ def simulate(netlist_text: str, analysis: str | None = None, options: dict[str, 
                 "parsed": _parsed_summary(net), "elapsed_ms": round((time.perf_counter() - started) * 1000, 1)}
     try:
         kind = _pick_analysis(net, analysis, opts)
-        circuit = Circuit(net)
+        circuit = Circuit(net, temp_c=opts.get("temp_c"))
         result: dict[str, Any] = {"ok": True, "analysis": kind, "errors": [], "parsed": _parsed_summary(net)}
         if kind == "op":
             x = circuit.solve_op(t=0.0)
@@ -1747,13 +2143,33 @@ def netlist_help() -> dict[str, Any]:
             {"syntax": "X1 out inp inn OPAMP", "desc": "运放（或 5 节点：输出 同相 反相 电源+ 电源- OPAMP）"},
             {"syntax": "E1 out 0 inp inn 100", "desc": "压控电压源（增益）"},
             {"syntax": "G1 out 0 inp inn 1m", "desc": "压控电流源（跨导）"},
+            {"syntax": "F1 out 0 Vsense 10", "desc": "流控电流源 CCCS（电流放大倍数，控制量为指定 V 源电流）"},
+            {"syntax": "H1 out 0 Vsense 50", "desc": "流控电压源 CCVS（跨阻 Ω）"},
+            {"syntax": "S1 a b nc 0 SW(1.0 0.05 2 1e6)", "desc": "压控开关（默认阈值 1V、滞回 0.05V、Ron 10Ω、Roff 1MΩ，括号内可依次改 vt vh ron roff）"},
+            {"syntax": "B1 out 0 V=V(in)^2/10", "desc": "行为源（V=电压表达式 或 I=电流表达式；支持 + - * / ^ sin cos exp log sqrt abs min max 及 V(节点)/I(电源)）"},
+            {"syntax": "K1 L1 L2 0.95", "desc": "互感耦合（耦合系数 |k| ≤ 1，用于变压器/耦合电感）"},
+            {"syntax": "R1 a b 10k TC=0.0039", "desc": "带温度系数 TC（1/°C，参考 20°C）的电阻，配合 .temp 使用"},
         ],
         "directives": [
             {"syntax": ".tran 10u 5m", "desc": "瞬态分析：步长 终止时间"},
             {"syntax": ".dc V1 0 5 0.1", "desc": "直流扫描：源 起始 终止 步长"},
             {"syntax": ".ac dec 20 1 1meg", "desc": "交流分析：dec/oct/lin 每十倍频点数 起始 终止"},
             {"syntax": ".op", "desc": "直流工作点"},
+            {"syntax": ".temp 85", "desc": "环境温度 °C（缩放二极管/BJT 饱和电流、MOS 阈值与 TC 电阻）"},
+            {"syntax": ".model MYD D(Is=1e-12 N=1.8 BV=5.1)", "desc": "自定义器件模型参数（D: Is N BV；Q: Is BF BR / NPN PNP；M: VTO KP LAMBDA）"},
             {"syntax": ".end", "desc": "网表结束"},
+        ],
+        "extra_analyses": [
+            {"id": "noise", "desc": "噪声分析（电阻热噪声 + PN 结散粒噪声，输出噪声谱密度 V/√Hz 与积分 RMS 噪声）"},
+            {"id": "tf", "desc": "传递函数（增益、输入电阻、输出电阻）"},
+            {"id": "temp", "desc": "温度扫描（多温度直流工作点曲线）"},
+            {"id": "sens", "desc": "直流灵敏度分析（各电阻/电源参数变化对输出节点的影响排序）"},
+            {"id": "power", "desc": "静态功耗与功率平衡/效率分析"},
+            {"id": "stability", "desc": "环路稳定性（相位裕度 PM、增益裕度 GM）"},
+            {"id": "eye", "desc": "眼图与信号完整性指标（眼高、眼宽、交叉点、采样热力图）"},
+            {"id": "group_delay", "desc": "群时延 τg = -dφ/dω 随频率曲线"},
+            {"id": "impedance", "desc": "端口阻抗 Z(f) 频率扫描（幅值、实虚部、谐振点）"},
+            {"id": "corner", "desc": "极限角 / 最坏情况分析（各元件 ±容差极端组合）"},
         ],
         "notes": [
             "节点 0 / gnd 为地；首行非元件文本会被当作标题。",

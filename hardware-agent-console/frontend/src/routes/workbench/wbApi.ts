@@ -19,9 +19,29 @@ import type {
   SimMonteCarloResult,
   SimFourierResult,
   SimSvgResult,
+  SimExtraResult,
 } from "./wbTypes";
 
 export type { CatalogPart } from "./wbTypes";
+
+export interface SimExtraPreset {
+  id: string;
+  title: string;
+  analysis: string;
+  category?: string;
+  desc?: string;
+  netlist: string;
+  options: Record<string, unknown>;
+}
+
+export interface LogicPreset {
+  id: string;
+  title?: string;
+  netlist: string;
+  vectors?: Record<string, unknown>[];
+  inputs?: string[];
+  outputs?: string[];
+}
 
 const BASE = "/api/wb";
 
@@ -104,6 +124,33 @@ export const wbApi = {
   simFourier: (netlist: string, opts: { node?: string; harmonics?: number; fundamental_hz?: number } = {}) =>
     post<SimFourierResult>("/sim/fourier", { netlist, ...opts }),
   simSvg: (netlist: string, width = 960) => post<SimSvgResult>("/sim/svg", { netlist, width }),
+
+  // Expanded simulations: advanced SPICE analyses, digital logic, Verilog RTL, power/thermal/control systems
+  simExtra: (analysis: string, netlist: string, options: Record<string, unknown> = {}) => {
+    const paths: Record<string, string> = {
+      noise: "/sim/noise",
+      tf: "/sim/tf",
+      temp: "/sim/temp-sweep",
+      sens: "/sim/sensitivity",
+      power: "/sim/power",
+      stability: "/sim/stability",
+      eye: "/sim/eye",
+      group_delay: "/sim/group-delay",
+      impedance: "/sim/impedance",
+      corner: "/sim/corner",
+    };
+    const path = paths[analysis] || `/sim/advanced?analysis=${encodeURIComponent(analysis)}`;
+    return post<SimExtraResult>(path, { netlist, options });
+  },
+  simExtraPresets: () => request<{ presets: SimExtraPreset[]; analyses: string[] }>("/sim/extra-presets"),
+  simLogic: (body: { netlist?: string; preset?: string; vectors?: Record<string, unknown>[] | null; clock?: string; inputs?: string[] | null; outputs?: string[] | null; truth_table?: boolean }) =>
+    post<SimExtraResult>("/sim/logic", body),
+  simLogicPresets: () => request<{ presets: LogicPreset[]; gates: string[] }>("/sim/logic-presets"),
+  simVerilog: (body: { code?: string; preset?: string; vectors?: Record<string, unknown>[] | null; cycles?: number; clock?: string | null; module_name?: string | null }) =>
+    post<SimExtraResult>("/sim/verilog", body),
+  simVerilogPresets: () => request<{ presets: { id: string; label?: string; module_name?: string; code: string }[] }>("/sim/verilog-presets"),
+  simSystem: (kind: "buck" | "boost" | "thermal" | "battery" | "pid" | "motor", params: Record<string, unknown>) =>
+    post<SimExtraResult>("/sim/system", { kind, params }),
 
   providers: () => request<ProvidersResponse>("/providers"),
   saveProvider: (pid: string, body: { api_key?: string; model?: string; base_url?: string; make_default?: boolean }) =>
