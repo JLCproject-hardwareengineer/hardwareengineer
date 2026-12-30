@@ -1,5 +1,5 @@
 # HardwareEngineer 使用说明
-
+#嘉立创EDA AI生态热身赛
 > 说一句大白话需求（例如「做一个 ATmega328P 最小系统板，双层绿色板，60×45mm，带 EEPROM」），自动选真实立创料号、生成电路、布局布线、DRC 检查，最后导出 Gerber / BOM / 贴片坐标 / 3D 模型。
 >
 > 演示视频：<https://www.bilibili.com/video/BV15WSszqERh/>
