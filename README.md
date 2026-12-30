@@ -152,4 +152,4 @@ hardwareengineer/
 ├─ .venv/             # Python 虚拟环境（依赖装在这里）
 └─ README.md
 ```
- #嘉立创EDA #AI生态热身赛
+ #嘉立创EDA AI生态热身赛
